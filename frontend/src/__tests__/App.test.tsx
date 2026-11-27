@@ -82,6 +82,25 @@ describe('App — full-screen clip detail', () => {
   })
 })
 
+describe('App — gallery refetches clips when it is shown again', () => {
+  it('shows clips added since the app mounted (e.g. a scan that outlived an app restart) after returning to the gallery', async () => {
+    const clip = (id: number) => ({ id, source_path: `/c${id}.mp4`, roll_type: 'a', duration_s: 5, thumbnail_path: null, status: 'done', tags: [] })
+    let catalog = [clip(1)]
+    server.use(http.get(`${API}/clips`, () => HttpResponse.json(catalog)))
+
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: /library/i }))
+    expect(await screen.findByText('1 clips')).toBeInTheDocument()
+
+    // The backend keeps cataloguing while the gallery is on screen.
+    catalog = [clip(1), clip(2)]
+    window.dispatchEvent(new CustomEvent('cutfinder:navigate', { detail: { clipId: 1 } }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to gallery' }))
+
+    expect(await screen.findByText('2 clips')).toBeInTheDocument()
+  })
+})
+
 describe('App — filters/search stay visually in sync across the clip-detail round trip', () => {
   it('keeps the active roll-type filter and search query shown after returning from the full-screen clip detail view', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

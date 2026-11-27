@@ -144,15 +144,21 @@ export default function App() {
   // before React re-renders the disabled button.
   const scanningRef = useRef(false)
 
-  // Fetch clips on mount
+  // Fetch clips every time the gallery is (re)shown — same as the Filters
+  // sidebar, which remounts and refetches then. Fetching only on mount left
+  // the gallery stale when the catalog grew outside a job this UI tracked
+  // (e.g. a scan that kept running across an app restart).
+  const galleryVisible = !showLauncher && !showLogs && !showSettings && !showJobs
+    && !showSubtitles && !showCutplan && !showCutplanSettings && selectedClipId === null
   useEffect(() => {
+    if (!galleryVisible) return
     let cancelled = false
     api.listClips()
       .then((data) => { if (!cancelled) setClips(data) })
       .catch(() => {}) // silently fail; empty gallery shows helpful message
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [galleryVisible])
 
   // Re-attach to a job still running in the backend after a page refresh. The
   // worker keeps processing, but the UI lost its in-memory job id so the top
