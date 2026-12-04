@@ -472,6 +472,56 @@ def test_transcribe_drops_chunk_end_pile_from_cues(tmp_path, monkeypatch) -> Non
     assert "".join(c.text for c in t.transcribe(video).segments) == real
 
 
+def test_cap_token_durations_trims_stretched_token() -> None:
+    """The aligner stretched 现 over 11.7 s (2024-07-24 japan, 25:46)."""
+    from cutfinder.adapters.qwen_transcriber import cap_token_durations
+
+    timed = [("Hello，", 0.0, 0.4), ("现", 0.5, 12.2), ("在", 12.2, 12.4)]
+    assert cap_token_durations(timed, max_s=1.5) == [
+        ("Hello，", 0.0, 0.4), ("现", 0.5, 2.0), ("在", 12.2, 12.4),
+    ]
+
+
+def test_carry_dangling_tails_moves_split_word_forward() -> None:
+    """许愿。外 | 面超好看。 — the aligner's fake gap cut 外面 in half."""
+    from cutfinder.adapters.qwen_transcriber import carry_dangling_tails
+
+    cues = [_seg(0.0, 2.0, "许愿。外"), _seg(2.0, 6.0, "面超好看。")]
+    assert carry_dangling_tails(cues) == [
+        _seg(0.0, 2.0, "许愿。"), _seg(2.0, 6.0, "外面超好看。"),
+    ]
+
+
+def test_carry_dangling_tails_folds_lone_fragment_cue() -> None:
+    from cutfinder.adapters.qwen_transcriber import carry_dangling_tails
+
+    cues = [_seg(0.0, 1.0, "好多人！"), _seg(13.2, 13.4, "现"), _seg(28.2, 29.4, "在来去看手了。")]
+    assert carry_dangling_tails(cues) == [
+        _seg(0.0, 1.0, "好多人！"), _seg(28.2, 29.4, "现在来去看手了。"),
+    ]
+
+
+def test_carry_dangling_tails_after_comma_and_latin() -> None:
+    from cutfinder.adapters.qwen_transcriber import carry_dangling_tails
+
+    cues = [_seg(0.0, 2.0, "Hello，现"), _seg(2.0, 4.0, "在来去看手了。")]
+    assert carry_dangling_tails(cues) == [
+        _seg(0.0, 2.0, "Hello，"), _seg(2.0, 4.0, "现在来去看手了。"),
+    ]
+
+
+def test_carry_dangling_tails_leaves_real_lines_alone() -> None:
+    from cutfinder.adapters.qwen_transcriber import carry_dangling_tails
+
+    cues = [
+        _seg(0.0, 3.0, "我们来到这边的"),  # long unpunctuated line: a real break
+        _seg(5.0, 6.0, "绿发神社，"),
+        _seg(7.0, 8.0, "好多人 Hello"),  # Latin word wider than 2 CJK chars
+        _seg(9.0, 10.0, "最后一个外"),  # last cue: nowhere to carry
+    ]
+    assert carry_dangling_tails(cues) == cues
+
+
 def test_transcribe_drops_repetition_loop_from_cues(tmp_path, monkeypatch) -> None:
     import numpy as np
 

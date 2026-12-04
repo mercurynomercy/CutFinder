@@ -239,6 +239,18 @@ def drop_unaligned(
     return out
 
 
+def cap_token_durations(
+    timed: list[tuple[str, float, float]], max_s: float = 1.5,
+) -> list[tuple[str, float, float]]:
+    """Trim any token lasting over *max_s* seconds to ``start + max_s``.
+
+    The aligner sometimes stretches one token across a long silence (``现``
+    spanning 11.7 s); a cue can't be split inside a token, so without this the
+    stretched token would hold its cue on screen for the whole silence.
+    """
+    return [(t, s, min(e, s + max_s)) for t, s, e in timed]
+
+
 def group_cues(
     timed: list[tuple[str, float, float]],
     *,
@@ -414,6 +426,39 @@ def merge_short_cues(
             forward = _prefers_forward(c, nxt)
         out.append(c)
         waiting = forward
+    return out
+
+
+def _is_mark(ch: str) -> bool:
+    """Whether *ch* is whitespace, punctuation or a symbol."""
+    return ch.isspace() or unicodedata.category(ch)[0] in ("P", "S")
+
+
+def carry_dangling_tails(cues: list[Segment], max_tail: float = 2.0) -> list[Segment]:
+    """Move a short unpunctuated cue ending onto the start of the next cue.
+
+    Qwen3-ASR punctuates its text, so a cue that ends without punctuation is a
+    sentence that continues. When only a fragment of at most *max_tail* display
+    width follows the cue's last punctuation (``许愿。外`` | ``面超好看。``), the
+    break fell inside a word — typically at a fake gap the aligner put between
+    two characters — so the fragment joins the next cue (``外面超好看。``). A cue
+    left empty is dropped. The last cue has nowhere to carry and is kept.
+    """
+    out: list[Segment] = []
+    carry = ""
+    for i, c in enumerate(cues):
+        text = _join(carry, c.text) if carry else c.text
+        carry = ""
+        stripped = text.rstrip()
+        if i + 1 < len(cues) and stripped and not _is_mark(stripped[-1]):
+            k = len(stripped)
+            while k > 0 and not _is_mark(stripped[k - 1]):
+                k -= 1
+            tail = stripped[k:]
+            if _display_width(tail) <= max_tail:
+                carry, text = tail, stripped[:k].rstrip()
+        if text:
+            out.append(Segment(start_s=c.start_s, end_s=c.end_s, text=text))
     return out
 
 
@@ -651,9 +696,9 @@ class QwenTranscriber(Transcriber):
                 full_parts.append(text)
                 items = list(aligner.generate(seg, text=text, language=lang))
                 if items:
-                    timed = drop_unaligned(
+                    timed = cap_token_durations(drop_unaligned(
                         drop_repetition_runs(reattach_punctuation(text, items)), b - a,
-                    )
+                    ))
                     # Offset onto the clip timeline and defer grouping: cues are
                     # assembled across all chunks below, so a sentence straddling
                     # this boundary isn't cut into a stray one-character cue.
@@ -686,7 +731,7 @@ class QwenTranscriber(Transcriber):
                     progress, _SEGMENT_START + (1 - _SEGMENT_START) * f, "segment",
                 ),
             )
-            return Transcript(full_text="".join(full_parts), segments=cues)
+            return Transcript(full_text="".join(full_parts), segments=carry_dangling_tails(cues))
 
         all_cues = assemble_cues(
             results,
@@ -702,4 +747,4 @@ class QwenTranscriber(Transcriber):
             max_chars=self._cue_max_chars,
             max_dur=self._cue_max_dur,
         )
-        return Transcript(full_text="".join(full_parts), segments=cues)
+        return Transcript(full_text="".join(full_parts), segments=carry_dangling_tails(cues))
