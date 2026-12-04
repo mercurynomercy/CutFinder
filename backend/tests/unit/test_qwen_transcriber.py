@@ -378,6 +378,66 @@ def test_transcribe_clamps_aligner_overrun_into_its_chunk(tmp_path, monkeypatch)
     assert max(c.end_s for c in cues) <= 30.0
 
 
+# ── repetition-loop hallucinations ────────────────────────────────
+
+def test_drop_repetition_runs_removes_long_run_of_identical_tokens() -> None:
+    """Over music, Qwen3-ASR looped into hundreds of "哦" (2024-07-24 japan, 27:04)."""
+    from cutfinder.adapters.qwen_transcriber import drop_repetition_runs
+
+    head = [("哇，", 0.0, 0.2), ("好", 0.2, 0.4), ("酷", 0.4, 0.6), ("啊！", 0.6, 0.8)]
+    loop = [("哦", 1.0 + 0.1 * i, 1.1 + 0.1 * i) for i in range(40)]
+    tail = [("我", 6.0, 6.2), ("说", 6.2, 6.4)]
+    assert drop_repetition_runs(head + loop + tail) == head + tail
+
+
+def test_drop_repetition_runs_ignores_punctuation_on_tokens() -> None:
+    from cutfinder.adapters.qwen_transcriber import drop_repetition_runs
+
+    loop = [("哦，" if i % 3 == 0 else "哦", float(i), i + 0.5) for i in range(12)]
+    assert drop_repetition_runs(loop) == []
+
+
+def test_drop_repetition_runs_keeps_short_natural_repeats() -> None:
+    """Laughter and 对对对 are real speech and stay."""
+    from cutfinder.adapters.qwen_transcriber import drop_repetition_runs
+
+    timed = [("哈", 0.1 * i, 0.1 * i + 0.1) for i in range(6)] + [("对", 1.0, 1.1)] * 3
+    assert drop_repetition_runs(timed) == timed
+
+
+def test_drop_repetition_runs_removes_single_looped_token() -> None:
+    from cutfinder.adapters.qwen_transcriber import drop_repetition_runs
+
+    timed = [("一个", 0.0, 1.0), ("哦" * 36, 1.0, 1.2), ("三个" * 10, 2.0, 3.0), ("好", 3.0, 3.2)]
+    assert drop_repetition_runs(timed) == [("一个", 0.0, 1.0), ("好", 3.0, 3.2)]
+
+
+def test_transcribe_drops_repetition_loop_from_cues(tmp_path, monkeypatch) -> None:
+    import numpy as np
+
+    from cutfinder.adapters import qwen_transcriber as qt
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    monkeypatch.setattr(qt, "_extract_audio", lambda p: np.zeros(qt._SR * 10, dtype=np.float32))
+    text = "好酷啊" + "哦" * 30 + "我说"
+
+    class _Model:
+        def generate(self, seg, text=None, **kw):
+            if text is None:
+                return _Item(_TEXT, 0, 0)
+            return [_Item(c, 0.2 * i, 0.2 * i + 0.2) for i, c in enumerate(_TEXT)]
+
+    _TEXT = text
+    t = qt.QwenTranscriber(asr_model="a", aligner_model="b")
+    monkeypatch.setattr(t, "_load", lambda repo: _Model())
+    monkeypatch.setattr(t, "_speech_spans", lambda audio: [(0.0, 10.0)])
+
+    cues = t.transcribe(video).segments
+    assert "哦" not in "".join(c.text for c in cues)
+    assert "好酷啊" in "".join(c.text for c in cues)
+
+
 # ── transcribe: optional LLM segmenter (zh only) ──────────────────
 
 class _FakeSegmenter:

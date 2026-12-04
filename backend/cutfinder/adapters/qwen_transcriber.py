@@ -168,6 +168,45 @@ def reattach_punctuation(
     return [(t, s, e) for t, s, e in out]
 
 
+def _core(text: str) -> str:
+    """*text* without whitespace, punctuation or symbols."""
+    return "".join(
+        ch for ch in text
+        if not ch.isspace() and unicodedata.category(ch)[0] not in ("P", "S")
+    )
+
+
+def _is_looped(core: str, min_run: int) -> bool:
+    """Whether *core* is one 1-2 char unit repeated at least *min_run* times."""
+    return any(
+        len(core) >= unit * min_run and core == core[:unit] * (len(core) // unit)
+        for unit in (1, 2)
+    )
+
+
+def drop_repetition_runs(
+    timed: list[tuple[str, float, float]], min_run: int = 10,
+) -> list[tuple[str, float, float]]:
+    """Drop ASR repetition-loop hallucinations from aligned *timed* tokens.
+
+    Over music or noise Qwen3-ASR can loop on one syllable (``哦哦哦…`` hundreds
+    of times). A run of at least *min_run* consecutive tokens with the same text
+    (punctuation ignored), or a single token that is itself such a loop, is
+    removed. Shorter repeats (laughter, ``对对对``) are real speech and stay.
+    """
+    out: list[tuple[str, float, float]] = []
+    i, n = 0, len(timed)
+    while i < n:
+        core = _core(timed[i][0])
+        j = i + 1
+        while j < n and core and _core(timed[j][0]) == core:
+            j += 1
+        if not (core and (j - i >= min_run or _is_looped(core * (j - i), min_run))):
+            out.extend(timed[i:j])
+        i = j
+    return out
+
+
 def group_cues(
     timed: list[tuple[str, float, float]],
     *,
@@ -265,12 +304,7 @@ def _display_width(text: str) -> float:
 
 def _content_width(text: str) -> float:
     """Display width of *text*, ignoring spaces and punctuation."""
-    return _display_width(
-        "".join(
-            ch for ch in text
-            if not ch.isspace() and unicodedata.category(ch)[0] not in ("P", "S")
-        )
-    )
+    return _display_width(_core(text))
 
 
 def _join(a: str, b: str) -> str:
@@ -585,7 +619,7 @@ class QwenTranscriber(Transcriber):
                 full_parts.append(text)
                 items = list(aligner.generate(seg, text=text, language=lang))
                 if items:
-                    timed = reattach_punctuation(text, items)
+                    timed = drop_repetition_runs(reattach_punctuation(text, items))
                     # Offset onto the clip timeline and defer grouping: cues are
                     # assembled across all chunks below, so a sentence straddling
                     # this boundary isn't cut into a stray one-character cue.
