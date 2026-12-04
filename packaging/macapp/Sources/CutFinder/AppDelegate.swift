@@ -71,10 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func startServerThenShowUI() {
-        server.start(paths: paths)
-
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            // Clear a stale server first so the health poll below can't attach to it.
+            self.server.stopOrphan()
+            self.server.start(paths: self.paths)
             let healthy = self.server.pollHealth(timeout: 60)
             DispatchQueue.main.async {
                 guard healthy else {

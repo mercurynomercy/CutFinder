@@ -34,11 +34,11 @@ final class ServerController {
             guard let self else { return }
             if case .running = self.state, self.process?.isRunning == true { return }
 
-            // Single-instance: an existing healthy server means just use it.
-            if self.isHealthy() {
-                self.state = .running
-                return
-            }
+            // A server we didn't launch is an orphan from an earlier run that
+            // exited without stopping it (crash / force quit / reinstall). It runs
+            // stale code and, parented to launchd, its osascript pickers can't show
+            // a dialog — replace it rather than attach to it.
+            self.stopOrphan()
 
             self.state = .starting
             do {
@@ -139,6 +139,19 @@ final class ServerController {
 
         try process.run()
         self.process = process
+    }
+
+    /// If a server answers on our port but isn't our child, SIGTERM it (SIGKILL
+    /// after 6s). Blocking — call off the main thread.
+    func stopOrphan() {
+        guard process?.isRunning != true, isHealthy() else { return }
+        let lsof = "lsof -nP -t -iTCP:\(port) -sTCP:LISTEN"
+        Shell.bash("\(lsof) | xargs kill 2>/dev/null")
+        let deadline = Date().addingTimeInterval(6)
+        while isHealthy(timeout: 0.5) && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        Shell.bash("\(lsof) | xargs kill -9 2>/dev/null")
     }
 
     private func closeLog() {
