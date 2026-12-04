@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Callable
 
 from ..domain.models import Segment
 from ..ports.speech import CueSegmenter, SegmenterUnavailable
@@ -205,6 +206,7 @@ def llm_assemble_cues(
     segmenter: CueSegmenter,
     *, max_chars: int, max_dur: float, gap_s: float,
     merge_gap_s: float, merge_short_max: int, merge_short_dur: float,
+    progress: Callable[[float], None] | None = None,
 ) -> list[Segment]:
     """Like the rule path (assemble → clean → merge), but with LLM-chosen line breaks.
 
@@ -213,13 +215,16 @@ def llm_assemble_cues(
     stays rule-origin. Adjacent rule-origin items are assembled together exactly
     as :func:`assemble_cues` would, so with no usable LLM the output equals
     today's rule path. Cleaning spans all runs; each run is merged with its
-    origin's params.
+    origin's params. *progress* gets the 0..1 fraction of token text segmented
+    so far, after each window.
     """
     from cutfinder.adapters.qwen_transcriber import (  # lazy: circular
         assemble_cues, clean_cues, merge_short_cues,
     )
 
     breaker = _Breaker(segmenter)
+    total_chars = sum(_nchars(t[0]) for r in chunk_results if not isinstance(r, Segment) for t in r)
+    done_chars = 0
     # Ordered runs: ("llm", [Segment, ...]) or ("rule", [token list | Segment, ...]).
     runs: list[tuple[str, list]] = []
 
@@ -230,6 +235,7 @@ def llm_assemble_cues(
             runs.append((origin, list(items)))
 
     def _flush(stretch: list[Token]) -> None:
+        nonlocal done_chars
         for window in make_windows(stretch):
             try:
                 cues = _llm_window_cues(
@@ -242,6 +248,12 @@ def llm_assemble_cues(
                 _add("rule", [window])
             else:
                 _add("llm", cues)
+            done_chars += sum(_nchars(t[0]) for t in window)
+            if progress is not None and total_chars:
+                try:
+                    progress(done_chars / total_chars)
+                except Exception:  # noqa: BLE001 - UI callback errors must not stop export
+                    pass
 
     stretch: list[Token] = []
     for r in chunk_results:

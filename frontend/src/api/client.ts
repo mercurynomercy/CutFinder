@@ -35,6 +35,7 @@ export interface JobStatus {
   started_at: string | null
   finished_at?: string | null
   kind?: 'scan' | 'reanalyze' | 'keyframes' | 'subtitle' | 'cutplan'
+  stage?: string | null   // subtitle jobs: 'segment' while the LLM picks line breaks
 }
 
 export interface JobsQueueResponse {

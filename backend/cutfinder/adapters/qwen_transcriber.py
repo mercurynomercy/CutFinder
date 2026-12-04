@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 _SR = 16000  # Qwen3-ASR / aligner / Silero native sample rate
 # Separation occupies [0, W] of overall progress; transcription [W, 1].
 _SEPARATION_WEIGHT = 0.4
+# Progress fraction where the LLM line-break pass starts (when it runs).
+_SEGMENT_START = 0.9
 
 # Map the app's short language codes to the aligner's language *names*.
 _LANG_NAMES = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean"}
@@ -63,12 +65,15 @@ def _lang_name(code: str | None) -> str:
     return _LANG_NAMES.get((code or "zh").lower(), "Chinese")
 
 
-def _safe(cb: Callable[[float], None] | None, value: float) -> None:
-    """Invoke *cb* with *value*, swallowing any error (never break work)."""
+def _safe(cb: Callable[..., None] | None, value: float, stage: str | None = None) -> None:
+    """Invoke *cb* with *value* (and *stage* when given), swallowing any error."""
     if cb is None:
         return
     try:
-        cb(value)
+        if stage is None:
+            cb(value)
+        else:
+            cb(value, stage)
     except Exception:  # noqa: BLE001 — UI callback errors must not stop transcription
         pass
 
@@ -557,6 +562,10 @@ class QwenTranscriber(Transcriber):
             _safe(progress, 1.0)
             return Transcript(full_text="", segments=[])
 
+        use_llm = self._segmenter is not None and (lang_code or "zh").lower().startswith("zh")
+        # Transcription fills [w, end]; the LLM pass, when it runs, fills the rest.
+        end = _SEGMENT_START if use_llm else 1.0
+
         asr = self._load(self._asr_model)
         aligner = self._load(self._aligner_model)
 
@@ -589,9 +598,10 @@ class QwenTranscriber(Transcriber):
                 else:
                     # Alignment yielded nothing — fall back to a single chunk cue.
                     results.append(Segment(start_s=a, end_s=b, text=text))
-            _safe(progress, w + (1 - w) * (ci + 1) / total)
+            _safe(progress, w + (end - w) * (ci + 1) / total)
 
-        if self._segmenter is not None and (lang_code or "zh").lower().startswith("zh"):
+        if use_llm:
+            _safe(progress, _SEGMENT_START, "segment")  # flag the stage before the first call
             # Lazy import: llm_cues imports from this module.
             from .llm_cues import llm_assemble_cues
 
@@ -604,6 +614,9 @@ class QwenTranscriber(Transcriber):
                 merge_gap_s=self._cue_merge_gap_s,
                 merge_short_max=self._cue_merge_short_max,
                 merge_short_dur=self._cue_merge_short_dur,
+                progress=lambda f: _safe(
+                    progress, _SEGMENT_START + (1 - _SEGMENT_START) * f, "segment",
+                ),
             )
             return Transcript(full_text="".join(full_parts), segments=cues)
 

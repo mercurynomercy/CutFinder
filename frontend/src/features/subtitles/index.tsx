@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from 'react'
 
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { Button } from '@/components/Button'
 import { useI18n } from '@/i18n'
 
@@ -26,25 +26,26 @@ const basename = (p: string) => p.split('/').pop() || p
 const SEPARATION_WEIGHT_PCT = 40
 
 // Poll a job until it reaches a terminal state; returns the final status.
-// `onProgress` receives the live done/total percentage (clamped 0..100) on each poll.
+// `onProgress` receives the live done/total percentage (clamped 0..100) and the
+// backend-reported stage (e.g. 'segment') on each poll.
+// No client-side deadline: a long video's LLM line-break pass can exceed 30 min,
+// and the backend job status is the only authority on success or failure.
 async function waitForJob(
   jobId: number,
-  onProgress: (pct: number) => void,
-  timeoutMs = 30 * 60_000,
+  onProgress: (pct: number, stage: string | null) => void,
 ): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 1500))
     try {
       const job = await api.getJob(jobId)
       const pct = job.total > 0 ? (job.done / job.total) * 100 : 0
-      onProgress(Math.max(0, Math.min(100, pct)))
+      onProgress(Math.max(0, Math.min(100, pct)), job.stage ?? null)
       if (['done', 'failed', 'cancelled'].includes(job.status)) return job.status
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return 'failed' // job deleted
       // transient error — keep polling
     }
   }
-  return 'failed'
 }
 
 type Phase = 'idle' | 'running' | 'done' | 'error'
@@ -64,6 +65,11 @@ export function SubtitlesPage({ onClose }: SubtitlesPageProps) {
   const [files, setFiles] = useState<string[]>([])
   const [jobId, setJobId] = useState<number | null>(null)
   const [progress, setProgress] = useState(0)
+  const [stage, setStage] = useState<string | null>(null)
+  const onJobProgress = (pct: number, s: string | null) => {
+    setProgress(pct)
+    setStage(s)
+  }
   // True when the speech model wasn't on disk at export time: the first export
   // blocks on a multi-GB download before transcription can start, so we surface
   // a notice (the stall would otherwise look like a frozen progress bar).
@@ -82,7 +88,7 @@ export function SubtitlesPage({ onClose }: SubtitlesPageProps) {
         if (!active || cancelled) return
         setJobId(active.id)
         setPhase('running')
-        const status = await waitForJob(active.id, setProgress)
+        const status = await waitForJob(active.id, onJobProgress)
         if (cancelled) return
         if (status !== 'done') { setPhase('error'); return }
         const result = await api.getSubtitleResult(active.id)
@@ -121,6 +127,7 @@ export function SubtitlesPage({ onClose }: SubtitlesPageProps) {
     setPhase('running')
     setFiles([])
     setProgress(0)
+    setStage(null)
     // Check up front whether the speech model still needs downloading, so the
     // notice is visible during the (silent, networked) first-use stall.
     try {
@@ -136,8 +143,8 @@ export function SubtitlesPage({ onClose }: SubtitlesPageProps) {
         formats,
       })
       setJobId(job_id)
-      const status = await waitForJob(job_id, (pct) => {
-        setProgress(pct)
+      const status = await waitForJob(job_id, (pct, s) => {
+        onJobProgress(pct, s)
         // Once real transcription progress appears past the model-load stall,
         // the download has finished — drop the notice.
         if (pct > SEPARATION_WEIGHT_PCT) setModelDownloading(false)
@@ -332,9 +339,11 @@ export function SubtitlesPage({ onClose }: SubtitlesPageProps) {
               {t(
                 modelDownloading
                   ? 'subtitles.phaseDownloadingModel'
-                  : progress < SEPARATION_WEIGHT_PCT
-                    ? 'subtitles.phaseSeparating'
-                    : 'subtitles.phaseTranscribing',
+                  : stage === 'segment'
+                    ? 'subtitles.phaseSegmenting'
+                    : progress < SEPARATION_WEIGHT_PCT
+                      ? 'subtitles.phaseSeparating'
+                      : 'subtitles.phaseTranscribing',
               )}
             </span>
             <span className="font-mono text-xs text-[--text-muted]">{Math.round(progress)}%</span>

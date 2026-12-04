@@ -161,6 +161,8 @@ class WorkerQueue:
         # Standalone subtitle export (decoupled from the catalog) + its results.
         self._subtitle_exporter = subtitle_exporter
         self._subtitle_results: dict[int, list[str]] = {}
+        # Current stage of a running subtitle job ("segment" = LLM line breaks).
+        self._subtitle_stage: dict[int, str] = {}
 
         # Rough-cut director agent (§3.15) — one conversation turn per job.
         self._cutplan_service = cutplan_service
@@ -841,8 +843,10 @@ class WorkerQueue:
         last_pct = -1
         last_t = 0.0
 
-        def on_progress(frac: float) -> None:
+        def on_progress(frac: float, stage: str | None = None) -> None:
             nonlocal last_pct, last_t
+            if stage is not None:
+                self._subtitle_stage[job_id] = stage
             pct = int(min(1.0, max(0.0, frac)) * 100)
             now = time.monotonic()
             if pct <= last_pct and (now - last_t) < 0.3:
@@ -877,6 +881,12 @@ class WorkerQueue:
             logger.error("✗ Subtitle export failed for %s: %s", req.video_path, exc)
             self._emit({"type": "subtitle_error", "job_id": job_id, "error": str(exc)})
             return False, str(exc)
+        finally:
+            self._subtitle_stage.pop(job_id, None)
+
+    def get_subtitle_stage(self, job_id: int) -> str | None:
+        """Return the running subtitle job's current stage, if one was reported."""
+        return self._subtitle_stage.get(job_id)
 
     def get_subtitle_result(self, job_id: int) -> list[str] | None:
         """Return the exported subtitle file paths for *job_id*, if any."""

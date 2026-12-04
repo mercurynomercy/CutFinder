@@ -237,3 +237,12 @@ def test_literal_slash_window_uses_llm_breaks():
     fake = FakeSegmenter(lambda t: t.replace("，", "，|"))
     cues = llm_assemble_cues([_chars(text)], fake, **_PARAMS)
     assert [c.text for c in cues] == ["全天24/7营业，", "我们去吧。"]
+
+
+def test_progress_reports_fraction_per_window_ending_at_one():
+    a = _chars("甲" * 399 + "。")
+    b = _chars("乙" * 399 + "。", start=100.0)
+    fake = FakeSegmenter(lambda t: t)
+    seen: list[float] = []
+    llm_assemble_cues([a, Segment(start_s=90, end_s=91, text="x"), b], fake, progress=seen.append, **_PARAMS)
+    assert seen == [0.5, 1.0]

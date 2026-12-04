@@ -58,7 +58,7 @@ class SubtitleExporter:
         language: str,
         *,
         min_cue_s: float = 2.0,
-        on_progress: Callable[[float], None] | None = None,
+        on_progress: Callable[..., None] | None = None,
     ) -> list[Path]:
         """Export subtitle files for *video_path* into *out_dir*.
 

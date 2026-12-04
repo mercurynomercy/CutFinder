@@ -252,6 +252,9 @@ def _build_router(ctx: Any) -> Any:
             "done": getattr(job, 'done', 0),
             "failed": getattr(job, 'failed', 0),
             "started_at": getattr(job, 'started_at', None),
+            "stage": (
+                ctx.worker_queue.get_subtitle_stage(job_id) if ctx.worker_queue else None
+            ),
         }
 
     # ── SSE event stream (GET /jobs/{id}/events) ───────────────

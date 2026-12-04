@@ -38,14 +38,16 @@ class Transcriber(Protocol):
         path: Path,
         *,
         language: str | None = None,
-        progress: Callable[[float], None] | None = None,
+        progress: Callable[..., None] | None = None,
     ) -> Transcript:
         """Transcribe the audio track of *path* into text + segments.
 
         *language* is an optional language hint (e.g. ``"zh"`` / ``"en"``);
         when ``None`` the implementation falls back to its configured default.
         *progress* is an optional callback receiving overall progress as a
-        0..1 fraction; when ``None`` no progress is reported.
+        0..1 fraction; when ``None`` no progress is reported. An implementation
+        may pass a second positional arg naming a stage (``"segment"`` = LLM
+        subtitle line-breaking).
         """
 
     def is_model_ready(self) -> bool:
