@@ -207,6 +207,38 @@ def drop_repetition_runs(
     return out
 
 
+def drop_unaligned(
+    timed: list[tuple[str, float, float]],
+    chunk_dur: float,
+    *,
+    min_run: int = 6,
+    max_tok_s: float = 0.03,
+) -> list[tuple[str, float, float]]:
+    """Drop tokens the ForcedAligner could not place in the chunk's audio.
+
+    *timed* carries chunk-relative times. Text the aligner can't find in the
+    audio — in practice ASR hallucinations over music (song lyrics, loops) —
+    comes back either past the chunk's end or piled onto one instant. Tokens
+    starting at or after *chunk_dur* are removed, as is any run of at least
+    *min_run* consecutive tokens averaging under *max_tok_s* seconds each
+    (natural Chinese runs ~0.2 s per character). Smaller collapses (``打打``,
+    ``衣服``) are mis-timed real speech and stay.
+    """
+    kept = [t for t in timed if t[1] < chunk_dur]
+    out: list[tuple[str, float, float]] = []
+    i, n = 0, len(kept)
+    while i < n:
+        j = i + 1
+        while j < n and kept[j][2] - kept[i][1] <= max_tok_s * (j - i + 1):
+            j += 1
+        if j - i >= min_run:
+            i = j
+            continue
+        out.append(kept[i])
+        i += 1
+    return out
+
+
 def group_cues(
     timed: list[tuple[str, float, float]],
     *,
@@ -619,7 +651,9 @@ class QwenTranscriber(Transcriber):
                 full_parts.append(text)
                 items = list(aligner.generate(seg, text=text, language=lang))
                 if items:
-                    timed = drop_repetition_runs(reattach_punctuation(text, items))
+                    timed = drop_unaligned(
+                        drop_repetition_runs(reattach_punctuation(text, items)), b - a,
+                    )
                     # Offset onto the clip timeline and defer grouping: cues are
                     # assembled across all chunks below, so a sentence straddling
                     # this boundary isn't cut into a stray one-character cue.

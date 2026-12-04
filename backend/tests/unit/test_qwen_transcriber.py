@@ -412,6 +412,66 @@ def test_drop_repetition_runs_removes_single_looped_token() -> None:
     assert drop_repetition_runs(timed) == [("一个", 0.0, 1.0), ("好", 3.0, 3.2)]
 
 
+def test_drop_unaligned_removes_collapsed_pile() -> None:
+    """Hallucinated lyrics the aligner can't place pile onto one timestamp
+    (2024-07-24 japan, 33:44: 多么难得一见我永远都不会 all at 2024.66 s)."""
+    from cutfinder.adapters.qwen_transcriber import drop_unaligned
+
+    real = [("这", 1.0, 1.2), ("样", 1.2, 1.4), ("子。", 1.4, 1.6)]
+    pile = [(c, 5.0, 5.0) for c in "多么难得一见我永远"]
+    after = [("的", 5.3, 5.5)]
+    assert drop_unaligned(real + pile + after, chunk_dur=10.0) == real + after
+
+
+def test_drop_unaligned_keeps_small_zero_width_glitches() -> None:
+    """2-5 collapsed tokens (打打 / 吗对 / 衣服) are real speech mis-timed."""
+    from cutfinder.adapters.qwen_transcriber import drop_unaligned
+
+    timed = [("打", 1.0, 1.0), ("打", 1.0, 1.0), ("call", 1.0, 1.5),
+             ("哪", 2.0, 2.0), ("个", 2.0, 2.0), ("哪", 2.0, 2.0), ("个", 2.0, 2.0), ("哪", 2.0, 2.0)]
+    assert drop_unaligned(timed, chunk_dur=10.0) == timed
+
+
+def test_drop_unaligned_keeps_fast_but_natural_speech() -> None:
+    from cutfinder.adapters.qwen_transcriber import drop_unaligned
+
+    timed = [(c, 0.08 * i, 0.08 * i + 0.08) for i, c in enumerate("我们现在准备坐这个车")]
+    assert drop_unaligned(timed, chunk_dur=10.0) == timed
+
+
+def test_drop_unaligned_removes_tokens_past_chunk_end() -> None:
+    """The aligner placed a 停 loop at 154 s inside a 118 s chunk."""
+    from cutfinder.adapters.qwen_transcriber import drop_unaligned
+
+    timed = [("喂", 1.0, 1.4), ("停", 154.0, 154.0), ("停", 154.0, 154.0), ("跨", 117.5, 119.0)]
+    assert drop_unaligned(timed, chunk_dur=118.0) == [("喂", 1.0, 1.4), ("跨", 117.5, 119.0)]
+
+
+def test_transcribe_drops_chunk_end_pile_from_cues(tmp_path, monkeypatch) -> None:
+    import numpy as np
+
+    from cutfinder.adapters import qwen_transcriber as qt
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    monkeypatch.setattr(qt, "_extract_audio", lambda p: np.zeros(qt._SR * 10, dtype=np.float32))
+    real, pile = "就只能坐船这样子", "多么难得一见我永远都不会"
+
+    class _Model:
+        def generate(self, seg, text=None, **kw):
+            if text is None:
+                return _Item(real + pile, 0, 0)
+            return [_Item(c, 0.2 * i, 0.2 * i + 0.2) for i, c in enumerate(real)] + [
+                _Item(c, 9.9, 9.9) for c in pile
+            ]
+
+    t = qt.QwenTranscriber(asr_model="a", aligner_model="b")
+    monkeypatch.setattr(t, "_load", lambda repo: _Model())
+    monkeypatch.setattr(t, "_speech_spans", lambda audio: [(0.0, 10.0)])
+
+    assert "".join(c.text for c in t.transcribe(video).segments) == real
+
+
 def test_transcribe_drops_repetition_loop_from_cues(tmp_path, monkeypatch) -> None:
     import numpy as np
 
