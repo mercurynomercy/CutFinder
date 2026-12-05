@@ -903,6 +903,28 @@ def test_critic_bad_json_leaves_plan_unchanged() -> None:
     assert result.plan.total_s == 30.0  # critic returned nothing actionable → unchanged
 
 
+class _CriticRaisesLLM(CriticLLM):
+    def complete(self, messages: list[dict[str, Any]]) -> str:
+        if messages and "审片" in str(messages[0].get("content", "")):
+            self.critic_seen = True
+            raise RuntimeError("server timed out")
+        return super().complete(messages)
+
+
+def test_critic_llm_error_keeps_plan() -> None:
+    briefs = [ClipBrief(clip_id=1, roll="a", has_transcript=True, capture_time="2026-04-25T09:00:00")]
+    details = {1: ClipDetail(clip_id=1, roll="a", duration_s=60.0, capture_time="2026-04-25T09:00:00")}
+    llm = _CriticRaisesLLM(
+        day_raws=['{"shots": [{"clip_id": 1, "roll": "a", "in_s": 0, "out_s": 30}]}'],
+        critic_raw="", redo_raw="",
+    )
+    director = CutDirector(llm, FakeRetriever(briefs, details), mode="staged", critic_enabled=True)
+    result = director.generate(RoughCutRequest(date_from="2026-04-25"), [], "剪一条")
+    assert llm.critic_seen is True
+    assert result.plan is not None
+    assert result.plan.total_s == 30.0  # critic failure is best-effort → plan kept
+
+
 def test_plain_reply_ends_turn_without_plan() -> None:
     llm = FakeLLM([AgentStep(content="请先扫描素材入库。")])
     director = CutDirector(llm, FakeRetriever([], {}))
@@ -1156,3 +1178,26 @@ def test_resume_day_falls_back_to_staged_and_tracks_failure_on_nonconvergence() 
     assert result.plan.total_s == 5.0
     # The failed resumed day is surfaced to the user, not silently dropped.
     assert "2026-04-25" in result.assistant_text
+
+
+def test_resume_day_runs_critic_when_enabled() -> None:
+    llm = FakeAgentLLM([
+        AgentStep(tool_calls=[_tc("ask_user", {
+            "question": "选哪条开场？", "options": ["A-0004", "A-0011"],
+        }, cid="call-1")]),
+    ], raw='{"revisions": []}')
+    briefs = [ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00")]
+    director = CutDirector(llm, FakeRetriever(briefs, _details()), critic_enabled=True)
+    paused = director.generate(RoughCutRequest(date_from="2026-04-25"), [], "剪一条")
+    assert paused.pending is not None
+
+    llm._steps.append(AgentStep(content="好的", tool_calls=[_tc("emit_plan", {"shots": [
+        {"clip_id": 1, "roll": "a", "in_s": 0, "out_s": 12, "content": "A-0004"},
+    ]})]))
+    result = director.resume_day(
+        RoughCutRequest(date_from="2026-04-25"), paused.pending.resume_state, "A-0004",
+    )
+
+    assert result.plan is not None
+    critic_calls = [m for m in llm.complete_msgs if "审片" in str(m[0].get("content", ""))]
+    assert len(critic_calls) == 1

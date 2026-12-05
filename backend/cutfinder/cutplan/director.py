@@ -309,15 +309,16 @@ class CutDirector:
             ))
 
         remaining = [str(d) for d in resume_state.get("remaining_dates", [])]
-        if remaining:
+        all_groups: dict[str, list[Any]] = {}
+        if remaining or self._critic_enabled:
             clips = self._retriever.search_footage(date_from=request.date_from, date_to=request.date_to)
-            groups: dict[str, list[Any]] = {}
             for b in clips:
                 d = local_day(getattr(b, "capture_time", None)) or no_date
-                groups.setdefault(d, []).append(b)
-            for day_clips in groups.values():
+                all_groups.setdefault(d, []).append(b)
+            for day_clips in all_groups.values():
                 day_clips.sort(key=lambda b: (getattr(b, "capture_time", None) or ""))
-            groups = {d: groups[d] for d in remaining if d in groups}
+        if remaining:
+            groups = {d: all_groups[d] for d in remaining if d in all_groups}
             missing = [d for d in remaining if d not in groups]
             failed.extend(missing)
             if groups:
@@ -333,6 +334,14 @@ class CutDirector:
 
         if not self._flatten(merged):
             return CutDirectorResult(self._t("generation_failed"), None)
+
+        # Same optional critic round as generate(), so a turn that paused on
+        # ask_user still gets reviewed once it finishes.
+        if self._critic_enabled:
+            vision_used = self._apply_critic(
+                request, resumed_history, resumed_user_text, merged, all_groups, per_day,
+                cache, vision_used, notes, progress, partial,
+            )
 
         plan = self._build_plan(
             {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
@@ -604,7 +613,11 @@ class CutDirector:
             {"role": "system", "content": self._critic_system_prompt()},
             {"role": "user", "content": self._plan_digest(merged)},
         ]
-        raw = self._llm.complete(messages)
+        try:
+            raw = self._llm.complete(messages)
+        except Exception:  # noqa: BLE001 — the critic is best-effort; keep the plan
+            logger.warning("cutplan: critic review failed", exc_info=True)
+            return []
         data = parse_json_object(raw) if raw else None
         if not isinstance(data, dict):
             return []
