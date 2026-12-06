@@ -1,0 +1,362 @@
+import Foundation
+
+// Mirrors the JSON shapes in backend/cutfinder/api/{routes,schemas,settings_routes,library_routes}.py.
+
+nonisolated enum RollType: String, Codable, Sendable, CaseIterable {
+    case a, b, photo
+
+    var label: String {
+        switch self {
+        case .a: "A-roll"
+        case .b: "B-roll"
+        case .photo: "照片"
+        }
+    }
+}
+
+nonisolated struct TagItem: Codable, Hashable, Sendable {
+    var name: String
+    var source: String = "manual"  // "auto" | "manual"
+}
+
+nonisolated struct ClipSummary: Codable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let source_path: String
+    var library_path: String?
+    var roll_type: String
+    var summary: String?
+    var description: String?
+    var duration_s: Double?
+    var thumbnail_path: String?
+    var status: String
+    var capture_time: String?
+    var date_source: String?
+    var has_keyframes: Bool?
+    var tags: [TagItem]?
+
+    var roll: RollType? { RollType(rawValue: roll_type) }
+    /// The renamed library copy's filename when present, else the source name.
+    var displayName: String { ((library_path ?? source_path) as NSString).lastPathComponent }
+    var playablePath: String { library_path ?? source_path }
+    var captureDate: Date? { ISODate.parse(capture_time) }
+    var text: String? { (summary?.isEmpty == false ? summary : nil) ?? (description?.isEmpty == false ? description : nil) }
+    var tagNames: [String] { tags?.map(\.name) ?? [] }
+}
+
+nonisolated struct Segment: Codable, Hashable, Sendable {
+    let start_s: Double
+    let end_s: Double
+    let text: String
+}
+
+nonisolated struct Transcript: Codable, Hashable, Sendable {
+    var full_text: String = ""
+    var segments: [Segment] = []
+}
+
+nonisolated struct Keyframe: Codable, Hashable, Sendable {
+    let rank: Int
+    let start_s: Double
+    let end_s: Double
+    let reason: String?
+    let source: String?
+    let has_frame: Bool
+}
+
+nonisolated struct ClipDetail: Codable, Identifiable, Hashable, Sendable {
+    let id: Int
+    let source_path: String
+    var library_path: String?
+    var roll_type: String
+    var roll_source: String?
+    var summary: String?
+    var description: String?
+    var duration_s: Double?
+    var width: Int?
+    var height: Int?
+    var fps: Double?
+    var codec: String?
+    var thumbnail_path: String?
+    var status: String
+    var error: String?
+    var capture_time: String?
+    var date_source: String?
+    var tags: [TagItem]
+    var transcript: Transcript?
+    var keyframes: [Keyframe]?
+
+    var roll: RollType? { RollType(rawValue: roll_type) }
+    var displayName: String { ((library_path ?? source_path) as NSString).lastPathComponent }
+    var playablePath: String { library_path ?? source_path }
+    var captureDate: Date? { ISODate.parse(capture_time) }
+}
+
+nonisolated struct JobItem: Codable, Identifiable, Hashable, Sendable {
+    let id: Int
+    var kind: String?
+    var status: String
+    var total: Int
+    var done: Int
+    var failed: Int
+    var error: String?
+    var started_at: String?
+    var finished_at: String?
+    var stage: String?
+
+    var isActive: Bool { status == "queued" || status == "running" || status == "pending" }
+    var isTerminal: Bool { ["done", "failed", "cancelled"].contains(status) }
+    var progress: Double { total > 0 ? min(1, Double(done) / Double(total)) : 0 }
+
+    var kindLabel: String {
+        switch kind {
+        case "scan": "扫描"
+        case "reanalyze": "重新分析"
+        case "keyframes": "关键帧"
+        case "subtitle": "字幕"
+        case "cutplan": "粗剪"
+        default: kind ?? "—"
+        }
+    }
+
+    var statusLabel: String {
+        switch status {
+        case "queued", "pending": "排队中"
+        case "running": "进行中"
+        case "paused": "已暂停"
+        case "done": "已完成"
+        case "failed": "失败"
+        case "cancelled": "已取消"
+        default: status
+        }
+    }
+}
+
+nonisolated struct JobsResponse: Codable, Sendable {
+    let jobs: [JobItem]
+    let paused: Bool
+}
+
+nonisolated struct JobRef: Codable, Sendable {
+    let job_id: Int
+    var count: Int?
+}
+
+nonisolated struct LogEntry: Codable, Identifiable, Hashable, Sendable {
+    let seq: Int
+    let time: Double
+    let level: String
+    let name: String
+    let message: String
+    var id: Int { seq }
+}
+
+nonisolated struct LogsResponse: Codable, Sendable {
+    let logs: [LogEntry]
+    let last_seq: Int
+}
+
+nonisolated struct LibraryResponse: Codable, Sendable {
+    let library_path: String?
+}
+
+nonisolated struct OrphanClip: Codable, Sendable {
+    let id: Int
+}
+
+nonisolated struct OrphansResponse: Codable, Sendable {
+    let library_reachable: Bool
+    let orphans: [OrphanClip]
+}
+
+nonisolated struct DeleteOrphansResponse: Codable, Sendable {
+    let deleted: Int
+}
+
+nonisolated struct RollCorrection: Codable, Sendable {
+    let library_path: String?
+}
+
+/// Editable preferences (the subset the Settings screen exposes).
+/// GET /settings merges per-library prefs with the machine-global keys.
+nonisolated struct Prefs: Codable, Equatable, Sendable {
+    var source_folders: [String] = []
+    var extensions: [String] = []
+    var photo_extensions: [String] = []
+    var whisper_model: String = ""
+    var transcription_engine: String = "whisper"
+    var qwen_asr_model: String = ""
+    var qwen_aligner_model: String = ""
+    var qwen_max_chunk_s: Double = 60
+    var broll_frame_count: Int = 5
+    var vad_threshold: Double = 0.35
+    var output_language: String = "zh"
+    var keyframe_count: Int = 3
+    var keyframe_auto: Bool = false
+    var vocal_separation: Bool = false
+    var OPENAI_BASE_URL: String = ""
+    var OPENAI_API_KEY: String = ""  // "***MASKED***" when configured
+    var TEXT_MODEL: String = ""
+    var VISION_MODEL: String = ""
+    var cut_director_mode: String = "agent"
+    var cut_max_tool_rounds: Int = 24
+    var cut_critic_enabled: Bool = false
+    var cut_vision_budget: Int = 6
+    var cut_lean_token_budget: Int = 50000
+    var cut_staged_token_budget: Int = 40000
+
+    static let masked = "***MASKED***"
+
+    init() {}
+
+    // Tolerate missing keys (older libraries / backend versions).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? d }
+        source_folders = v(.source_folders, [])
+        extensions = v(.extensions, [])
+        photo_extensions = v(.photo_extensions, [])
+        whisper_model = v(.whisper_model, "")
+        transcription_engine = v(.transcription_engine, "whisper")
+        qwen_asr_model = v(.qwen_asr_model, "")
+        qwen_aligner_model = v(.qwen_aligner_model, "")
+        qwen_max_chunk_s = v(.qwen_max_chunk_s, 60)
+        broll_frame_count = v(.broll_frame_count, 5)
+        vad_threshold = v(.vad_threshold, 0.35)
+        output_language = v(.output_language, "zh")
+        keyframe_count = v(.keyframe_count, 3)
+        keyframe_auto = v(.keyframe_auto, false)
+        vocal_separation = v(.vocal_separation, false)
+        OPENAI_BASE_URL = v(.OPENAI_BASE_URL, "")
+        OPENAI_API_KEY = v(.OPENAI_API_KEY, "")
+        TEXT_MODEL = v(.TEXT_MODEL, "")
+        VISION_MODEL = v(.VISION_MODEL, "")
+        cut_director_mode = v(.cut_director_mode, "agent")
+        cut_max_tool_rounds = v(.cut_max_tool_rounds, 24)
+        cut_critic_enabled = v(.cut_critic_enabled, false)
+        cut_vision_budget = v(.cut_vision_budget, 6)
+        cut_lean_token_budget = v(.cut_lean_token_budget, 50000)
+        cut_staged_token_budget = v(.cut_staged_token_budget, 40000)
+    }
+}
+
+nonisolated struct SettingsResponse: Codable, Sendable {
+    let prefs: Prefs
+}
+
+nonisolated struct ConnectionTestResult: Codable, Sendable {
+    let ok: Bool
+    var models: [String]?
+    var missing: [String]?
+    var error: String?
+}
+
+// MARK: - Rough cut (/api/cut)
+
+nonisolated struct CutPending: Codable, Hashable, Sendable {
+    var kind: String
+    var question: String
+    var options: [String]
+}
+
+nonisolated struct CutSession: Codable, Identifiable, Hashable, Sendable {
+    let id: Int
+    var title: String
+    var status: String          // idle | running | error | waiting_for_input
+    var progress: String?
+    var day_index: Int?
+    var day_total: Int?
+    var pending: CutPending?
+    var created_at: String?
+    var updated_at: String?
+}
+
+nonisolated struct CutMessage: Codable, Hashable, Sendable {
+    var role: String
+    var content: String
+    var created_at: String?
+}
+
+nonisolated struct CutShot: Codable, Hashable, Sendable {
+    var clip_id: Int
+    var roll: String
+    var in_s: Double
+    var out_s: Double
+    var content: String
+    var rationale: String
+    var chapter: String
+    var clip_label: String
+    var clip_date: String
+    var clip_path: String?
+    var thumb_ref: String?
+}
+
+nonisolated struct CutPlan: Codable, Hashable, Sendable {
+    var shots: [CutShot]
+    var total_s: Double
+    var target_min_s: Double?
+    var target_max_s: Double?
+    var within_target: Bool
+    var note: String
+    var markdown: String
+}
+
+nonisolated struct CutSessionDetail: Codable, Sendable {
+    var session: CutSession
+    var messages: [CutMessage]
+    var plan: CutPlan?
+}
+
+nonisolated struct CutSessionsResponse: Codable, Sendable { var sessions: [CutSession] }
+
+nonisolated struct CutPromptResponse: Codable, Sendable {
+    var prompt: String
+    var `default`: String
+    var is_default: Bool
+}
+
+// MARK: - Subtitles
+
+nonisolated struct SubtitleResult: Codable, Sendable {
+    var job_id: Int
+    var status: String
+    var files: [String]
+}
+
+nonisolated struct ModelReady: Codable, Sendable { var ready: Bool }
+
+// MARK: - Dates
+
+nonisolated enum ISODate {
+    /// Parse a backend ISO timestamp. With an offset/Z it is an instant; without
+    /// one it is read as local time (same as `new Date()` in the old web UI).
+    // Formatters are expensive to create; parsing with a shared instance is thread-safe.
+    nonisolated(unsafe) private static let isoFrac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    nonisolated(unsafe) private static let iso: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f
+    }()
+    private static let local: [DateFormatter] = ["yyyy-MM-dd'T'HH:mm:ss.SSSSSS", "yyyy-MM-dd'T'HH:mm:ss",
+                                                 "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"].map { fmt in
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current; f.dateFormat = fmt
+        return f
+    }
+    nonisolated(unsafe) private static let cache = NSCache<NSString, NSDate>()  // NSCache is thread-safe
+
+    static func parse(_ s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
+        if let hit = cache.object(forKey: s as NSString) { return hit as Date }
+        var d = isoFrac.date(from: s) ?? iso.date(from: s)
+        if d == nil { for f in local { if let x = f.date(from: s) { d = x; break } } }
+        if let d { cache.setObject(d as NSDate, forKey: s as NSString) }
+        return d
+    }
+
+    /// Local calendar day `yyyy-MM-dd` — the shooting day used for grouping and library folders.
+    static func dayKey(_ d: Date?) -> String? {
+        guard let d else { return nil }
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}

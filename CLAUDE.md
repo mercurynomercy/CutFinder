@@ -78,12 +78,12 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## Project status
 
-CutFinder is **implemented** (v1.3+). Source code lives in `backend/cutfinder/` and `frontend/src/`. Build/lint/test commands:
-- **Setup:** `make setup` (mise + Brewfile deps + uv sync + frontend npm install)
-- **Dev server:** `make dev` (starts backend via uvicorn + Vite frontend proxy)
+CutFinder is **implemented** (v1.3+). Source code lives in `backend/cutfinder/` and `macos/CutFinder/`. Build/lint/test commands:
+- **Setup:** `make setup` (mise + Brewfile deps incl. xcodegen + uv sync)
+- **Native app (dev):** `make mac` (XcodeGen + Debug build of `macos/`; runs this repo's `backend/.venv` as a child process)
+- **Engine only:** `make backend` (uvicorn --reload on :5081, for API work)
 - **Unit tests:** `make test` → pytest (e.g. 630 total, all passed)
 - **Integration tests:** `make test-integration` (real OpenAI-compatible server + ffmpeg/mlx-whisper/Silero)
-- **E2E:** `make e2e` (Playwright end-to-end against live server)
 - **Single test:** `pytest tests/unit/test_file.py::test_name -v`
 
 Read `docs/proposal.md` first; it is the source of truth for scope, the model pipeline, and the hard constraints below. The original author communicates in Chinese, and A-roll narration is Chinese — user-facing text and AI prompts default to Chinese.
@@ -103,7 +103,7 @@ These come directly from the user and override convenience:
 
 ## Architecture (implemented)
 
-- **Backend:** Python + FastAPI (`backend/cutfinder/`). **DB:** SQLite, stored at `<library>/.cutfinder/catalog.sqlite` (thumbnails under `.cutfinder/thumbnails/`). **Frontend:** Vite + React + Tailwind (thumbnail wall + filter/search). **Video:** ffmpeg/ffprobe for metadata, thumbnails, and frame extraction.
+- **Backend:** Python + FastAPI (`backend/cutfinder/`). **DB:** SQLite, stored at `<library>/.cutfinder/catalog.sqlite` (thumbnails under `.cutfinder/thumbnails/`). **UI:** native SwiftUI app in `macos/` (XcodeGen, Swift 6, styled after IndexVoice) talking to the FastAPI engine over `/api/*`; it owns the engine process (parent-PID watchdog). All screens (library/filters/detail/jobs/logs/settings, rough-cut director, subtitle export) are native The old Vite + React web UI and the WKWebView shell were removed (2026-12-06); `make app` packages the native app. **Video:** ffmpeg/ffprobe for metadata, thumbnails, and frame extraction.
 
 - **Library layout:** copies land at `<library>/YYYY-MM-DD/A-roll/` or `.../B-roll/`. Date-first, then type.
 

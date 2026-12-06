@@ -31,7 +31,7 @@
 
   <!-- frontend panel -->
   <rect class="pnl" x="60" y="94" width="880" height="170" fill="#dbeafe" stroke="#3b82f6"/>
-  <text class="cttl" x="78" y="116" fill="#1d4ed8">Web 前端 · Vite + React + TypeScript + Tailwind</text>
+  <text class="cttl" x="78" y="116" fill="#1d4ed8">原生 macOS App · SwiftUI（macos/，XcodeGen）</text>
   <rect class="ib" x="78" y="130" width="200" height="54" fill="#ffffff" stroke="#93c5fd"/>
   <text class="boxb" x="90" y="152">Gallery</text>
   <text class="tiny" x="90" y="170">缩略图墙 / 多选 / 扫描</text>
@@ -54,22 +54,22 @@
   <text class="boxb" x="522" y="216">Settings</text>
   <text class="tiny" x="522" y="234">Base URL·模型·语音引擎</text>
   <rect class="ib" x="726" y="194" width="196" height="54" fill="#ffffff" stroke="#93c5fd"/>
-  <text class="boxb" x="738" y="216">Launcher</text>
+  <text class="boxb" x="738" y="216">选库</text>
   <text class="tiny" x="738" y="234">选库 / 系统文件夹选择</text>
 
   <!-- mac app shell panel -->
   <rect class="pnl" x="966" y="94" width="534" height="170" fill="#d1fae5" stroke="#10b981"/>
-  <text class="cttl" x="984" y="116" fill="#047857">macOS 原生壳 · packaging/macapp</text>
+  <text class="cttl" x="984" y="116" fill="#047857">BackendManager · 引擎托管</text>
   <rect class="ib" x="984" y="130" width="498" height="44" fill="#ffffff" stroke="#6ee7b7"/>
   <text class="boxb" x="996" y="148">.app bundle（pyinstaller / uv + 静态资源内嵌）</text>
-  <text class="tiny" x="996" y="166">双击即起：托管 uvicorn + 打开内置 WebView</text>
+  <text class="tiny" x="996" y="166">启动 uvicorn 子进程 · 首次启动装环境 · 父 PID 看门狗</text>
   <rect class="ib" x="984" y="184" width="498" height="44" fill="#ffffff" stroke="#6ee7b7"/>
   <text class="boxb" x="996" y="202">Info.plist · 图标 · 版本号</text>
   <text class="tiny" x="996" y="220">localhost 单进程服务，无云端依赖</text>
 
   <!-- ============ R1 -> R2 arrow ============ -->
   <path class="arr" d="M480,282 L480,316"/>
-  <text class="lbl" x="496" y="300">HTTP JSON + SSE 进度流</text>
+  <text class="lbl" x="496" y="300">HTTP JSON（127.0.0.1）</text>
   <circle cx="440" cy="300" r="10" fill="#1d4ed8"/>
   <text x="436" y="304" font-size="11" font-weight="700" fill="#ffffff">1</text>
 

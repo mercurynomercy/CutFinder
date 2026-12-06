@@ -1,0 +1,139 @@
+import Foundation
+
+nonisolated struct APIError: LocalizedError, Sendable {
+    let message: String
+    var status: Int = 0
+    var errorDescription: String? { message }
+}
+
+/// Thin async client for the local FastAPI engine (`/api/*`).
+nonisolated struct APIClient: Sendable {
+    let baseURL: URL
+
+    // MARK: Library / settings
+
+    func library() async throws -> LibraryResponse { try await get("library") }
+    func setLibrary(_ path: String) async throws { try await send("POST", "library", body: ["path": path]) }
+    func settings() async throws -> SettingsResponse { try await get("settings") }
+    func putSettings(_ body: [String: Any]) async throws { try await send("PUT", "settings", body: body) }
+    func testConnection(_ body: [String: Any]) async throws -> ConnectionTestResult {
+        try await decode(send("POST", "settings/openai/test", body: body))
+    }
+    func orphans() async throws -> OrphansResponse { try await get("library/orphans") }
+    func deleteOrphans(_ ids: [Int]) async throws -> DeleteOrphansResponse {
+        try await decode(send("POST", "library/orphans/delete", body: ["clip_ids": ids]))
+    }
+
+    // MARK: Clips
+
+    func clips() async throws -> [ClipSummary] { try await get("clips") }
+    func clip(_ id: Int) async throws -> ClipDetail { try await get("clips/\(id)") }
+    func correctRoll(_ id: Int, _ roll: RollType) async throws -> RollCorrection {
+        try await decode(send("PATCH", "clips/\(id)/roll", query: [URLQueryItem(name: "roll", value: roll.rawValue)]))
+    }
+    func editClip(_ id: Int, summary: String? = nil, description: String? = nil) async throws {
+        var body: [String: Any] = [:]
+        if let summary { body["summary"] = summary }
+        if let description { body["description"] = description }
+        try await send("PATCH", "clips/\(id)", body: body)
+    }
+    func setTags(_ id: Int, _ tags: [TagItem]) async throws {
+        try await send("PUT", "clips/\(id)/tags", body: ["tags": tags.map { ["name": $0.name, "source": $0.source] }])
+    }
+    func reanalyze(_ id: Int) async throws -> JobRef { try await decode(send("POST", "clips/\(id)/reanalyze")) }
+    func suggestKeyframes(_ id: Int) async throws -> JobRef { try await decode(send("POST", "clips/\(id)/keyframes")) }
+    func suggestAllKeyframes() async throws -> JobRef { try await decode(send("POST", "keyframes")) }
+    func keyframeImageURL(_ id: Int, rank: Int) -> URL { url("clips/\(id)/keyframes/\(rank)/image") }
+
+    // MARK: Jobs / logs
+
+    func scan() async throws -> JobRef { try await decode(send("POST", "scan")) }
+    func jobs() async throws -> JobsResponse { try await get("jobs") }
+    func job(_ id: Int) async throws -> JobItem { try await get("jobs/\(id)") }
+    func deleteJob(_ id: Int) async throws { try await send("DELETE", "jobs/\(id)") }
+    func retryJob(_ id: Int) async throws { try await send("POST", "jobs/\(id)/retry") }
+    func resumeJob(_ id: Int) async throws { try await send("POST", "jobs/\(id)/resume") }
+    func pauseAll() async throws { try await send("POST", "jobs/pause") }
+    func resumeAll() async throws { try await send("POST", "jobs/resume") }
+    func logs(after: Int) async throws -> LogsResponse {
+        try await get("logs", query: [URLQueryItem(name: "after", value: String(after))])
+    }
+
+    // MARK: Rough cut
+
+    func cutSessions() async throws -> [CutSession] { (try await get("cut/sessions") as CutSessionsResponse).sessions }
+    func cutSession(_ id: Int) async throws -> CutSessionDetail { try await get("cut/sessions/\(id)") }
+    func createCutSession(title: String) async throws -> CutSession {
+        try await decode(send("POST", "cut/sessions", body: ["title": title]))
+    }
+    func deleteCutSession(_ id: Int) async throws { try await send("DELETE", "cut/sessions/\(id)") }
+    func sendCutMessage(_ id: Int, text: String) async throws {
+        try await send("POST", "cut/sessions/\(id)/messages", body: ["text": text])
+    }
+    func cutPrompt() async throws -> CutPromptResponse { try await get("cut/prompt") }
+    func setCutPrompt(_ prompt: String) async throws -> CutPromptResponse {
+        try await decode(send("PUT", "cut/prompt", body: ["prompt": prompt]))
+    }
+    func resetCutPrompt() async throws -> CutPromptResponse { try await decode(send("DELETE", "cut/prompt")) }
+
+    // MARK: Subtitles
+
+    func exportSubtitles(video: String, outDir: String, formats: [String]) async throws -> JobRef {
+        try await decode(send("POST", "subtitles/export", body: ["video_path": video, "out_dir": outDir, "formats": formats]))
+    }
+    func subtitleModelReady() async throws -> Bool { (try await get("subtitles/model-ready") as ModelReady).ready }
+    func subtitleResult(_ jobID: Int) async throws -> SubtitleResult { try await get("subtitles/\(jobID)") }
+
+    /// Absolute URL for a backend-relative path such as `/api/clips/3/thumbnail`.
+    func absolute(_ path: String) -> URL { URL(string: path, relativeTo: baseURL)?.absoluteURL ?? baseURL }
+
+    /// Poll a job until it reaches a terminal state (or the timeout elapses).
+    func waitForJob(_ id: Int, timeout: TimeInterval = 30 * 60) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1.5))
+            if let j = try? await job(id), j.isTerminal { return }
+        }
+    }
+
+    // MARK: Plumbing
+
+    private func url(_ path: String, query: [URLQueryItem] = []) -> URL {
+        var c = URLComponents(url: baseURL.appendingPathComponent("api/" + path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { c.queryItems = query }
+        return c.url!
+    }
+
+    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        try decode(try await send("GET", path, query: query))
+    }
+
+    private func decode<T: Decodable>(_ data: Data) throws -> T {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch {
+            throw APIError(message: "无法解析服务响应：\(error.localizedDescription)")
+        }
+    }
+
+    @discardableResult
+    private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> Data {
+        var req = URLRequest(url: url(path, query: query), timeoutInterval: method == "POST" && path == "scan" ? 600 : 60)
+        req.httpMethod = method
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, resp): (Data, URLResponse)
+        do { (data, resp) = try await URLSession.shared.data(for: req) } catch {
+            throw APIError(message: "无法连接本地服务：\(error.localizedDescription)")
+        }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            var msg = "请求失败（HTTP \(code)）"
+            if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let d = o["detail"] {
+                msg = (d as? String) ?? "\(d)"
+            }
+            throw APIError(message: msg, status: code)
+        }
+        return data
+    }
+}

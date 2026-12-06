@@ -29,7 +29,7 @@ CutFinder takes a pile of **A-roll** (clips with spoken narration — Chinese by
 
 ## Get started — `make app`
 
-The recommended way to run CutFinder is the native **`CutFinder.app`**: a small Swift/AppKit wrapper that hosts the UI in its own window (WKWebView, no browser tab), manages the local service, and **installs everything it needs on first launch**. One command builds it.
+CutFinder is a native **SwiftUI** Mac app (`CutFinder.app`, source in [`macos/`](./macos)). It runs the Python analysis engine in the background as a child process, and **installs everything it needs on first launch**. One command builds it.
 
 > **One prerequisite lives outside the app:** a local **OpenAI-compatible model server** — [OMLX](https://github.com/jundot/omlx) is the reference implementation this project was built against (LM Studio, Ollama's OpenAI-compat endpoint, and vLLM also work). Install one and load `Qwen3.6-35B-A3B` (text) + `Qwen3-VL-8B` (vision). CutFinder detects it on first run and **guides you if it's missing** — scanning / transcription / thumbnails still work without it; only A-roll summaries and B-roll tags need it.
 
@@ -40,26 +40,28 @@ git clone <repo> && cd CutFinder
 make app          # → dist/CutFinder.app (and dist/CutFinder.dmg)
 ```
 
-`make app` compiles the Swift wrapper with **SwiftPM** and bundles a prebuilt frontend, so the build host needs the **Xcode Command Line Tools** (`xcode-select --install`) plus Node. Anyone running a *prebuilt* `.app` needs neither — the `.app` carries the UI and backend source, and one service serves both (no Node at runtime).
+`make app` generates the Xcode project with **XcodeGen** and builds it in Release, then bundles the Python engine source into the app. The build host needs **Xcode** (Swift 6) and `xcodegen` (`brew install xcodegen`, also installed by `make setup`). Anyone running a *prebuilt* `.app` needs neither.
 
 ### 2. Install & first launch
 
 Drag `dist/CutFinder.app` to `/Applications` and double-click:
 
 - **First launch self-installs everything.** A native setup screen shows progress while it syncs its runtime, installs `uv` and `ffmpeg` (auto `brew install` when Homebrew is present, otherwise it guides you), creates the Python environment (`uv sync`), and downloads the Whisper + Demucs models (~3 GB). Later launches start in a second.
-- **The service starts automatically** and the UI loads in the app's own window. The **Service menu (服务)** can Start / Stop / Restart the backend, or "Open in browser" if you prefer a tab.
-- **Standard Mac app behavior** — full application menu; closing the window keeps the service running; clicking the Dock icon reopens it; ⌘Q stops the service cleanly (no orphaned process).
+- **The engine starts automatically** with the app. Its status light sits at the bottom of the left icon rail (hover for state and port); the **服务 (Service)** menu can restart it, open its log file, or reveal the library in Finder.
+- **Standard Mac app behavior** — native menus and shortcuts; closing the last window or ⌘Q quits the app and stops the engine cleanly (a parent-PID watchdog makes sure it never outlives the app).
 - The runtime lives in `~/Library/Application Support/CutFinder/` (**outside the .app bundle**, for clean updates/signing); logs are at `launch.log` there.
 
-> **Unsigned dev build?** When a Developer ID identity is present `make app` signs with **Hardened Runtime** (and notarizes + staples when `CUTFINDER_NOTARY_PROFILE` is set); otherwise it produces an unsigned dev build whose first open needs **right-click → Open**. Because the Python env and models live outside the bundle, only the small Swift binary is signed.
+> **Unsigned dev build?** When a Developer ID identity is present `make app` signs with **Hardened Runtime** (and notarizes + staples when `CUTFINDER_NOTARY_PROFILE` is set); otherwise it produces an unsigned dev build whose first open needs **right-click → Open**. Because the Python env and models live outside the bundle, only the Swift binary is signed (without a Developer ID it is ad-hoc signed for local use).
 
 ### 3. Use it
 
-1. **Configure the AI service** — **Settings → OpenAI-compatible connection** → fill in Base URL / API key → Save. Stored in `~/.cutfinder/config.json` (machine-wide; the Whisper model and the vocal-separation / auto-keyframe toggles are stored there too).
-2. **Bind a library** — **Settings → Set up your library** → pick an absolute path with the native picker. This is where the organized copies, thumbnails, and the SQLite catalog live (all under `<library>/.cutfinder/`). Takes effect with no restart.
-3. **Add source folders & scan** — point CutFinder at your footage folder(s) and run a scan. Each new clip is classified A-roll/B-roll, transcribed/tagged, thumbnailed, and copied into `<library>/YYYY-MM-DD/A-roll(or B-roll)/`. **Photos (`.jpg/.jpeg/.png/.heic`) are cataloged too** — as a separate **Photo** type, copied into `<library>/YYYY-MM-DD/photos/`. Re-scans only process new files (dedup by fingerprint) — originals are never touched.
-4. **Browse, search, correct** — the thumbnail wall groups clips by capture date; search/filter by filename, summary, tags, date, or type. Fix any wrong A/B verdict or tag — corrections are remembered.
-5. **Export subtitles** — pick a finished cut → re-transcribe (BGM stripped first) → export Final Cut Pro-native **iTT + SRT** into a folder you choose.
+> The interface is currently **Chinese only** (the old web UI's EN/ZH switch has not been ported yet). AI output language is still selectable.
+
+1. **Configure the AI service** — **Settings (⌘,) → AI 模型服务** → fill in Base URL / API key / model names → **测试连接** → Save. Stored in `~/.cutfinder/config.json` (machine-wide; the speech engine, Whisper model and the vocal-separation / auto-keyframe toggles are stored there too).
+2. **Bind a library** — on first launch the app asks you to choose a library folder (later: **素材库 → 切换** at the bottom of the filter sidebar, or **Settings → 素材**). This is where the organized copies, thumbnails, and the SQLite catalog live (all under `<library>/.cutfinder/`). Takes effect immediately.
+3. **Add source folders & scan** — add your footage folder(s) in **Settings → 素材**, then hit **扫描** (⌘R). Each new clip is classified A-roll/B-roll, transcribed/tagged, thumbnailed, and copied into `<library>/YYYY-MM-DD/A-roll(or B-roll)/`. **Photos (`.jpg/.jpeg/.png/.heic`) are cataloged too** — as a separate **Photo** type, copied into `<library>/YYYY-MM-DD/photos/`. Re-scans only process new files (dedup by fingerprint) — originals are never touched.
+4. **Browse, search, correct** — the thumbnail wall groups clips by capture date; search (⌘F) and filter by type, date, or tag. Select a clip to open its inspector: fix a wrong A/B verdict or tags (corrections are remembered), generate keyframe suggestions, read the transcript.
+5. **Rough cut & subtitles** — chat with the rough-cut director (⌘3) to get a shot list, or export Final Cut Pro-native **iTT + SRT** subtitles for a finished cut (⌘4).
 
 > Prefer running from source (for development)? See [Run from source](#run-from-source-development) below.
 
@@ -67,30 +69,27 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 
 ## What it does
 
-- **Launcher home screen** — opening CutFinder lands on a card-grid entry screen (Gallery / Settings / Tasks / Rough-cut / Subtitles); the logo returns here from any full-screen page.
+- **Native Mac app** — SwiftUI, light theme, an icon rail for the five areas (素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志, ⌘1–⌘5) plus Settings (⌘,). Thumbnails load straight from disk; open / reveal / folder pickers are native.
 - **Automatic A-roll / B-roll classification** — detects the presence of spoken narration (Silero VAD). The verdict is correctable by hand, and corrections are remembered.
 - **A-roll summary + tags** — the configurable speech engine transcribes the Chinese narration → a Qwen text model summarizes it. The full transcript is stored and searchable.
 - **Selectable speech engine (Whisper or Qwen3-ASR + ForcedAligner)** — pick in Settings; the choice drives *all* A-roll speech work (transcription, keyframes, subtitle export). The Qwen pair is recommended for Chinese / zh-en mixed audio: accurate text + real per-character timestamps via local forced alignment (no whisper timing drift), VAD-chunked so it scales to long video. See [Model serving](#model-serving).
 - **B-roll visual tags + description** — extracted frames are sent to a vision model that describes what's on screen.
 - **Photo cataloging** — still photos (`.jpg/.jpeg/.png/.heic`; HEIC decoded via `pillow-heif`) are scanned alongside video and cataloged as a separate **Photo** type: a JPEG preview is sent to the vision model for a description + tags, EXIF capture time dates them (falling back to file time), and the original is copied to `<library>/YYYY-MM-DD/photos/photo-0001.ext`. Photos have no transcript, keyframes, or re-analysis. The supported photo extensions are editable in Settings.
-- **Switchable interface language (EN / ZH)** — the entire UI can be flipped between **English and Chinese** in Settings (defaults to English, remembered per device), fully independent of the AI output language below. The choice now also drives the **rough-cut director's built-in prompt and its live progress text** (both ship in EN and ZH).
 - **Switchable AI output language** — summaries / visual descriptions can be generated in **Chinese or English** (defaults to Chinese), chosen in Settings.
-- **Auto-organize and rename by capture date + type** — copies land in `<library>/YYYY-MM-DD/A-roll(or B-roll)/` (photos in `.../photos/`) and are renamed in order as `A-0001.ext` / `B-0001.ext` / `photo-0001.ext` (counted per date/type folder). Even when AI analysis fails, the original is still filed by date + type (status flagged `partial`); the AI summary/tags are best-effort. The detail panel shows the new copy path (File destination); the original source path is collapsed under Source file.
-- **Thumbnail wall + multi-dimensional search** — clips are **grouped by capture date** (one block per date with a sticky date header). A search box in the left sidebar filters live by filename / summary / description / tags, plus filters by date / type / tag (collapsible filter panel) and newest/oldest sort. The tag filter is sorted by frequency, searchable, and collapses when there are many tags. Clips with incomplete analysis (`partial`) carry a "partial" badge on the thumbnail.
-- **Full-screen clip detail** — clicking a thumbnail opens a full-screen detail view (not an overlay/drawer); the AI summary/description is read-only, tags stay editable (add/delete), and corrections are remembered.
-- **One-click Open / Reveal in Finder** — thumbnails and the detail panel open the video in the default player; date-group headers open that date's folder in Finder (macOS `open`).
-- **Re-analyze a single clip** — re-run the AI with one click (when changing models or unhappy with the result), preserving your manual corrections and tags. If the A/B verdict was wrong, toggle the type in the detail panel — the copy is **moved** to the correct A-roll/B-roll folder and renamed, and `library_path` is updated.
-- **Keyframe suggestions (cut points + highlight frames)** — for each clip, up to N ranked editing suggestions (default 3, configurable): **A-roll uses the text model over the transcript**, **B-roll uses Qwen3-VL over sampled frames**. Each suggestion carries in/out timecodes, a representative frame, and a one-line rationale. Suggestions can auto-queue after a scan (a Settings toggle, **off by default** since it's the most expensive step) or be generated on demand in the detail panel; gallery cards show a "has suggestions" badge.
-- **Subtitle export for finished cuts** — pick any edited video → re-transcribe with the configured speech engine (vocals isolated first to strip BGM) → export Final Cut Pro-native **iTT + SRT** into a folder you choose (source video stays read-only, subtitle language follows the AI output language, transcribe-only — no translation). With the Qwen engine, timestamps come from real forced alignment so cues stay accurate on long clips. The export shows a **live progress bar synced to the real backend progress**, advancing through two phases: vocal separation, then transcription.
-- **Rough-cut director — conversational shot list (beta)** — describe the cut you want in chat (date range, target length, aspect ratio, style/rhythm) and a local Qwen text model drafts a precise, in/out-level **shot list** from your cataloged footage: chaptered **by shooting date**, ordered along the real shooting timeline within each day, with an A-roll narration spine (transcript-driven) plus B-roll cutaways. The page is a **three-column layout**: a session sidebar on the left, the chat thread in the middle, and the live/finished date-chaptered shot panel on the right. Each row shows the clip's date and file so you can find the source fast; copy the whole plan as Markdown into your editor. Scoping (dates / length / aspect) is parsed straight from your message, and generation runs **a scoped tool loop per shooting date** (the model deep-dives transcripts and peeks at B-roll frames only as needed) for reliability on local models, showing **live progress and rendering finished dates while the rest generate** (the finished progress trace collapses to a one-line "generation steps" summary you can expand). **If your request is ambiguous** — no date range across a multi-date library, or no target duration — the director asks a quick clarifying question as clickable chips instead of guessing; picking one resumes generation exactly where that day's tool loop paused. Follow-up edits like "add a day" or "redo 5/3" **merge into** the existing shot list instead of replacing it, and an optional **critic review pass** (off by default) re-checks subjective quality and redoes the dates it flags. The **director prompt** and these generation options live in a dedicated "Rough-cut settings" page. Read-only over the catalog — it never renders or exports an edit project. **Still in beta and actively being improved.**
-- **Capture-date display** — both thumbnail cards and the detail panel show each clip's capture time (embedded capture time preferred, falling back to file creation time).
-- **Task queue management** — a dedicated Task Queue page lists every scan / re-analyze job, with delete, retry-failed, and global pause/resume; scanning prompts you when the queue is paused. Job progress (scans, keyframes) and subtitle-export progress both show in a **fixed bottom status bar**.
-- **Progress bars survive a refresh** — the scan/keyframe progress bar and the subtitle-export progress bar re-attach to jobs still running in the backend after a page reload (the work never stopped, only the UI lost track), so you don't have to re-trigger anything.
-- **Settings → Maintenance** — a dedicated section holds housekeeping: **"Clean up deleted files"** removes orphaned catalog entries (plus thumbnails/keyframes) for copies you deleted straight from the library folder (skipped, not wiped, if the library is unreachable — e.g. an external drive unmounted), and a link to the full-screen **Logs** page. Originals are never touched. (Relocated from the old header overflow menu — the top bar is now nav links + global search only.)
-- **Native folder picker** — choosing the footage folder / library in Settings opens the macOS native picker and returns a real absolute path (browser pickers can't).
-- **Bind your library in Settings** — pick or type one absolute path on first use; it takes effect **at runtime with no restart** (a `CUTFINDER_LIBRARY` env var also works).
-- **Auto-refresh after scan** — when a scan finishes, the app polls job status and refreshes the thumbnail wall automatically.
-- **Dark professional UI** — near-black panels make thumbnails pop; A-roll/B-roll are distinguished by color + icon, close to FCP's feel (see [`docs/detailed-design.md`](./docs/detailed-design.md) §UI Design System).
+- **Auto-organize and rename by capture date + type** — copies land in `<library>/YYYY-MM-DD/A-roll(or B-roll)/` (photos in `.../photos/`) and are renamed in order as `A-0001.ext` / `B-0001.ext` / `photo-0001.ext` (counted per date/type folder). Even when AI analysis fails, the original is still filed by date + type (status flagged `partial`); the AI summary/tags are best-effort. The inspector shows both the library copy path and the original source path, each with a reveal-in-Finder button.
+- **Thumbnail wall + multi-dimensional search** — clips are **grouped by capture date** (one collapsible block per date with a sticky header). The search box filters live by filename / summary / description / tags; the filter sidebar (⌘\\ to hide) filters by type / month-day / tag, plus newest/oldest sort. The tag filter is sorted by frequency, searchable, and collapses when there are many tags. Clips with incomplete analysis (`partial`) carry a "partial" badge on the thumbnail.
+- **Clip inspector** — selecting a thumbnail opens an inspector panel on the right; the AI summary/description is read-only, tags stay editable (add/delete), and corrections are remembered.
+- **One-click Open / Reveal in Finder** — double-click a card (or use its hover play button / context menu) to open the video in the default player; date-group headers open that date's folder in Finder.
+- **Re-analyze a single clip** — re-run the AI with one click (when changing models or unhappy with the result), preserving your manual corrections and tags. If the A/B verdict was wrong, toggle the type in the inspector — the copy is **moved** to the correct A-roll/B-roll folder and renamed, and `library_path` is updated.
+- **Keyframe suggestions (cut points + highlight frames)** — for each clip, up to N ranked editing suggestions (default 3, configurable): **A-roll uses the text model over the transcript**, **B-roll uses Qwen3-VL over sampled frames**. Each suggestion carries in/out timecodes, a representative frame, and a one-line rationale. Suggestions can auto-queue after a scan (a Settings toggle, **off by default** since it's the most expensive step) or be generated on demand in the inspector; gallery cards show a "has suggestions" badge.
+- **Subtitle export for finished cuts** — pick any edited video → re-transcribe with the configured speech engine (vocals isolated first to strip BGM) → export Final Cut Pro-native **iTT + SRT** into a folder you choose (source video stays read-only, subtitle language follows the AI output language, transcribe-only — no translation). With the Qwen engine, timestamps come from real forced alignment so cues stay accurate on long clips. The export shows a **live progress bar synced to the real backend progress** (vocal separation → transcription → AI line-breaking), and keeps running if you switch tabs.
+- **Rough-cut director — conversational shot list (beta)** — describe the cut you want in chat (date range, target length, aspect ratio, style/rhythm) and a local Qwen text model drafts a precise, in/out-level **shot list** from your cataloged footage: chaptered **by shooting date**, ordered along the real shooting timeline within each day, with an A-roll narration spine (transcript-driven) plus B-roll cutaways. The screen has **three columns**: conversations on the left, the chat thread in the middle, and the live/finished date-chaptered shot list on the right (click a thumbnail to play the clip; right-click to jump to it in the library). Each row shows the clip's date and file so you can find the source fast; copy the whole plan as Markdown into your editor. Scoping (dates / length / aspect) is parsed straight from your message, and generation runs **a scoped tool loop per shooting date** (the model deep-dives transcripts and peeks at B-roll frames only as needed) for reliability on local models, showing **live progress and rendering finished dates while the rest generate** (the finished progress trace collapses to a one-line "generation steps" summary you can expand). **If your request is ambiguous** — no date range across a multi-date library, or no target duration — the director asks a quick clarifying question as clickable chips instead of guessing; picking one resumes generation exactly where that day's tool loop paused. Follow-up edits like "add a day" or "redo 5/3" **merge into** the existing shot list instead of replacing it, and an optional **critic review pass** (off by default) re-checks subjective quality and redoes the dates it flags. The **director prompt** and these generation options live in the **导演设置** sheet. Read-only over the catalog — it never renders or exports an edit project. **Still in beta and actively being improved.**
+- **Capture-date display** — both thumbnail cards and the inspector show each clip's capture time (embedded capture time preferred, falling back to file creation time).
+- **Task queue management** — a dedicated Task Queue page lists every scan / re-analyze job, with delete, retry-failed, and global pause/resume; scanning prompts you when the queue is paused. A running scan/keyframe job shows a progress strip under the library, and the rail's 任务队列 icon carries an activity dot.
+- **Progress re-attaches** — the subtitle export and the rough-cut director re-attach to work still running in the engine after you switch tabs or relaunch the app, so you don't have to re-trigger anything.
+- **Settings → Maintenance** — a dedicated section holds housekeeping: **"Clean up deleted files"** removes orphaned catalog entries (plus thumbnails/keyframes) for copies you deleted straight from the library folder (skipped, not wiped, if the library is unreachable — e.g. an external drive unmounted), and a shortcut to the live **后端日志 (Logs)** screen. Originals are never touched.
+- **Bind your library at runtime** — pick a folder on first launch or switch later; it takes effect with no restart (a `CUTFINDER_LIBRARY` env var overrides it for one run without persisting).
+- **Auto-refresh after scan** — when a job finishes, the app refreshes the thumbnail wall and the open inspector automatically.
 
 ### Never touch the originals (core constraints)
 
@@ -104,9 +103,9 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 ## Architecture overview
 
 ```
-Frontend (Vite + React + Tailwind, dark-first)   :5080
-   │ HTTP (REST + SSE), via Vite dev proxy → :5081
-API layer (FastAPI, thin)                          :5081
+Native app (SwiftUI, macos/) — owns the engine process (parent-PID watchdog)
+   │ HTTP (REST) on 127.0.0.1, free port from 5080
+API layer (FastAPI, thin)
    │  create_app() wires real adapters into a mutable LibraryContext (library bound at runtime)
 Orchestration (Pipeline Orchestrator + background queue/SSE progress)
    │  depends only on interfaces (Protocols)
@@ -148,12 +147,12 @@ Background music mixed into footage gets transcribed as garbage or triggers Whis
 | A local **OpenAI-compatible model server** | Exposes `/chat/completions`; [OMLX](https://github.com/jundot/omlx) ≥ 0.1 is the reference implementation (Apple-Silicon menu-bar app), LM Studio / Ollama / vLLM also work — preload `Qwen3.6-35B-A3B` (text) and `Qwen3-VL-8B` (vision) |
 | [uv](https://docs.astral.sh/uv/) | Python dependency management (`pip install uv`) |
 | **Python ≥ 3.12** | uv provisions a 3.12 venv per `mise.toml` |
-| **Node.js ≥ 20** + `npm` | Frontend dev server and build tooling |
+| **Xcode** (Swift 6) + [XcodeGen](https://github.com/yonaskolb/XcodeGen) | Only to build the app from source (`brew install xcodegen`) |
 | [ffmpeg](https://ffmpeg.org/) (`ffprobe` + `ffmpeg`) | Video metadata extraction and thumbnail generation (`brew install ffmpeg`) |
 
 ### Optional
 
-- [mise](https://mise.jdx.dev/) — auto-manages Python / Node versions (`mise.toml`)
+- [mise](https://mise.jdx.dev/) — auto-manages the Python version (`mise.toml`)
 - [Homebrew](https://brew.sh/) — to install ffmpeg / OMLX (or your chosen OpenAI-compatible server)
 
 > ⚠️ **AI inference must run natively** — it cannot run inside a Docker container.
@@ -168,31 +167,22 @@ Background music mixed into footage gets transcribed as garbage or triggers Whis
 
 ```bash
 git clone <repo> && cd CutFinder
-make setup                      # mise install + brew bundle + uv sync + npm install
+make setup                      # mise install + brew bundle (ffmpeg, xcodegen) + uv sync
 ```
 
-> The OpenAI-compatible server connection is configured in the **Settings page** (step 2) — no config file to edit by hand.
+> No mise? Run `brew install mise` first, or just `cd backend && uv sync` (pytest / mypy / ruff included).
 
-> No mise? Run `brew install mise` first, or do it manually:
-> ```bash
-> cd backend && uv sync           # Python deps (pytest / mypy / ruff included via uv sync)
-> cd ../frontend && npm install   # Vite + React + Tailwind
-> ```
+### 2. Build and run the app
 
-### 2. Configure the OpenAI-compatible connection
+```bash
+make mac
+```
 
-Configure two things — the server URL and API key:
+This generates the Xcode project, builds the **Debug** app and opens it. A Debug build skips provisioning and runs **this repo's `backend/.venv`** directly, so backend edits take effect on the next launch (服务 → 重启服务 restarts just the engine). You can also open `macos/CutFinder.xcodeproj` in Xcode after `xcodegen generate`.
 
-- **Settings page (recommended)** — after launching, open http://localhost:5080 → **Settings** → **OpenAI-compatible connection** → fill in Base URL / API key → Save. These are stored in `~/.cutfinder/config.json` (**shared machine-wide**, no need to re-enter per library) and take effect immediately.
+Then configure the OpenAI-compatible connection and bind a library in the app, as in [Use it](#3-use-it) above. Alternatively export `OPENAI_BASE_URL` / `OPENAI_API_KEY` in your shell.
 
-- **OS environment variables (optional)** — export `OPENAI_BASE_URL` / `OPENAI_API_KEY` in your shell (handy for CI / one-off runs):
-
-  ```bash
-  export OPENAI_BASE_URL=http://localhost:8000/v1
-  export OPENAI_API_KEY=your-api-key
-  ```
-
-> **Priority** (high → low): **Settings global config** (`~/.cutfinder/config.json`) > **OS env vars**. The Settings page is authoritative — values saved there always win, even if an env var sets the same key. Env vars only fill keys the Settings page hasn't set. (There is no `.env` file anymore.)
+> **Priority** (high → low): **Settings global config** (`~/.cutfinder/config.json`) > **OS env vars**. Values saved in Settings always win; env vars only fill keys Settings hasn't set. (There is no `.env` file.)
 
 ### 3. Verify the server is ready
 
@@ -202,37 +192,16 @@ make check-openai               # checks that the text/vision models are loaded
 #   All required text/vision models are present.
 ```
 
-> `make check-openai` resolves creds the same way the app does (`~/.cutfinder/config.json` > OS env vars), so it works whether you configured via the UI or via env vars.
+> `make check-openai` resolves creds the same way the app does (`~/.cutfinder/config.json` > OS env vars).
 
-### 4. Start the dev servers (recommended: one command for both)
-
-```bash
-make dev
-# Backend → http://localhost:5081 (FastAPI)
-# Frontend → http://localhost:5080 (Vite, /api proxied to backend 5081)
-```
-
-Open **http://localhost:5080**. `Ctrl+C` stops both servers.
-
-### 5. Bind your library (first run)
-
-The library directory holds the organized copies, thumbnails, and the SQLite catalog (all under `<library>/.cutfinder/`). Two ways:
-
-- **Settings page (recommended)** — open http://localhost:5080 → **Settings** → **Set up your library** → click **Choose…** to pick a directory with the macOS native picker (or type an absolute path). It takes effect **at runtime with no restart**, and the choice is remembered (persisted to `~/.cutfinder`).
-- **Env var** — set `CUTFINDER_LIBRARY=/path/to/library` in your shell before `make dev`.
-
-> Without a bound library the backend still starts, but directory-type endpoints return 503 and the Settings page shows the binding wizard until you bind one.
-
-### Manual split start (for debugging)
+### Running the engine alone (API work)
 
 ```bash
-# Terminal 1 — backend (OpenAI-compatible server config comes from ~/.cutfinder/config.json or exported env vars)
-cd backend
-CUTFINDER_LIBRARY=/path/to/library uv run uvicorn cutfinder.api.app:app --reload --port 5081
-
-# Terminal 2 — frontend
-cd frontend && npx vite        # http://localhost:5080
+make backend                    # uvicorn --reload on http://localhost:5081
+# or: cd backend && CUTFINDER_LIBRARY=/path/to/library uv run uvicorn cutfinder.api.app:app --reload --port 5081
 ```
+
+Without a bound library the engine still starts, but library endpoints return 503 until one is bound.
 
 ### Download the models (optional pre-warm before first transcription)
 
@@ -266,25 +235,15 @@ cd backend
 uv run pytest -m integration
 ```
 
-### Frontend (Vitest + Playwright)
-
-```bash
-cd frontend
-
-npx vitest run                  # unit / component tests
-npx playwright test             # e2e (auto-starts the Vite dev server)
-```
-
 ### Makefile shortcuts
 
 ```bash
 make test-unit         # backend unit tests (fast, tests/unit, no external deps) — use this day to day
 make test              # full backend (incl. -m integration; runs for real when the OpenAI-compatible server is configured, may be slow)
 make test-integration  # only -m integration (needs ffmpeg + a configured OpenAI-compatible server)
-make e2e               # Playwright e2e
 ```
 
-> Vitest is still run from frontend/: `cd frontend && npx vitest run`
+The native app has no automated UI tests yet; verify UI changes by running `make mac`.
 
 ### Known leftovers (don't affect running)
 
@@ -298,11 +257,11 @@ make e2e               # Playwright e2e
 - [Architecture diagram `docs/architecture.svg`](./docs/architecture.svg) — one-page system map (PNG export: [`docs/architecture.png`](./docs/architecture.png))
 - [Proposal `docs/proposal.md`](./docs/proposal.md) — goals, requirements, scope, tech choices
 - [Detailed design `docs/detailed-design.md`](./docs/detailed-design.md) — modules, interfaces, data model, API, testing & deployment
-- [UI design system `docs/detailed-design.md`](./docs/detailed-design.md) (§ UI Design System section) — color/font/spacing tokens, component specs, page layouts (dark-first)
+- Native app source [`macos/`](./macos) — SwiftUI views, the API client, and the engine launcher; design tokens in `macos/CutFinder/Theme/Theme.swift`
 - [Task list `docs/tasks/README.md`](./docs/tasks/README.md) — per-module tasks and overall progress
 - [`CLAUDE.md`](./CLAUDE.md) — project constraints and architecture cheat-sheet for AI collaborators
 
-> Brand art sources are in `branding/`.
+> Brand art sources are in `branding/` (the macOS app icon is drawn by `branding/app-icon-macos.swift`).
 
 ---
 

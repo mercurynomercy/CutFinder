@@ -16,9 +16,6 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Node / 前端
-node_modules/
-frontend/dist/
 superpowers
 *.local
 
@@ -31,9 +28,6 @@ superpowers
 .claude/
 .omo/
 
-# dev server PID file (written by scripts/dev.sh on each run)
-.dev-pids
-
 # macOS
 .DS_Store
 
@@ -41,17 +35,14 @@ superpowers
 .idea/
 .vscode/
 
-# Build / test artifacts (frontend)
-*.tsbuildinfo
-playwright-report/
-test-results/
-.playwright-mcp/
-.vite/
-
-# Debug scripts (e2e development)
-*e2e/_debug*.mjs
-test_*.mjs
-
 # Git worktrees (isolated feature branches)
 .worktrees/
 
+
+# 原生 macOS App（Xcode 构建产物）
+macos/build/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Playwright MCP 浏览器调试产物（本地）
+.playwright-mcp/

@@ -1,0 +1,545 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0771A939BE4D09D0BEEDA392 /* ClipCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39F59F4FC9FA20CF89FD077F /* ClipCard.swift */; };
+		1D129DDFD315237B20E651A7 /* SubtitlesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */; };
+		28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2406478ABB7258A120CA92E7 /* IconRail.swift */; };
+		3AA60A7F57078FF738DF835D /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986A7DBB0556DD5C530F1A71 /* RootView.swift */; };
+		44428879D73DBF6CD61FC3FD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD2FE08F3C4794D5B87A0A9D /* Assets.xcassets */; };
+		49E30DE486BBABC11993E870 /* CutFinderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36A54582A4EAE8FE647733D /* CutFinderApp.swift */; };
+		65F9E16AD7AF3E1BF21CB732 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */; };
+		706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */; };
+		9C91AEB3EE5F3C923EA5BD59 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D85F3D61FDFB70AC162671 /* Runtime.swift */; };
+		9F52B2653291289B250AED7E /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70F07958655F20C7328509F /* Components.swift */; };
+		9FD6E92BE54913475D6C815F /* CutplanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212A1EFB9389F813BA73787F /* CutplanView.swift */; };
+		B2ABF83A82193ED64D88E43E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09CF904B3A12DB5796AFD474 /* Theme.swift */; };
+		B2D816C056E6E9F9669A4A49 /* BackendManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4063DF4CD52B5E60D572C9E6 /* BackendManager.swift */; };
+		BE7F323A43CD342C805EBD81 /* JobsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BA6C82B4380DDEEAAAD878F /* JobsView.swift */; };
+		C0284580154CAD9B8DFDA1A4 /* ClipInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DCD31205F87E786BB4FF608 /* ClipInspector.swift */; };
+		CA24DB4E5D378F3561642AF4 /* BackendStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42711BB5C87527BFA487E81D /* BackendStatusView.swift */; };
+		CCEB089A9594F12413E7301D /* FilterSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41E7DCB8D34B350F8A151002 /* FilterSidebar.swift */; };
+		CE03C5425227B59ACCD6E0B0 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA38A0208FFDCE8EA891810C /* LibraryView.swift */; };
+		D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */; };
+		D31D7E19826FA9EB7BA4C1D7 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C77245E00B4D4B43469118 /* Models.swift */; };
+		D816A4C61513165E2DCF0A1E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */; };
+		E3C9B673D84A0D5B65C3A5AE /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4098F31A0E38DA796E7CB70D /* AppState.swift */; };
+		EA7E30C7BBA808AAB37C2328 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C26EB51025A4A450912DFF /* LogsView.swift */; };
+		EF6F22F4AD123DBDC65720FA /* DebugHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DACF7207FCE504A24265ED20 /* DebugHooks.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		09CF904B3A12DB5796AFD474 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		0A541ACF630323F1D45E204A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		0A6A04B256C0F3EE9E5B4351 /* CutFinder.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CutFinder.entitlements; sourceTree = "<group>"; };
+		212A1EFB9389F813BA73787F /* CutplanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanView.swift; sourceTree = "<group>"; };
+		2406478ABB7258A120CA92E7 /* IconRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconRail.swift; sourceTree = "<group>"; };
+		2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanSettingsSheet.swift; sourceTree = "<group>"; };
+		39F59F4FC9FA20CF89FD077F /* ClipCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipCard.swift; sourceTree = "<group>"; };
+		4063DF4CD52B5E60D572C9E6 /* BackendManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendManager.swift; sourceTree = "<group>"; };
+		4098F31A0E38DA796E7CB70D /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		41E7DCB8D34B350F8A151002 /* FilterSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterSidebar.swift; sourceTree = "<group>"; };
+		42711BB5C87527BFA487E81D /* BackendStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendStatusView.swift; sourceTree = "<group>"; };
+		5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		5BA6C82B4380DDEEAAAD878F /* JobsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobsView.swift; sourceTree = "<group>"; };
+		5C36A14B8FA7FC3CF8711B19 /* CutFinder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CutFinder.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanModel.swift; sourceTree = "<group>"; };
+		68C77245E00B4D4B43469118 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesView.swift; sourceTree = "<group>"; };
+		7DCD31205F87E786BB4FF608 /* ClipInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipInspector.swift; sourceTree = "<group>"; };
+		986A7DBB0556DD5C530F1A71 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		99C26EB51025A4A450912DFF /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
+		AD2FE08F3C4794D5B87A0A9D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D36A54582A4EAE8FE647733D /* CutFinderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutFinderApp.swift; sourceTree = "<group>"; };
+		D6D85F3D61FDFB70AC162671 /* Runtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Runtime.swift; sourceTree = "<group>"; };
+		DACF7207FCE504A24265ED20 /* DebugHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugHooks.swift; sourceTree = "<group>"; };
+		E70F07958655F20C7328509F /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		FA38A0208FFDCE8EA891810C /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1A5FC983E1E11AA5BAECD11B /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				986A7DBB0556DD5C530F1A71 /* RootView.swift */,
+				C856AB71319D6C3EEBAA089C /* Common */,
+				B6BB28D875C1623270EFA9E8 /* Cutplan */,
+				F8DBC3C9AFC91F50F5551968 /* Detail */,
+				352639B3670F857EE9FB7C6F /* Jobs */,
+				EEF186D2F1084085A13479FF /* Library */,
+				4826BABB81DA7BC218A3BAD3 /* Logs */,
+				405B9CD1DFE9E58B26D47078 /* Rail */,
+				98002579F2E9F03D1FD5276D /* Settings */,
+				CA028FDD33DB042597AD2DBB /* Setup */,
+				DBBC31AEC18158F9EA33F38E /* Subtitles */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		24973D0CF83C9702E730C6EE /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				AD2FE08F3C4794D5B87A0A9D /* Assets.xcassets */,
+				0A6A04B256C0F3EE9E5B4351 /* CutFinder.entitlements */,
+				0A541ACF630323F1D45E204A /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		309AB3FBA7676CCCA1285B90 /* CutFinder */ = {
+			isa = PBXGroup;
+			children = (
+				966B38418EEE4DE73B682756 /* API */,
+				734C504A8D8398EBF615C810 /* App */,
+				BA8ADC6FD4448B71BFC1E1D2 /* Backend */,
+				24973D0CF83C9702E730C6EE /* Resources */,
+				E49B482F1EF054EB5B98A70F /* Theme */,
+				1A5FC983E1E11AA5BAECD11B /* Views */,
+			);
+			path = CutFinder;
+			sourceTree = "<group>";
+		};
+		352639B3670F857EE9FB7C6F /* Jobs */ = {
+			isa = PBXGroup;
+			children = (
+				5BA6C82B4380DDEEAAAD878F /* JobsView.swift */,
+			);
+			path = Jobs;
+			sourceTree = "<group>";
+		};
+		405B9CD1DFE9E58B26D47078 /* Rail */ = {
+			isa = PBXGroup;
+			children = (
+				2406478ABB7258A120CA92E7 /* IconRail.swift */,
+			);
+			path = Rail;
+			sourceTree = "<group>";
+		};
+		44A081CCC2A9B33984C8C5D6 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5C36A14B8FA7FC3CF8711B19 /* CutFinder.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4826BABB81DA7BC218A3BAD3 /* Logs */ = {
+			isa = PBXGroup;
+			children = (
+				99C26EB51025A4A450912DFF /* LogsView.swift */,
+			);
+			path = Logs;
+			sourceTree = "<group>";
+		};
+		61FFEEF4235478ED180B3807 = {
+			isa = PBXGroup;
+			children = (
+				309AB3FBA7676CCCA1285B90 /* CutFinder */,
+				44A081CCC2A9B33984C8C5D6 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		734C504A8D8398EBF615C810 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				4098F31A0E38DA796E7CB70D /* AppState.swift */,
+				D36A54582A4EAE8FE647733D /* CutFinderApp.swift */,
+				5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */,
+				DACF7207FCE504A24265ED20 /* DebugHooks.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		966B38418EEE4DE73B682756 /* API */ = {
+			isa = PBXGroup;
+			children = (
+				6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */,
+				68C77245E00B4D4B43469118 /* Models.swift */,
+			);
+			path = API;
+			sourceTree = "<group>";
+		};
+		98002579F2E9F03D1FD5276D /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		B6BB28D875C1623270EFA9E8 /* Cutplan */ = {
+			isa = PBXGroup;
+			children = (
+				2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */,
+				212A1EFB9389F813BA73787F /* CutplanView.swift */,
+			);
+			path = Cutplan;
+			sourceTree = "<group>";
+		};
+		BA8ADC6FD4448B71BFC1E1D2 /* Backend */ = {
+			isa = PBXGroup;
+			children = (
+				4063DF4CD52B5E60D572C9E6 /* BackendManager.swift */,
+				D6D85F3D61FDFB70AC162671 /* Runtime.swift */,
+			);
+			path = Backend;
+			sourceTree = "<group>";
+		};
+		C856AB71319D6C3EEBAA089C /* Common */ = {
+			isa = PBXGroup;
+			children = (
+				E70F07958655F20C7328509F /* Components.swift */,
+			);
+			path = Common;
+			sourceTree = "<group>";
+		};
+		CA028FDD33DB042597AD2DBB /* Setup */ = {
+			isa = PBXGroup;
+			children = (
+				42711BB5C87527BFA487E81D /* BackendStatusView.swift */,
+			);
+			path = Setup;
+			sourceTree = "<group>";
+		};
+		DBBC31AEC18158F9EA33F38E /* Subtitles */ = {
+			isa = PBXGroup;
+			children = (
+				76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */,
+			);
+			path = Subtitles;
+			sourceTree = "<group>";
+		};
+		E49B482F1EF054EB5B98A70F /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				09CF904B3A12DB5796AFD474 /* Theme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		EEF186D2F1084085A13479FF /* Library */ = {
+			isa = PBXGroup;
+			children = (
+				39F59F4FC9FA20CF89FD077F /* ClipCard.swift */,
+				41E7DCB8D34B350F8A151002 /* FilterSidebar.swift */,
+				FA38A0208FFDCE8EA891810C /* LibraryView.swift */,
+			);
+			path = Library;
+			sourceTree = "<group>";
+		};
+		F8DBC3C9AFC91F50F5551968 /* Detail */ = {
+			isa = PBXGroup;
+			children = (
+				7DCD31205F87E786BB4FF608 /* ClipInspector.swift */,
+			);
+			path = Detail;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		31B57DA8BA7BAF004CED993D /* CutFinder */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 74703AF4D10A5940491620AD /* Build configuration list for PBXNativeTarget "CutFinder" */;
+			buildPhases = (
+				2457AC6332BCC0F7A1AF6361 /* Sources */,
+				1BD99E1C81BCB63D1395F9FE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CutFinder;
+			packageProductDependencies = (
+			);
+			productName = CutFinder;
+			productReference = 5C36A14B8FA7FC3CF8711B19 /* CutFinder.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B706436FCC66BC796ECF90F1 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					31B57DA8BA7BAF004CED993D = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = FB28082DF8D3AED3374FF9A7 /* Build configuration list for PBXProject "CutFinder" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 61FFEEF4235478ED180B3807;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 44A081CCC2A9B33984C8C5D6 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				31B57DA8BA7BAF004CED993D /* CutFinder */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1BD99E1C81BCB63D1395F9FE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				44428879D73DBF6CD61FC3FD /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2457AC6332BCC0F7A1AF6361 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				65F9E16AD7AF3E1BF21CB732 /* APIClient.swift in Sources */,
+				E3C9B673D84A0D5B65C3A5AE /* AppState.swift in Sources */,
+				B2D816C056E6E9F9669A4A49 /* BackendManager.swift in Sources */,
+				CA24DB4E5D378F3561642AF4 /* BackendStatusView.swift in Sources */,
+				0771A939BE4D09D0BEEDA392 /* ClipCard.swift in Sources */,
+				C0284580154CAD9B8DFDA1A4 /* ClipInspector.swift in Sources */,
+				9F52B2653291289B250AED7E /* Components.swift in Sources */,
+				49E30DE486BBABC11993E870 /* CutFinderApp.swift in Sources */,
+				706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */,
+				D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */,
+				9FD6E92BE54913475D6C815F /* CutplanView.swift in Sources */,
+				EF6F22F4AD123DBDC65720FA /* DebugHooks.swift in Sources */,
+				CCEB089A9594F12413E7301D /* FilterSidebar.swift in Sources */,
+				28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */,
+				BE7F323A43CD342C805EBD81 /* JobsView.swift in Sources */,
+				CE03C5425227B59ACCD6E0B0 /* LibraryView.swift in Sources */,
+				EA7E30C7BBA808AAB37C2328 /* LogsView.swift in Sources */,
+				D31D7E19826FA9EB7BA4C1D7 /* Models.swift in Sources */,
+				3AA60A7F57078FF738DF835D /* RootView.swift in Sources */,
+				9C91AEB3EE5F3C923EA5BD59 /* Runtime.swift in Sources */,
+				D816A4C61513165E2DCF0A1E /* SettingsView.swift in Sources */,
+				1D129DDFD315237B20E651A7 /* SubtitlesView.swift in Sources */,
+				B2ABF83A82193ED64D88E43E /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5EC427CE735E50A3092172D1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		76CCA9F6D95D27AAEDD7754D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = CutFinder/Resources/CutFinder.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CUTFINDER_DEV_BACKEND_DIR = "$(SRCROOT)/../backend";
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CutFinder/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.cutfinder.app;
+				PRODUCT_NAME = CutFinder;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		CD917FAF3B8DE733DCAF5D9F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		DF57F7BE1CF18F08AC4B0294 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = CutFinder/Resources/CutFinder.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CUTFINDER_DEV_BACKEND_DIR = "";
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CutFinder/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.cutfinder.app;
+				PRODUCT_NAME = CutFinder;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		74703AF4D10A5940491620AD /* Build configuration list for PBXNativeTarget "CutFinder" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				76CCA9F6D95D27AAEDD7754D /* Debug */,
+				DF57F7BE1CF18F08AC4B0294 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FB28082DF8D3AED3374FF9A7 /* Build configuration list for PBXProject "CutFinder" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5EC427CE735E50A3092172D1 /* Debug */,
+				CD917FAF3B8DE733DCAF5D9F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B706436FCC66BC796ECF90F1 /* Project object */;
+}

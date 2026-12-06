@@ -4,8 +4,8 @@
 — the gallery's day headings, the detail panel, the ``YYYY-MM-DD`` library
 folder — shows the **local** calendar date of that instant. Anything that
 filters, groups or labels by day must agree, or clips shot near local midnight
-land under the neighbouring date (the frontend counterpart is
-``localDateKey`` in ``frontend/src/lib/date.ts``).
+land under the neighbouring date (the native app's counterpart is
+``ISODate.dayKey`` in ``macos/CutFinder/API/Models.swift``).
 
 Naive values carry no offset to convert, so they are used as-is.
 """

@@ -25,28 +25,29 @@
 ## 阶段3 · 接口 (API Layer)
 - [x] **14 API层(FastAPI)** — REST+SSE routes, pydantic validation
 
-## 阶段4 · 前端 (Frontend)
-- [x] **15 Frontend** — Vite+React+Tailwind, gallery/filters/search/detail/settings/jobs/cutplan/subtitles
+## 阶段4 · 界面 (UI)
+- [x] **15 Frontend** — (superseded by 32) Vite+React+Tailwind web UI; removed 2026-12-06
 
 ## 阶段5 · 集成与部署 (Integration & Deployment)
-- [x] **16 环境/部署** — mise+uv+Brewfile, make setup/dev/test
+- [x] **16 环境/部署** — mise+uv+Brewfile, make setup/mac/test
 
 ## 阶段6 · 增强功能 (Enhancements — All Implemented)
 - [x] **17 关键帧推荐** — A-roll transcript / B-roll vision, detail panel + gallery badge
 - [x] **18 字幕导出** — Finished video → mlx-whisper transcription → iTT/SRT, forced vocal separation
 - [x] **19 转写前置人声分离** — Demucs htdemucs for BGM removal, optional toggle
 - [x] **20 字幕进度同步** — tqdm interception for separation+transcription two phases, real progress bar
-- [~] **21 原生macOS .app** — Swift/AppKit wrapper, WKWebView embedding, auto-install on first boot
+- [x] **21 原生macOS .app** — (superseded by 32) Swift/AppKit + WKWebView wrapper, auto-install on first boot
 - [x] **22 关键帧设置开关** — keyframe_auto default off, config + UI
 - [x] **23 库文件删除同步清理** — orphan detection + DB/thumbnail/keyframe cascade delete
 - [x] **24 照片分析入库** — Pillow image probe, photo roll type, HEIC support
-- [x] **25 进度条恢复** — jobs API + resumePoll, restore after page refresh
+- [x] **25 进度条恢复** — jobs API + resumePoll, re-attach to running work
 - [~] **26 初剪导演Agent** — Multi-turn dialogue generating shotlist, constrained tool-call loop
 - [~] **27 初剪按天mini-agent** — Per-day scoped tool loop + fallback, dedup guardrail
 - [~] **28 初剪实时进度** — Per-day/per-clip status, completed dates' shotlist shown first
 - [x] **29 初剪refine按日合并+审片critic** — prior_plan merge, subjective quality review
 - [x] **30 设置统一config.json** — Remove env grouping, global keys merged into prefs view
 - [x] **31 初剪fallback复用勘察分析** — agent inspect_broll descriptions passed to staged mode
+- [x] **32 原生SwiftUI界面** — `macos/` (XcodeGen, IndexVoice style): library/inspector/jobs/logs/settings/rough-cut/subtitles; owns the engine process; web UI + WKWebView shell removed
 
 ## Milestones (里程碑)
 - [x] **可跑通单元测试** — make test all green (e.g., 538+ unit tests)

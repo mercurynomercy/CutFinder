@@ -6,7 +6,7 @@
 - **版本**：v1（需求文档）
 - **日期**：2026-06-27
 - **平台**：macOS（Apple Silicon），配合 Final Cut Pro 工作流
-- **运行形态**：本地 Web App（浏览器打开 `localhost`），原生 macOS `.app` 外壳；全程离线，AI 全本地
+- **运行形态**：原生 macOS App（SwiftUI），内置的 Python 引擎作为子进程在本机运行；全程离线，AI 全本地
 - **详细设计**：模块划分、接口、数据模型、测试与部署见 [`docs/detailed-design.md`](./detailed-design.md)
 
 ---
@@ -49,14 +49,14 @@
 
 | 层 | 选型 | 理由 |
 |----|------|------|
-| 运行形态 | 本地 Web App（浏览器访问 `localhost`）；原生 macOS `.app` 外壳（Swift/AppKit + WKWebView 内嵌前端，已实现） | AI/视频工具链最顺；Dock 生命周期、签名公证完整支持 |
+| 运行形态 | 原生 macOS App（SwiftUI，`macos/`）+ 本地 FastAPI 引擎子进程（经 `127.0.0.1` HTTP 通信） | AI/视频工具链留在 Python；界面、文件选择、打开/显示文件都用系统原生能力；签名公证完整支持 |
 | 模型服务 | 本地 OpenAI 兼容推理服务器（参考实现：[OMLX](https://github.com/jundot/omlx)；LM Studio、Ollama 等亦可） | 同一个接口同时托管文本与视觉模型，服务端负责 LRU/pin/TTL 内存管理 |
 | 后端 | Python + FastAPI（`backend/cutfinder/`） | 视频与 AI 生态最全，模块通过 `Protocol` 接口隔离可测 |
 | 数据库 | SQLite（单文件，存于 `<库>/.cutfinder/catalog.sqlite`），含 FTS5 全文搜索 | 零配置、易备份；FTS5 支持按转写文本 + 画面描述全文检索 |
-| 前端 | Vite + React + Tailwind CSS + shadcn/ui（`frontend/`） | 缩略图墙 + 多维筛选 / 搜索；深色 UI，详情面板右抽屉 |
+| 界面 | SwiftUI（Swift 6，XcodeGen 工程，`macos/`），风格参照 IndexVoice | 缩略图墙 + 多维筛选 / 搜索；浅色 UI，右侧详情面板 |
 | 进度反馈 | `asyncio.Queue` + Worker 后台队列 + SSE 事件流 | 批量处理时实时推送逐个进度，刷新页可恢复断点（resumePoll） |
 | 视频处理 | ffmpeg / ffprobe + Pillow（照片分析） | 抽帧、缩略图、读取元数据；HEIC/JPG/PNG 照片入库 |
-| 测试 | pytest + Vitest / RTL + Playwright E2E | 外部依赖接口抽象，单元测试无真实模型可秒级跑完；集成测试打 `@pytest.mark.integration` |
+| 测试 | pytest（后端）；原生界面暂无自动化 UI 测试 | 外部依赖接口抽象，单元测试无真实模型可秒级跑完；集成测试打 `@pytest.mark.integration` |
 | 环境/部署 | mise + uv + Brewfile + Makefile（Docker 不适用：MLX 需 Metal） | `make setup` 一键安装，换机免折腾；首次启动自动装齐本地依赖 |
 
 ### AI 模型（全本地）
@@ -139,12 +139,12 @@ Qwen3.6 生成「简介+标签」(OpenAI 兼容服务端)  │
 - **用户手动增删**：详情面板可编辑标签，`source='manual'` 的在 re-analyze 时保留。
 - UI 可区分标签来源（auto vs manual）。
 
-### 5.3 浏览与检索（前端）
+### 5.3 浏览与检索（界面）
 
 - **缩略图墙**：每段素材一张代表帧，分页/虚拟滚动。
 - **多维筛选**：按日期 / A-B-roll 类型 / 标签组合过滤。
 - **全文搜索**：A-roll 可按转写台词全文搜；B-roll 按画面描述/标签搜（SQLite FTS5）。
-- **详情面板**：右抽屉展示简介、可编辑标签（区分来源）、转写全文/画面描述、元数据、库内路径。
+- **详情面板**：右侧面板展示简介、可编辑标签（区分来源）、转写全文/画面描述、元数据、库内路径。
 - **重新分析**：单段素材一键重跑 AI，保留手动纠正与标签。
 
 ---
@@ -216,7 +216,7 @@ Qwen3.6 生成「简介+标签」(OpenAI 兼容服务端)  │
 |------|------|------|
 | **字幕导出**（成片 → FCP iTT/SRT） | ✅ 已实现 | 强制人声分离，独立 job 类型；纯逻辑格式化器 + Worker 队列 |
 | **转写前人声分离**（Demucs） | ✅ 已实现 | A-roll 可选开关，字幕导出强制；模型懒加载缓存到实例 |
-| **原生 macOS .app**（Swift/AppKit） | ✅ 已实现 | WKWebView 内嵌前端，首次启动自动安装 uv/ffmpeg/demucs；Dock 生命周期完整 |
+| **原生 macOS App**（SwiftUI） | ✅ 已实现 | 全部界面原生实现（旧 Web 前端已移除），首次启动自动安装 uv/ffmpeg/demucs；引擎随 App 启停 |
 | **库文件删除同步清理** | ✅ 已实现 | orphan 检测 + 级联删除缩略图/关键帧（SQLite CASCADE） |
 | **照片分析入库**（HEIC/Pillow） | ✅ 已实现 | photo roll 类型支持，JPEG 缩略图生成 |
 | **进度条恢复**（resumePoll） | ✅ 已实现 | jobs API + 轮询增量读取，刷新页面后断点续传；进度轨迹完成后折叠 |

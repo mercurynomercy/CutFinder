@@ -7,7 +7,7 @@
 flowchart TB
   subgraph MAC["客户端 · 单台 Apple Silicon Mac（全程离线）"]
     direction TB
-    subgraph FE["Web 前端 · Vite + React + TS + Tailwind"]
+    subgraph FE["原生 macOS App · SwiftUI（macos/，XcodeGen）"]
       GAL["Gallery 缩略图墙"]
       FLT["Filters / Search<br/>A·Broll 日期 标签 全文"]
       DET["Detail 摘要·转录·标签修正"]
@@ -15,9 +15,9 @@ flowchart TB
       SUB["Subtitles 导出 iTT/SRT/FCPXML"]
       JOB["Jobs Queue / Logs"]
       SET["Settings BaseURL·模型·语音引擎"]
-      LNC["Launcher 选库"]
+      LNC["选库 / 首次启动环境安装"]
+      BM["BackendManager<br/>托管 uvicorn 子进程·父 PID 看门狗"]
     end
-    SHELL["macOS 原生壳 packaging/macapp<br/>.app bundle 托管 uvicorn + WebView"]
   end
 
   subgraph API["API 服务层 · FastAPI（create_app + LibraryContext 运行时可换库）"]
@@ -66,7 +66,7 @@ flowchart TB
 
   DISK[("存储<br/>源库只读 → &lt;library&gt;/YYYY-MM-DD/{A-roll,B-roll}<br/>.cutfinder/catalog.sqlite · thumbnails/")]
 
-  FE -- "HTTP JSON + SSE" --> API
+  FE -- "HTTP JSON（127.0.0.1）" --> API
   API --> ORCH
   ORCH -. 依赖 .-> PORTS
   PORTS -. 实现 .-> ADP

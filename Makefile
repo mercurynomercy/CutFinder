@@ -1,19 +1,16 @@
 # CutFinder — development Makefile.
-# Targets: setup, dev, models, check-openai, test, test-integration, e2e
+# Targets: setup, mac, models, check-openai, test, test-unit, test-integration, backend, app
 
 PYTHON  := python3
 UV      := uv
-VITE    := npx vite
-NODE    ?= node
 
-.PHONY: setup dev models check-openai test test-integration e2e clean frontend backend app
+.PHONY: setup mac models check-openai test test-unit test-integration backend app clean
 
 # ── 1. setup — install everything needed to develop and run ───────
 setup: \
 	install-mise \
 	brew-bundle \
-	uv-sync \
-	frontend-deps
+	uv-sync
 
 install-mise:
 	@command -v mise >/dev/null 2>&1 || ( \
@@ -40,15 +37,13 @@ brew-bundle:
 uv-sync:
 	cd backend && $(UV) sync
 
-frontend-deps:
-	cd frontend && npm install
-
-# ── 2. dev — start both backend and frontend servers in one command ─
+# ── 2. mac — build + run the native app (Debug: runs this repo's backend/.venv) ─
 # Configure your OpenAI-compatible server (e.g. OMLX, LM Studio, Ollama) in the
-# Settings UI (stored in ~/.cutfinder/config.json) or via OS env vars
+# app's Settings (⌘,; stored in ~/.cutfinder/config.json) or via OS env vars
 # (OPENAI_BASE_URL / OPENAI_API_KEY); no .env file is read.
-dev: uv-sync frontend-deps
-	@bash scripts/dev.sh
+mac: uv-sync
+	cd macos && xcodegen generate && xcodebuild -project CutFinder.xcodeproj -scheme CutFinder -configuration Debug -derivedDataPath build build -quiet
+	open macos/build/Build/Products/Debug/CutFinder.app
 
 # ── 3. models — pre-download MLX Whisper + Demucs models into <repo>/models/ ──
 models: uv-sync
@@ -70,22 +65,14 @@ test-unit: uv-sync
 test-integration: uv-sync
 	cd backend && $(UV) run pytest -m integration
 
-# ── 7. e2e — Playwright (requires backend with fake adapters) ───
-e2e: frontend-deps
-	cd frontend && npx playwright test
-
-# ── 8. frontend — start Vite dev server only ───────────────────
-frontend: frontend-deps
-	cd frontend && $(VITE)
-
-# ── 9. backend — start uvicorn dev server only (with --reload) ─
+# ── 7. backend — run the API engine alone with --reload (for API work / curl) ─
 backend:
 	cd backend && $(UV) run uvicorn cutfinder.api.app:app --reload --port 5081
 
-# ── 10. app — package the self-setup macOS .app (+ .dmg) ─────────
+# ── 8. app — package the self-setup macOS .app (+ .dmg) ─────────
 app:
 	./scripts/build-app.sh
 
-# ── Cleanup (local venv, node_modules) ───────────────────────────
+# ── Cleanup (local venv, Xcode build output) ─────────────────────
 clean:
-	rm -rf backend/.venv frontend/node_modules
+	rm -rf backend/.venv macos/build
