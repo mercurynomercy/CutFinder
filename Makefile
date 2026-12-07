@@ -1,10 +1,10 @@
 # CutFinder — development Makefile.
-# Targets: setup, mac, models, check-openai, test, test-unit, test-integration, backend, app
+# Targets: setup, mac, models, check-openai, test, test-unit, test-integration, test-mac, backend, app
 
 PYTHON  := python3
 UV      := uv
 
-.PHONY: setup mac models check-openai test test-unit test-integration backend app clean
+.PHONY: setup mac models check-openai test test-unit test-integration test-mac backend app clean
 
 # ── 1. setup — install everything needed to develop and run ───────
 setup: \
@@ -64,6 +64,11 @@ test-unit: uv-sync
 # ── 6. test-integration — real ffmpeg / OpenAI-compatible server (manual run) ──
 test-integration: uv-sync
 	cd backend && $(UV) run pytest -m integration
+
+# ── test-mac — native UI tests (XCUITest; isolated home, real repo engine) ──
+# First run on a Mac: macOS asks once to allow UI automation (admin password).
+test-mac: uv-sync
+	cd macos && xcodegen generate && xcodebuild test -project CutFinder.xcodeproj -scheme CutFinder -configuration Debug -derivedDataPath build -destination 'platform=macOS,arch=arm64' -quiet
 
 # ── 7. backend — run the API engine alone with --reload (for API work / curl) ─
 backend:

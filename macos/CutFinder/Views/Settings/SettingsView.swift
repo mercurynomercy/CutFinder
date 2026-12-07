@@ -14,18 +14,20 @@ struct SettingsView: View {
     @State private var newPhotoExt = ""
     @State private var pendingLibrary: String?
     @State private var orphanIDs: [Int] = []
+    @State private var uiLanguage = AppLanguage.current
+    private let launchLanguage = AppLanguage.current
 
     enum TestState: Equatable { case idle, testing, ok(Int, [String]), failed(String) }
 
     var body: some View {
         Group {
             if !app.backend.status.isReady {
-                EmptyStateView(icon: "cpu", title: "本地服务未就绪", detail: "服务启动后才能修改设置。")
+                EmptyStateView(icon: "cpu", title: String(localized: "本地服务未就绪"), detail: String(localized: "服务启动后才能修改设置。"))
             } else if app.libraryPath == "" {
-                EmptyStateView(icon: "folder.badge.plus", title: "请先选择素材库", detail: "设置按素材库保存。")
+                EmptyStateView(icon: "folder.badge.plus", title: String(localized: "请先选择素材库"), detail: String(localized: "设置按素材库保存。"))
                     .overlay(alignment: .bottom) { Button("选择文件夹…") { app.chooseLibrary() }.buttonStyle(.primary).padding(30) }
             } else if let loadError {
-                EmptyStateView(icon: "exclamationmark.triangle", title: "无法读取设置", detail: loadError)
+                EmptyStateView(icon: "exclamationmark.triangle", title: String(localized: "无法读取设置"), detail: loadError)
             } else if prefs != nil {
                 form
             } else {
@@ -57,7 +59,7 @@ struct SettingsView: View {
                         HStack {
                             Text(app.libraryPath ?? "").lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.text2)
                             Button("更改…") {
-                                if let u = Panels.chooseDirectory(title: "选择素材库文件夹"), u.path != app.libraryPath { pendingLibrary = u.path }
+                                if let u = Panels.chooseDirectory(title: String(localized: "选择素材库文件夹")), u.path != app.libraryPath { pendingLibrary = u.path }
                             }
                         }
                     }
@@ -73,13 +75,13 @@ struct SettingsView: View {
                             }
                         }
                         Button("添加文件夹…") {
-                            if let u = Panels.chooseDirectory(title: "添加源文件夹"), !p.wrappedValue.source_folders.contains(u.path) {
+                            if let u = Panels.chooseDirectory(title: String(localized: "添加源文件夹")), !p.wrappedValue.source_folders.contains(u.path) {
                                 p.wrappedValue.source_folders.append(u.path)
                             }
                         }
                     }
-                    extensionEditor("视频扩展名", list: p.extensions, input: $newExt, placeholder: ".webm")
-                    extensionEditor("照片扩展名", list: p.photo_extensions, input: $newPhotoExt, placeholder: ".webp")
+                    extensionEditor(String(localized: "视频扩展名"), list: p.extensions, input: $newExt, placeholder: ".webm")
+                    extensionEditor(String(localized: "照片扩展名"), list: p.photo_extensions, input: $newPhotoExt, placeholder: ".webp")
                 }
 
                 Section {
@@ -138,6 +140,26 @@ struct SettingsView: View {
                         LabeledContent("每条素材的剪辑点建议数", value: "\(p.wrappedValue.keyframe_count)")
                     }
                     Toggle("扫描后自动生成剪辑点建议", isOn: p.keyframe_auto)
+                }
+
+                Section {
+                    Picker("界面语言", selection: $uiLanguage) {
+                        Text("跟随系统").tag(AppLanguage.system)
+                        Text("中文").tag(AppLanguage.zh)
+                        Text("English").tag(AppLanguage.en)
+                    }
+                    .onChange(of: uiLanguage) { AppLanguage.set(uiLanguage) }
+                    if uiLanguage != launchLanguage {
+                        HStack {
+                            Text("重新启动 CutFinder 后生效。").font(Theme.caption).foregroundStyle(Theme.text2)
+                            Spacer()
+                            Button("立即重启") { AppLanguage.relaunch() }
+                        }
+                    }
+                } header: {
+                    Text("界面")
+                } footer: {
+                    Text("与「AI 输出语言」无关：后者决定简介、标签和字幕的语言。").font(Theme.caption)
                 }
 
                 Section("维护") {
@@ -234,7 +256,7 @@ struct SettingsView: View {
             "keyframe_count": p.keyframe_count,
             "keyframe_auto": p.keyframe_auto,
             "vocal_separation": p.vocal_separation,
-            "ui_language": "zh",
+            "ui_language": AppLanguage.backendCode,
             "OPENAI_BASE_URL": p.OPENAI_BASE_URL.trimmingCharacters(in: .whitespaces),
             "TEXT_MODEL": p.TEXT_MODEL.trimmingCharacters(in: .whitespaces),
             "VISION_MODEL": p.VISION_MODEL.trimmingCharacters(in: .whitespaces),
@@ -252,8 +274,8 @@ struct SettingsView: View {
             do {
                 try await app.api.putSettings(body(of: p, includeKey: true))
                 await load()
-                app.notify(.success, "设置已保存")
-            } catch { app.report(error, "保存设置失败") }
+                app.notify(.success, String(localized: "设置已保存"))
+            } catch { app.report(error, String(localized: "保存设置失败")) }
         }
     }
 
@@ -263,7 +285,7 @@ struct SettingsView: View {
         Task {
             do {
                 let r = try await app.api.testConnection(body(of: p, includeKey: true))
-                testState = r.ok ? .ok(r.models?.count ?? 0, r.missing ?? []) : .failed(r.error ?? "连接失败")
+                testState = r.ok ? .ok(r.models?.count ?? 0, r.missing ?? []) : .failed(r.error ?? String(localized: "连接失败"))
             } catch { testState = .failed(error.localizedDescription) }
         }
     }
@@ -272,8 +294,8 @@ struct SettingsView: View {
         Task {
             do {
                 let r = try await app.api.orphans()
-                if !r.library_reachable { app.notify(.warning, "素材库当前无法访问", "外接硬盘是否已连接？为避免误删，暂不清理。"); return }
-                if r.orphans.isEmpty { app.notify(.info, "没有需要清理的素材"); return }
+                if !r.library_reachable { app.notify(.warning, String(localized: "素材库当前无法访问"), String(localized: "外接硬盘是否已连接？为避免误删，暂不清理。")); return }
+                if r.orphans.isEmpty { app.notify(.info, String(localized: "没有需要清理的素材")); return }
                 orphanIDs = r.orphans.map(\.id)
             } catch { app.report(error) }
         }
@@ -284,7 +306,7 @@ struct SettingsView: View {
         Task {
             do {
                 let r = try await app.api.deleteOrphans(ids)
-                app.notify(.success, "已清理 \(r.deleted) 条记录")
+                app.notify(.success, String(localized: "已清理 \(r.deleted) 条记录"))
                 await app.refreshClips()
             } catch { app.report(error) }
         }

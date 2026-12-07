@@ -42,11 +42,11 @@ private struct LibraryToolbar: View {
         let allCollapsed = !groups.isEmpty && groups.allSatisfy { app.collapsedDays.contains($0.day) }
         HStack(spacing: 10) {
             if !app.showFilters {
-                IconButton(icon: "sidebar.left", help: "显示筛选栏  ⌘\\") {
+                IconButton(icon: "sidebar.left", help: String(localized: "显示筛选栏  ⌘\\")) {
                     withAnimation(Theme.animation) { app.showFilters = true }
                 }
             }
-            SearchField(text: $app.searchText, placeholder: "搜索文件名、简介、标签", focused: $searchFocused)
+            SearchField(text: $app.searchText, placeholder: String(localized: "搜索文件名、简介、标签"), focused: $searchFocused)
                 .frame(maxWidth: 360)
                 .background(Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).hidden())
             Text("\(app.visibleClips.count) 条").font(Theme.caption).foregroundStyle(Theme.text3)
@@ -87,13 +87,13 @@ private struct ClipGrid: View {
         if !app.clipsLoaded {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if app.clips.isEmpty {
-            EmptyStateView(icon: "film.stack", title: "素材库还是空的",
-                           detail: "在设置中添加源文件夹，然后点「扫描」。原始文件只读，CutFinder 只整理副本。")
+            EmptyStateView(icon: "film.stack", title: String(localized: "素材库还是空的"),
+                           detail: String(localized: "在设置中添加源文件夹，然后点「扫描」。原始文件只读，CutFinder 只整理副本。"))
                 .overlay(alignment: .bottom) {
                     Button("打开设置") { app.settingsRequest += 1 }.buttonStyle(.primary).padding(.bottom, 120)
                 }
         } else if groups.isEmpty {
-            EmptyStateView(icon: "line.3.horizontal.decrease.circle", title: "没有符合条件的素材", detail: "试试清除筛选或修改搜索词。")
+            EmptyStateView(icon: "line.3.horizontal.decrease.circle", title: String(localized: "没有符合条件的素材"), detail: String(localized: "试试清除筛选或修改搜索词。"))
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18, pinnedViews: .sectionHeaders) {
@@ -147,7 +147,7 @@ private struct DayHeader: View {
             }
             .buttonStyle(.plain)
             if let folder {
-                IconButton(icon: "folder", help: "在 Finder 中打开这一天的文件夹", size: 22) { app.open(folder) }
+                IconButton(icon: "folder", help: String(localized: "在 Finder 中打开这一天的文件夹"), size: 22) { app.open(folder) }
             }
             Spacer()
         }

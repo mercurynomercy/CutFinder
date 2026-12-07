@@ -65,7 +65,12 @@ nonisolated enum Shell {
 nonisolated struct PayloadPaths: Sendable {
     let home: URL
 
-    static func userDefault() -> PayloadPaths { PayloadPaths(home: FileManager.default.homeDirectoryForCurrentUser) }
+    /// `CUTFINDER_HOME` relocates the app's support dir (UI tests / screenshot runs); launch with
+    /// `HOME` set to the same path so the engine's `~/.cutfinder` follows.
+    static func userDefault() -> PayloadPaths {
+        let override = ProcessInfo.processInfo.environment["CUTFINDER_HOME"]
+        return PayloadPaths(home: override.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser)
+    }
 
     var supportDir: URL { home.appendingPathComponent("Library/Application Support/CutFinder", isDirectory: true) }
     var runtimeDir: URL { supportDir.appendingPathComponent("app", isDirectory: true) }
@@ -93,11 +98,11 @@ nonisolated enum ProvisionStep: String, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .payload: "同步应用文件"
-        case .uv: "安装 uv"
-        case .ffmpeg: "安装 ffmpeg"
-        case .pythonEnv: "准备 Python 环境"
-        case .models: "下载人声分离模型"
+        case .payload: String(localized: "同步应用文件")
+        case .uv: String(localized: "安装 uv")
+        case .ffmpeg: String(localized: "安装 ffmpeg")
+        case .pythonEnv: String(localized: "准备 Python 环境")
+        case .models: String(localized: "下载人声分离模型")
         }
     }
 }
@@ -133,7 +138,7 @@ nonisolated struct EnvironmentProbe: Sendable {
         switch step {
         case .payload: .run  // rsync is idempotent
         case .uv: uvInstalled ? .skip : .run
-        case .ffmpeg: ffmpegInstalled ? .skip : (brewInstalled ? .run : .guide("未安装 Homebrew，请先手动安装 ffmpeg：https://brew.sh"))
+        case .ffmpeg: ffmpegInstalled ? .skip : (brewInstalled ? .run : .guide(String(localized: "未安装 Homebrew，请先手动安装 ffmpeg：https://brew.sh")))
         case .pythonEnv: .run  // `uv sync` picks up dependency changes between app versions
         case .models: modelsPresent ? .skip : .run
         }
@@ -143,7 +148,7 @@ nonisolated struct EnvironmentProbe: Sendable {
 nonisolated struct ProvisionError: LocalizedError {
     let step: ProvisionStep
     let detail: String
-    var errorDescription: String? { "「\(step.title)」失败：\(detail)" }
+    var errorDescription: String? { String(localized: "「\(step.title)」失败：\(detail)") }
 }
 
 /// First-run provisioning for the bundled (Release) app. Synchronous; call off the main actor.
@@ -180,7 +185,7 @@ nonisolated struct Provisioner {
         switch step {
         case .payload:
             guard let payload = PayloadPaths.bundledPayloadDir() else {
-                throw ProvisionError(step: step, detail: "找不到打包的应用文件（payload）")
+                throw ProvisionError(step: step, detail: String(localized: "找不到打包的应用文件（payload）"))
             }
             try FileManager.default.createDirectory(at: paths.runtimeDir, withIntermediateDirectories: true)
             var args = ["-a", "--delete"]
@@ -192,12 +197,12 @@ nonisolated struct Provisioner {
         case .uv:
             let r = Shell.bash("curl -LsSf https://astral.sh/uv/install.sh | sh")
             onLog(r.stdout + r.stderr)
-            guard r.succeeded else { throw ProvisionError(step: step, detail: "uv 安装脚本失败，可参考 https://docs.astral.sh/uv/") }
+            guard r.succeeded else { throw ProvisionError(step: step, detail: String(localized: "uv 安装脚本失败，可参考 https://docs.astral.sh/uv/")) }
         case .ffmpeg:
             let r = Shell.bash("brew install ffmpeg")
             onLog(r.stdout + r.stderr)
             guard Shell.toolExists("ffmpeg"), Shell.toolExists("ffprobe") else {
-                throw ProvisionError(step: step, detail: "ffmpeg 安装后仍未找到，请确认 Homebrew 状态")
+                throw ProvisionError(step: step, detail: String(localized: "ffmpeg 安装后仍未找到，请确认 Homebrew 状态"))
             }
         case .pythonEnv:
             let frozen = Shell.bash("uv sync --frozen", currentDirectory: paths.backendDir)
@@ -205,7 +210,7 @@ nonisolated struct Provisioner {
             if frozen.succeeded { return }
             let plain = Shell.bash("uv sync", currentDirectory: paths.backendDir)
             onLog(plain.stdout + plain.stderr)
-            guard plain.succeeded else { throw ProvisionError(step: step, detail: "uv sync 失败，详见日志 \(paths.logFile.path)") }
+            guard plain.succeeded else { throw ProvisionError(step: step, detail: String(localized: "uv sync 失败，详见日志 \(paths.logFile.path)")) }
         case .models:
             // Best effort: a flaky network must not block first launch. The speech
             // model is not downloaded here — it loads lazily on first A-roll use.

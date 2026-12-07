@@ -18,7 +18,7 @@ struct FilterSidebar: View {
                 if app.filter.isActive {
                     Button("清除") { app.filter = ClipFilter() }.buttonStyle(.ghost)
                 }
-                IconButton(icon: "sidebar.left", help: "隐藏筛选栏  ⌘\\") {
+                IconButton(icon: "sidebar.left", help: String(localized: "隐藏筛选栏  ⌘\\")) {
                     withAnimation(Theme.animation) { app.showFilters = false }
                 }
             }
@@ -44,9 +44,9 @@ struct FilterSidebar: View {
 
     private var rollSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FieldLabel(title: "类型")
+            FieldLabel(title: String(localized: "类型"))
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                rollButton(nil, "全部", "square.grid.2x2")
+                rollButton(nil, String(localized: "全部"), "square.grid.2x2")
                 ForEach(RollType.allCases, id: \.self) { r in rollButton(r, r.label, r.icon) }
             }
         }
@@ -85,7 +85,7 @@ struct FilterSidebar: View {
 
     private var dateSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            FieldLabel(title: "拍摄日期")
+            FieldLabel(title: String(localized: "拍摄日期"))
             if months.isEmpty {
                 Text("暂无日期").font(Theme.caption).foregroundStyle(Theme.text3)
             }
@@ -147,11 +147,11 @@ struct FilterSidebar: View {
         if let sel = app.filter.tag, !visible.contains(sel), matched.contains(sel) { visible.insert(sel, at: 0) }
 
         return VStack(alignment: .leading, spacing: 8) {
-            FieldLabel(title: "标签", trailing: tags.isEmpty ? nil : "\(tags.count)")
+            FieldLabel(title: String(localized: "标签"), trailing: tags.isEmpty ? nil : "\(tags.count)")
             if tags.isEmpty {
                 Text("暂无标签").font(Theme.caption).foregroundStyle(Theme.text3)
             } else {
-                if tags.count > tagLimit { SearchField(text: $tagQuery, placeholder: "搜索标签") }
+                if tags.count > tagLimit { SearchField(text: $tagQuery, placeholder: String(localized: "搜索标签")) }
                 FlowLayout(spacing: 5) {
                     ForEach(visible, id: \.self) { t in
                         TagChip(name: t, selected: app.filter.tag == t)

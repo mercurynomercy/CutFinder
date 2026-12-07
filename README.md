@@ -241,9 +241,10 @@ uv run pytest -m integration
 make test-unit         # backend unit tests (fast, tests/unit, no external deps) — use this day to day
 make test              # full backend (incl. -m integration; runs for real when the OpenAI-compatible server is configured, may be slow)
 make test-integration  # only -m integration (needs ffmpeg + a configured OpenAI-compatible server)
+make test-mac          # native UI tests (XCUITest); macOS asks once to allow UI automation
 ```
 
-The native app has no automated UI tests yet; verify UI changes by running `make mac`.
+The native UI tests (`macos/CutFinderUITests/`) launch the Debug app against a throwaway home via `CUTFINDER_HOME`, so they never touch your real library or a running CutFinder.
 
 ### Known leftovers (don't affect running)
 

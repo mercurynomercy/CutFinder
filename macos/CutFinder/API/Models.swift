@@ -9,7 +9,7 @@ nonisolated enum RollType: String, Codable, Sendable, CaseIterable {
         switch self {
         case .a: "A-roll"
         case .b: "B-roll"
-        case .photo: "照片"
+        case .photo: String(localized: "照片")
         }
     }
 }
@@ -109,23 +109,23 @@ nonisolated struct JobItem: Codable, Identifiable, Hashable, Sendable {
 
     var kindLabel: String {
         switch kind {
-        case "scan": "扫描"
-        case "reanalyze": "重新分析"
-        case "keyframes": "关键帧"
-        case "subtitle": "字幕"
-        case "cutplan": "粗剪"
+        case "scan": String(localized: "扫描")
+        case "reanalyze": String(localized: "重新分析")
+        case "keyframes": String(localized: "关键帧")
+        case "subtitle": String(localized: "字幕")
+        case "cutplan": String(localized: "粗剪")
         default: kind ?? "—"
         }
     }
 
     var statusLabel: String {
         switch status {
-        case "queued", "pending": "排队中"
-        case "running": "进行中"
-        case "paused": "已暂停"
-        case "done": "已完成"
-        case "failed": "失败"
-        case "cancelled": "已取消"
+        case "queued", "pending": String(localized: "排队中")
+        case "running": String(localized: "进行中")
+        case "paused": String(localized: "已暂停")
+        case "done": String(localized: "已完成")
+        case "failed": String(localized: "失败")
+        case "cancelled": String(localized: "已取消")
         default: status
         }
     }

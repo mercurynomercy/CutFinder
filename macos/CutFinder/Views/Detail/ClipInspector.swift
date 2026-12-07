@@ -18,7 +18,7 @@ struct ClipInspector: View {
             HStack {
                 Text("素材详情").font(Theme.title).foregroundStyle(Theme.text)
                 Spacer()
-                IconButton(icon: "xmark", help: "关闭  Esc") { app.selectedClipID = nil }
+                IconButton(icon: "xmark", help: String(localized: "关闭  Esc")) { app.selectedClipID = nil }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16).frame(height: 52)
@@ -28,7 +28,7 @@ struct ClipInspector: View {
                 ScrollView { content(clip).padding(16) }
                 if clip.roll != .photo { footer(clip) }
             } else if let loadError {
-                EmptyStateView(icon: "exclamationmark.triangle", title: "无法读取素材", detail: loadError)
+                EmptyStateView(icon: "exclamationmark.triangle", title: String(localized: "无法读取素材"), detail: loadError)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -56,7 +56,7 @@ struct ClipInspector: View {
             }
             if let text = (c.roll == .a ? c.summary : c.description), !text.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel(title: c.roll == .a ? "AI 简介" : "画面描述")
+                    FieldLabel(title: c.roll == .a ? String(localized: "AI 简介") : String(localized: "画面描述"))
                     Text(text).font(.system(size: 13)).foregroundStyle(Theme.text).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -108,7 +108,7 @@ struct ClipInspector: View {
             if c.roll != .photo {
                 HStack(spacing: 8) {
                     Text("类型").font(.system(size: 12)).foregroundStyle(Theme.text2)
-                    PillSegmented(items: [(RollType.a, "A-roll 口播"), (RollType.b, "B-roll 空镜")],
+                    PillSegmented(items: [(RollType.a, String(localized: "A-roll 口播")), (RollType.b, String(localized: "B-roll 空镜"))],
                                   selection: Binding(get: { c.roll ?? .b }, set: { correctRoll($0) }))
                         .frame(width: 210)
                     if c.roll_source == "manual" {
@@ -121,7 +121,7 @@ struct ClipInspector: View {
 
     private func tagEditor(_ c: ClipDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            FieldLabel(title: "标签")
+            FieldLabel(title: String(localized: "标签"))
             if !c.tags.isEmpty {
                 FlowLayout(spacing: 5) {
                     ForEach(Array(c.tags.enumerated()), id: \.element.name) { i, t in
@@ -146,7 +146,7 @@ struct ClipInspector: View {
     private func keyframes(_ c: ClipDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                FieldLabel(title: "剪辑点建议")
+                FieldLabel(title: String(localized: "剪辑点建议"))
                 Button {
                     runJob($suggesting) { try await app.api.suggestKeyframes(c.id) }
                 } label: {
@@ -186,7 +186,7 @@ struct ClipInspector: View {
     private func transcript(_ t: Transcript) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                FieldLabel(title: "转写文本")
+                FieldLabel(title: String(localized: "转写文本"))
                 Button("拷贝") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(t.full_text, forType: .string)
@@ -218,13 +218,13 @@ struct ClipInspector: View {
 
     private func metadata(_ c: ClipDetail) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            FieldLabel(title: "文件信息")
-            if let d = c.duration_s, c.roll != .photo { row("时长", Fmt.clock(d)) }
-            if let w = c.width, let h = c.height { row("分辨率", "\(w)×\(h)") }
-            if let f = c.fps, f > 0 { row("帧率", String(format: "%.2f fps", f)) }
-            if let codec = c.codec { row("编码", codec) }
-            pathRow("整理后副本", c.library_path)
-            pathRow("原始文件（只读）", c.source_path)
+            FieldLabel(title: String(localized: "文件信息"))
+            if let d = c.duration_s, c.roll != .photo { row(String(localized: "时长"), Fmt.clock(d)) }
+            if let w = c.width, let h = c.height { row(String(localized: "分辨率"), "\(w)×\(h)") }
+            if let f = c.fps, f > 0 { row(String(localized: "帧率"), String(format: "%.2f fps", f)) }
+            if let codec = c.codec { row(String(localized: "编码"), codec) }
+            pathRow(String(localized: "整理后副本"), c.library_path)
+            pathRow(String(localized: "原始文件（只读）"), c.source_path)
         }
     }
 
@@ -243,7 +243,7 @@ struct ClipInspector: View {
                 HStack {
                     Text(k).font(.system(size: 12)).foregroundStyle(Theme.text2)
                     Spacer()
-                    IconButton(icon: "magnifyingglass", help: "在 Finder 中显示", size: 20) { app.reveal(path) }
+                    IconButton(icon: "magnifyingglass", help: String(localized: "在 Finder 中显示"), size: 20) { app.reveal(path) }
                 }
                 Text(path).font(Theme.mono(11)).foregroundStyle(Theme.text3).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -281,7 +281,7 @@ struct ClipInspector: View {
                 clip?.roll_source = "manual"
                 if let lp = r.library_path { clip?.library_path = lp }
                 await app.refreshClips()
-            } catch { app.report(error, "修正类型失败") }
+            } catch { app.report(error, String(localized: "修正类型失败")) }
         }
     }
 
@@ -300,7 +300,7 @@ struct ClipInspector: View {
                 try await app.api.setTags(c.id, tags)
                 clip?.tags = tags
                 await app.refreshClips()
-            } catch { app.report(error, "保存标签失败") }
+            } catch { app.report(error, String(localized: "保存标签失败")) }
         }
     }
 

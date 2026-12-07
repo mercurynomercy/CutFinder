@@ -110,7 +110,7 @@ nonisolated struct APIClient: Sendable {
 
     private func decode<T: Decodable>(_ data: Data) throws -> T {
         do { return try JSONDecoder().decode(T.self, from: data) } catch {
-            throw APIError(message: "无法解析服务响应：\(error.localizedDescription)")
+            throw APIError(message: String(localized: "无法解析服务响应：\(error.localizedDescription)"))
         }
     }
 
@@ -124,11 +124,11 @@ nonisolated struct APIClient: Sendable {
         }
         let (data, resp): (Data, URLResponse)
         do { (data, resp) = try await URLSession.shared.data(for: req) } catch {
-            throw APIError(message: "无法连接本地服务：\(error.localizedDescription)")
+            throw APIError(message: String(localized: "无法连接本地服务：\(error.localizedDescription)"))
         }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            var msg = "请求失败（HTTP \(code)）"
+            var msg = String(localized: "请求失败（HTTP \(code)）")
             if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let d = o["detail"] {
                 msg = (d as? String) ?? "\(d)"
             }

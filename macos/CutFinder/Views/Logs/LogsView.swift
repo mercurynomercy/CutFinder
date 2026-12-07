@@ -21,7 +21,7 @@ struct LogsView: View {
             HStack(spacing: 10) {
                 Text("后端日志").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                 Spacer()
-                PillSegmented(items: [(Level.all, "全部"), (.info, "INFO"), (.warn, "WARN"), (.error, "ERROR"), (.scan, "扫描")],
+                PillSegmented(items: [(Level.all, String(localized: "全部")), (.info, "INFO"), (.warn, "WARN"), (.error, "ERROR"), (.scan, String(localized: "扫描"))],
                               selection: $level)
                     .frame(width: 330)
                 Button(live ? "实时" : "已暂停") { live.toggle() }.buttonStyle(.ghost(active: live))
@@ -32,7 +32,7 @@ struct LogsView: View {
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             if shown.isEmpty {
-                EmptyStateView(icon: "text.alignleft", title: logs.isEmpty ? "暂无日志" : "没有匹配的日志")
+                EmptyStateView(icon: "text.alignleft", title: logs.isEmpty ? String(localized: "暂无日志") : String(localized: "没有匹配的日志"))
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {

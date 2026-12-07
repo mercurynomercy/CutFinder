@@ -29,9 +29,9 @@ final class SubtitlesModel {
     var canExport: Bool { videoPath != nil && outDir != nil && !formats.isEmpty && phase != .running }
 
     var phaseText: String {
-        if modelDownloading { return "正在下载语音模型…" }
-        if stage == "segment" { return "AI 断句中…" }
-        return progress < Self.separationWeight ? "分离人声中…" : "转写中…"
+        if modelDownloading { return String(localized: "正在下载语音模型…") }
+        if stage == "segment" { return String(localized: "AI 断句中…") }
+        return progress < Self.separationWeight ? String(localized: "分离人声中…") : String(localized: "转写中…")
     }
 
     /// Re-attach to a subtitle job still running in the backend (e.g. after relaunch).
@@ -71,13 +71,13 @@ final class SubtitlesModel {
                 if j.status == "done", let r = try? await api.subtitleResult(id) {
                     files = r.files; phase = .done
                 } else {
-                    errorText = j.error ?? (j.status == "cancelled" ? "任务已取消" : nil)
+                    errorText = j.error ?? (j.status == "cancelled" ? String(localized: "任务已取消") : nil)
                     phase = .error
                 }
                 modelDownloading = false
                 return
             } catch let e as APIError where e.status == 404 {
-                errorText = "任务已被删除"; phase = .error; return
+                errorText = String(localized: "任务已被删除"); phase = .error; return
             } catch { continue } // transient
         }
     }
@@ -100,18 +100,18 @@ struct SubtitlesView: View {
                     Text("选择剪好的成片和输出文件夹，CutFinder 会在本地转写音轨并生成字幕文件（可导入 Final Cut Pro）。字幕语言跟随设置中的「AI 输出语言」。")
                         .font(Theme.body).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
-                    pickCard(icon: "film", title: "视频", path: m.videoPath,
-                             empty: "还没有选择视频", button: m.videoPath == nil ? "选择视频…" : "更换…") {
+                    pickCard(icon: "film", title: String(localized: "视频"), path: m.videoPath,
+                             empty: String(localized: "还没有选择视频"), button: m.videoPath == nil ? String(localized: "选择视频…") : String(localized: "更换…")) {
                         if let p = chooseVideo() { m.videoPath = p }
                     }
-                    pickCard(icon: "folder", title: "输出文件夹", path: m.outDir,
-                             empty: "还没有选择文件夹", button: m.outDir == nil ? "选择文件夹…" : "更换…") {
+                    pickCard(icon: "folder", title: String(localized: "输出文件夹"), path: m.outDir,
+                             empty: String(localized: "还没有选择文件夹"), button: m.outDir == nil ? String(localized: "选择文件夹…") : String(localized: "更换…")) {
                         let start = m.videoPath.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
-                        if let u = Panels.chooseDirectory(title: "选择字幕输出文件夹", start: start) { m.outDir = u.path }
+                        if let u = Panels.chooseDirectory(title: String(localized: "选择字幕输出文件夹"), start: start) { m.outDir = u.path }
                     }
                     card {
                         VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle(title: "格式", icon: "doc.text")
+                            SectionTitle(title: String(localized: "格式"), icon: "doc.text")
                             Toggle(isOn: $m.itt) {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text("iTT").font(Theme.body)
@@ -147,7 +147,8 @@ struct SubtitlesView: View {
                 .font(Theme.caption).foregroundStyle(Theme.warning)
         }
         if m.phase == .error {
-            Label("导出失败" + (m.errorText.map { "：\($0)" } ?? "") + "。可在「后端日志」查看详情。",
+            Label(m.errorText.map { String(localized: "导出失败：\($0)。可在「后端日志」查看详情。") }
+                      ?? String(localized: "导出失败。可在「后端日志」查看详情。"),
                   systemImage: "exclamationmark.triangle.fill")
                 .font(Theme.body).foregroundStyle(Theme.error)
         }
@@ -182,7 +183,8 @@ struct SubtitlesView: View {
                 Text("\(Int(m.progress * 100))%").font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.text3)
                 Spacer()
             } else {
-                Text(m.canExport ? "已就绪 — 将导出 \(m.formats.map { $0.uppercased() }.joined(separator: " + ")) 格式" : "")
+                let fmts = m.formats.map { $0.uppercased() }.joined(separator: " + ")
+                Text(m.canExport ? String(localized: "已就绪 — 将导出 \(fmts) 格式") : "")
                     .font(Theme.caption).foregroundStyle(Theme.text3)
                 Spacer()
             }
@@ -223,7 +225,7 @@ struct SubtitlesView: View {
         let p = NSOpenPanel()
         p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = false
         p.allowedContentTypes = [.movie, .audiovisualContent]
-        p.message = "选择要生成字幕的视频"; p.prompt = "选择"
+        p.message = String(localized: "选择要生成字幕的视频"); p.prompt = String(localized: "选择")
         return p.runModal() == .OK ? p.url?.path : nil
     }
 }

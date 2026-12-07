@@ -34,7 +34,7 @@ private struct SessionList: View {
             HStack {
                 Text("粗剪导演").font(Theme.title).foregroundStyle(Theme.text)
                 Spacer()
-                IconButton(icon: "square.and.pencil", help: "新对话") {
+                IconButton(icon: "square.and.pencil", help: String(localized: "新对话")) {
                     Task { await m.newSession(app.api) }
                 }
             }
@@ -57,7 +57,7 @@ private struct SessionList: View {
                             presenting: confirmDelete) { s in
             Button("删除", role: .destructive) {
                 Task {
-                    do { try await m.delete(s.id, app.api) } catch { app.notify(.error, "删除失败：\(error.localizedDescription)") }
+                    do { try await m.delete(s.id, app.api) } catch { app.notify(.error, String(localized: "删除失败：\(error.localizedDescription)")) }
                 }
             }
         } message: { _ in Text("对话和它生成的分镜表都会被删除，无法恢复。") }
@@ -72,7 +72,7 @@ private struct SessionList: View {
             } else if s.status == "error" {
                 Circle().fill(Theme.error).frame(width: 6, height: 6)
             }
-            Text(s.title.isEmpty ? "未命名对话" : s.title)
+            Text(s.title.isEmpty ? String(localized: "未命名对话") : s.title)
                 .font(.system(size: 13, weight: active ? .medium : .regular))
                 .foregroundStyle(active ? Theme.accent : (s.title.isEmpty ? Theme.text3 : Theme.text))
                 .lineLimit(1)
@@ -178,7 +178,7 @@ private struct ChatPanel: View {
         if t == input { input = "" }
         Task {
             do { try await app.cut.send(t, app.api) } catch {
-                app.notify(.error, "发送失败：\(error.localizedDescription)")
+                app.notify(.error, String(localized: "发送失败：\(error.localizedDescription)"))
             }
         }
     }
@@ -237,7 +237,7 @@ private struct ProgressCard: View {
                 }
             }
             if m.busy {
-                Text(m.progressLog.last ?? "思考中…")
+                Text(m.progressLog.last ?? String(localized: "思考中…"))
                     .font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(1)
             }
             if m.progressOpen && !m.progressLog.isEmpty {
@@ -285,7 +285,7 @@ private struct ShotPanel: View {
                 if m.busy {
                     HStack(spacing: 5) {
                         ProgressView().controlSize(.mini)
-                        Text(m.dayIndex.flatMap { i in m.dayTotal.map { "生成中 · 第 \(i)/\($0) 天" } } ?? "生成中…")
+                        Text(m.dayIndex.flatMap { i in m.dayTotal.map { String(localized: "生成中 · 第 \(i)/\($0) 天") } } ?? String(localized: "生成中…"))
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     }
                     .foregroundStyle(Theme.accent)
@@ -298,7 +298,7 @@ private struct ShotPanel: View {
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(p.markdown, forType: .string)
-                        app.notify(.success, "已拷贝 Markdown 分镜表")
+                        app.notify(.success, String(localized: "已拷贝 Markdown 分镜表"))
                     } label: { Label("拷贝 Markdown", systemImage: "doc.on.doc") }
                     .buttonStyle(.ghost)
                 }
@@ -315,7 +315,7 @@ private struct ShotPanel: View {
                                     ForEach(groups[day] ?? [], id: \.0) { n, shot in ShotRow(index: n, shot: shot) }
                                 }
                             } header: {
-                                Text(day.isEmpty ? "未知日期" : Fmt.day(day))
+                                Text(Fmt.day(day))
                                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, 6).background(Theme.mainBG)
@@ -326,17 +326,18 @@ private struct ShotPanel: View {
                     .padding(20)
                 }
             } else {
-                EmptyStateView(icon: "film", title: "还没有分镜表", detail: "在左侧描述需求，导演会按拍摄日期逐天挑选片段。")
+                EmptyStateView(icon: "film", title: String(localized: "还没有分镜表"), detail: String(localized: "在左侧描述需求，导演会按拍摄日期逐天挑选片段。"))
             }
         }
         .background(Theme.mainBG)
     }
 
     private func summary(_ p: CutPlan) -> some View {
-        var s = "总时长：\(Fmt.clock(p.total_s))"
+        var s = String(localized: "总时长：\(Fmt.clock(p.total_s))")
         if let lo = p.target_min_s, let hi = p.target_max_s {
-            s += "（目标 \(Fmt.clock(lo))–\(Fmt.clock(hi))\(p.within_target ? " ✓" : " ⚠️")）"
-            if !p.within_target { s += " （该范围内素材有限，已尽量贴近）" }
+            let mark = p.within_target ? " ✓" : " ⚠️"
+            s += String(localized: "（目标 \(Fmt.clock(lo))–\(Fmt.clock(hi))\(mark)）")
+            if !p.within_target { s += String(localized: " （该范围内素材有限，已尽量贴近）") }
         }
         return VStack(alignment: .leading, spacing: 6) {
             Text(s).font(.system(size: 13, weight: .medium))
@@ -361,7 +362,7 @@ private struct ShotRow: View {
             thumb
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(shot.roll == "a" ? "A-roll" : shot.roll == "b" ? "B-roll" : shot.roll == "photo" ? "照片" : shot.roll)
+                    Text(shot.roll == "a" ? "A-roll" : shot.roll == "b" ? "B-roll" : shot.roll == "photo" ? String(localized: "照片") : shot.roll)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(shot.roll == "a" ? Theme.rollA : shot.roll == "b" ? Theme.rollB : Theme.rollPhoto)
                     Text("\(tc(shot.in_s)) – \(tc(shot.out_s))")

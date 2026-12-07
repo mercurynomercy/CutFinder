@@ -27,28 +27,28 @@ struct CutplanSettingsSheet: View {
                             Text("Agent（更精细）").tag("agent")
                             Text("快速（每天一次）").tag("staged")
                         }
-                        hint("Agent：每个拍摄日期跑一个 scoped 工具环（更精细，收不了口时自动回落到快速模式）。快速：每天一次结构化补全（更快、更糙）。")
+                        hint(String(localized: "Agent：每个拍摄日期跑一个 scoped 工具环（更精细，收不了口时自动回落到快速模式）。快速：每天一次结构化补全（更快、更糙）。"))
                         if prefs.cut_director_mode == "agent" {
                             Stepper(value: $prefs.cut_max_tool_rounds, in: 1...200) {
                                 LabeledContent("单天最多工具轮数", value: "\(prefs.cut_max_tool_rounds)")
                             }
-                            hint("单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数。越大越有余地深挖、但更慢。")
+                            hint(String(localized: "单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数。越大越有余地深挖、但更慢。"))
                             Stepper(value: $prefs.cut_lean_token_budget, in: 1000...200_000, step: 1000) {
                                 LabeledContent("单日素材目录上限（token）", value: "\(prefs.cut_lean_token_budget)")
                             }
-                            hint("Agent 模式下这一天能看到的素材目录大小（每片段一行摘要，台词按需用工具取）。越大越不会在素材多的日子丢片段。")
+                            hint(String(localized: "Agent 模式下这一天能看到的素材目录大小（每片段一行摘要，台词按需用工具取）。越大越不会在素材多的日子丢片段。"))
                         } else {
                             Stepper(value: $prefs.cut_staged_token_budget, in: 1000...200_000, step: 1000) {
                                 LabeledContent("单日素材目录上限（token）", value: "\(prefs.cut_staged_token_budget)")
                             }
-                            hint("快速模式会把台词内联进目录，所以比 Agent 模式填得更快。越大送进模型的台词越完整，本地推理开销也越高。")
+                            hint(String(localized: "快速模式会把台词内联进目录，所以比 Agent 模式填得更快。越大送进模型的台词越完整，本地推理开销也越高。"))
                         }
                         Toggle("审片复检", isOn: $prefs.cut_critic_enabled)
-                        hint("分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。")
+                        hint(String(localized: "分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。"))
                         Stepper(value: $prefs.cut_vision_budget, in: 0...100) {
-                            LabeledContent("视觉确认次数", value: prefs.cut_vision_budget == 0 ? "不限" : "\(prefs.cut_vision_budget)")
+                            LabeledContent(String(localized: "视觉确认次数"), value: prefs.cut_vision_budget == 0 ? String(localized: "不限") : "\(prefs.cut_vision_budget)")
                         }
-                        hint("每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。每次都会让服务端换模型，弱机会变慢。")
+                        hint(String(localized: "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。每次都会让服务端换模型，弱机会变慢。"))
                     }
                     Section {
                         TextEditor(text: $prompt)
@@ -95,7 +95,7 @@ struct CutplanSettingsSheet: View {
             prompt = pr.prompt; promptIsDefault = pr.is_default; prefs = st.prefs
             loaded = true
         } catch {
-            app.report(error, "读取导演设置失败")
+            app.report(error, String(localized: "读取导演设置失败"))
             dismiss()
         }
     }
@@ -104,7 +104,7 @@ struct CutplanSettingsSheet: View {
         do {
             let r = try await app.api.resetCutPrompt()
             prompt = r.prompt; promptIsDefault = r.is_default
-        } catch { app.report(error, "恢复默认 prompt 失败") }
+        } catch { app.report(error, String(localized: "恢复默认 prompt 失败")) }
     }
 
     private func save() async {
@@ -121,8 +121,8 @@ struct CutplanSettingsSheet: View {
                 "cut_lean_token_budget": prefs.cut_lean_token_budget,
                 "cut_staged_token_budget": prefs.cut_staged_token_budget,
             ])
-            app.notify(.success, "导演设置已保存")
+            app.notify(.success, String(localized: "导演设置已保存"))
             dismiss()
-        } catch { app.report(error, "保存导演设置失败") }
+        } catch { app.report(error, String(localized: "保存导演设置失败")) }
     }
 }

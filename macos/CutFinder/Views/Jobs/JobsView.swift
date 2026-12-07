@@ -32,7 +32,7 @@ struct JobsView: View {
             }
 
             if app.jobs.isEmpty {
-                EmptyStateView(icon: "tray", title: "还没有任务", detail: "扫描、重新分析、关键帧和字幕任务都会出现在这里。")
+                EmptyStateView(icon: "tray", title: String(localized: "还没有任务"), detail: String(localized: "扫描、重新分析、关键帧和字幕任务都会出现在这里。"))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -74,7 +74,7 @@ private struct JobRow: View {
                 .frame(width: 80, alignment: .leading)
             HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 7, height: 7)
-                Text(pausedQueued ? "已暂停" : job.statusLabel).font(.system(size: 12, weight: .medium)).foregroundStyle(color)
+                Text(pausedQueued ? String(localized: "已暂停") : job.statusLabel).font(.system(size: 12, weight: .medium)).foregroundStyle(color)
             }
             .frame(width: 80, alignment: .leading)
 

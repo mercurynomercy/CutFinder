@@ -42,7 +42,7 @@ extension AppNotification.Kind {
 
 struct SearchField: View {
     @Binding var text: String
-    var placeholder = "搜索"
+    var placeholder = String(localized: "搜索")
     var focused: FocusState<Bool>.Binding?
     var body: some View {
         HStack(spacing: 6) {
@@ -294,7 +294,7 @@ enum Panels {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
         p.allowsMultipleSelection = false
-        p.message = title; p.prompt = "选择"
+        p.message = title; p.prompt = String(localized: "选择")
         if let start { p.directoryURL = start }
         return p.runModal() == .OK ? p.url : nil
     }
@@ -306,7 +306,7 @@ enum Fmt {
         return String(format: "%d:%02d", t / 60, t % 60)
     }
 
-    static func day(_ key: String) -> String { key.isEmpty ? "未知日期" : key.replacingOccurrences(of: "-", with: "/") }
+    static func day(_ key: String) -> String { key.isEmpty ? String(localized: "未知日期") : key.replacingOccurrences(of: "-", with: "/") }
 
     static func dateTime(_ iso: String?) -> String {
         guard let d = ISODate.parse(iso) else { return "—" }

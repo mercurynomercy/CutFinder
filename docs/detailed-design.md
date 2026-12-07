@@ -528,6 +528,7 @@ CREATE TABLE cut_plans (
 | `Views/Jobs` · `Views/Logs` | 任务队列（暂停/恢复/重试/删除）；后端日志实时尾随与级别过滤 |
 | `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（进度轨迹、澄清选项）/ 按日期分组分镜表 / 拷贝 Markdown；导演设置弹窗（生成参数 + Prompt） |
 | `Views/Subtitles` (§3.13) | 选成片与输出目录（NSOpenPanel）、勾选 iTT/SRT、阶段化进度、产出列表；重启后挂接运行中的导出任务 |
+| `App/AppLanguage` + `Resources/Localizable.xcstrings` | 界面语言：源语言 zh-Hans + 英文翻译（String Catalog）。设置 →「界面语言」（跟随系统/中文/English）写入 App 自己的 `AppleLanguages`，重启后生效；与「AI 输出语言」独立。`String` 类型的文案（模型层标签、toast 等）用 `String(localized:)`，SwiftUI 字面量自动本地化 |
 | `Views/Settings` | ⌘, 设置窗口：素材库/源文件夹/扩展名、AI 模型服务（含测试连接）、语音引擎、分析参数、维护 |
 
 ---
@@ -549,7 +550,7 @@ CREATE TABLE cut_plans (
 2. **后端集成测试（pytest `-m integration`，手动/本机）**
    - 各适配器对真实 ffmpeg / Silero / whisper/Qwen3-ASR / OpenAI 兼容服务端跑，验证契约。用极短样本素材。
 
-3. **原生界面**：暂无自动化 UI 测试。Debug 版内置文件命令钩子（`~/Library/Application Support/CutFinder/debug-cmd.txt`：切页、选中、搜索、`snapshot:<png>` 自渲染截图），用于手动/脚本化验证界面。
+3. **原生界面（XCUITest，`make test-mac`）**：`macos/CutFinderUITests/` 以临时目录作为 `CUTFINDER_HOME`/`HOME` 启动 Debug App（不碰真实素材库，也不会误杀正在运行的已安装版引擎），覆盖中/英首启引导页与 ⌘1–3 切页。首次在一台 Mac 上运行时，系统会要求授权 UI 自动化（管理员密码）。另外 Debug 版内置文件命令钩子（`~/Library/Application Support/CutFinder/debug-cmd.txt`：切页、选中、搜索、`snapshot:<png>` 自渲染截图），用于手动/脚本化验证界面。
 
 **样本素材：** `testVideo/`（gitignore）—— A-roll：`MVI_5298.MP4`；B-roll：`MVI_5368.MP4`、`DJI_20260515175239_0097_D.MP4`。集成测试直接引用这些路径（大文件跑得较慢）。另可补 1 段无内嵌时间、1 段非白名单扩展名的小样本。
 
@@ -572,7 +573,7 @@ CREATE TABLE cut_plans (
 | `vad_threshold` | JSON | `0.15` | speech_ratio ≥ 阈值判 A-roll（范围 0~1）|
 | `worker_concurrency` | JSON / env | `1` | 顺序处理，尊重模型显存（由服务端负责换模型）|
 | `output_language` | JSON | `zh` | AI 简介/描述语言；字幕导出也沿用此值（zh=en）|
-| `ui_language` | JSON(机器全局) | `en` | 初剪导演默认 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 目前只有中文界面，保存设置时写入 `zh` |
+| `ui_language` | JSON(机器全局) | `en` | 初剪导演默认 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 按实际显示的界面语言写入（启动时有变化才同步）|
 | `subtitle_default_formats` | JSON | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
@@ -677,7 +678,6 @@ App 图标由 `branding/app-icon-macos.swift`（CoreGraphics）绘制：蓝色�
 
 ## 14. 待办 / 需后续确认
 
-- 原生界面英文本地化（旧 Web 版的 EN/ZH 切换尚未移植）。
-- 原生界面的自动化 UI 测试。
+- 暂无。
 
 *本文档为实现前的详细设计，确认后进入实现计划阶段。*

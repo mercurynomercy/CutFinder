@@ -60,17 +60,17 @@ struct BackendStatusView: View {
 
     private var title: String {
         switch backend.status {
-        case .provisioning: "正在准备运行环境"
-        case .error: "本地服务未就绪"
-        default: "正在启动本地服务"
+        case .provisioning: String(localized: "正在准备运行环境")
+        case .error: String(localized: "本地服务未就绪")
+        default: String(localized: "正在启动本地服务")
         }
     }
 
     private var subtitle: String {
         switch backend.status {
-        case .provisioning: "首次启动需要安装依赖，之后会快很多。"
-        case .error: "可以重试，或查看日志排查问题。"
-        default: backend.isDevMode ? "开发模式：使用仓库内的 backend/" : "所有处理都在本机完成。"
+        case .provisioning: String(localized: "首次启动需要安装依赖，之后会快很多。")
+        case .error: String(localized: "可以重试，或查看日志排查问题。")
+        default: backend.isDevMode ? String(localized: "开发模式：使用仓库内的 backend/") : String(localized: "所有处理都在本机完成。")
         }
     }
 }

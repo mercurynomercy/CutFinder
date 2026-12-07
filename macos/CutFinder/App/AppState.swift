@@ -8,11 +8,11 @@ enum NavTab: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .library: "素材库"
-        case .jobs: "任务队列"
-        case .cutplan: "粗剪导演"
-        case .subtitles: "字幕导出"
-        case .logs: "后端日志"
+        case .library: String(localized: "素材库")
+        case .jobs: String(localized: "任务队列")
+        case .cutplan: String(localized: "粗剪导演")
+        case .subtitles: String(localized: "字幕导出")
+        case .logs: String(localized: "后端日志")
         }
     }
 
@@ -113,9 +113,9 @@ final class AppState {
             switch await ModelServerProbe.check() {
             case .ready: break
             case .unreachable:
-                notify(.warning, "未检测到 AI 模型服务", "A-roll 简介与 B-roll 打标需要本机的 OpenAI 兼容服务（如 OMLX）。可在设置中配置地址。")
+                notify(.warning, String(localized: "未检测到 AI 模型服务"), String(localized: "A-roll 简介与 B-roll 打标需要本机的 OpenAI 兼容服务（如 OMLX）。可在设置中配置地址。"))
             case .missingModels(let m):
-                notify(.warning, "AI 模型服务缺少模型", m.joined(separator: "、"))
+                notify(.warning, String(localized: "AI 模型服务缺少模型"), m.joined(separator: "、"))
             }
         }
     }
@@ -124,7 +124,7 @@ final class AppState {
         withAnimation { toast = AppNotification(kind: kind, title: title, detail: detail) }
     }
 
-    func report(_ error: Error, _ title: String = "操作失败") {
+    func report(_ error: Error, _ title: String = String(localized: "操作失败")) {
         notify(.error, title, error.localizedDescription)
     }
 
@@ -133,9 +133,22 @@ final class AppState {
     func refreshLibrary() async {
         do {
             libraryPath = try await api.library().library_path ?? ""
-            if libraryPath?.isEmpty == false { await refreshClips() } else { clips = []; clipsLoaded = true }
+            if libraryPath?.isEmpty == false {
+                await syncUILanguage()
+                await refreshClips()
+            } else { clips = []; clipsLoaded = true }
         } catch {
-            report(error, "读取素材库失败")
+            report(error, String(localized: "读取素材库失败"))
+        }
+    }
+
+    /// Tell the engine which language the UI is in (the director's replies follow it). Only
+    /// sent when it changed: a settings PUT rebuilds the engine's pipeline.
+    private func syncUILanguage() async {
+        let code = AppLanguage.backendCode, key = "syncedUILanguage"
+        guard UserDefaults.standard.string(forKey: key) != code else { return }
+        if (try? await api.putSettings(["ui_language": code])) != nil {
+            UserDefaults.standard.set(code, forKey: key)
         }
     }
 
@@ -144,7 +157,7 @@ final class AppState {
             clips = try await api.clips()
             if let id = selectedClipID, !clips.contains(where: { $0.id == id }) { selectedClipID = nil }
         } catch {
-            report(error, "读取素材失败")
+            report(error, String(localized: "读取素材失败"))
         }
         clipsLoaded = true
     }
@@ -155,14 +168,14 @@ final class AppState {
             selectedClipID = nil
             filter = ClipFilter()
             await refreshLibrary()
-            notify(.success, "已切换素材库", path)
+            notify(.success, String(localized: "已切换素材库"), path)
         } catch {
-            report(error, "无法使用该素材库")
+            report(error, String(localized: "无法使用该素材库"))
         }
     }
 
     func chooseLibrary() {
-        guard let u = Panels.chooseDirectory(title: "选择素材库文件夹（整理后的副本与目录数据存放于此）") else { return }
+        guard let u = Panels.chooseDirectory(title: String(localized: "选择素材库文件夹（整理后的副本与目录数据存放于此）")) else { return }
         Task { await bindLibrary(u.path) }
     }
 
@@ -226,10 +239,10 @@ final class AppState {
         defer { scanning = false }
         do {
             let ref = try await api.scan()
-            notify(.info, "已开始扫描", "任务 #\(ref.job_id)：新素材会在处理完成后出现在素材库中。")
+            notify(.info, String(localized: "已开始扫描"), String(localized: "任务 #\(ref.job_id)：新素材会在处理完成后出现在素材库中。"))
             await refreshJobs()
         } catch {
-            report(error, "扫描失败")
+            report(error, String(localized: "扫描失败"))
         }
     }
 
@@ -237,8 +250,8 @@ final class AppState {
         Task {
             do {
                 let ref = try await api.suggestAllKeyframes()
-                if ref.count == 0 { notify(.info, "所有素材都已有关键帧建议") }
-                else { notify(.info, "已开始生成关键帧", "共 \(ref.count ?? 0) 条素材"); await refreshJobs() }
+                if ref.count == 0 { notify(.info, String(localized: "所有素材都已有关键帧建议")) }
+                else { notify(.info, String(localized: "已开始生成关键帧"), String(localized: "共 \(ref.count ?? 0) 条素材")); await refreshJobs() }
             } catch { report(error) }
         }
     }
@@ -270,7 +283,7 @@ final class AppState {
     func open(_ path: String) {
         let u = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: u.path) else {
-            notify(.warning, "文件不存在", path); return
+            notify(.warning, String(localized: "文件不存在"), path); return
         }
         NSWorkspace.shared.open(u)
     }

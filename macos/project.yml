@@ -24,6 +24,9 @@ targets:
     platform: macOS
     sources:
       - path: CutFinder
+    scheme:
+      testTargets:
+        - CutFinderUITests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.cutfinder.app
@@ -40,3 +43,17 @@ targets:
           CUTFINDER_DEV_BACKEND_DIR: "$(SRCROOT)/../backend"
         Release:
           CUTFINDER_DEV_BACKEND_DIR: ""
+  CutFinderUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: CutFinderUITests
+    dependencies:
+      - target: CutFinder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.cutfinder.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: CutFinder
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        ENABLE_HARDENED_RUNTIME: NO  # ad-hoc signed runner must load the test bundle

@@ -8,11 +8,11 @@ enum BackendStatus: Equatable {
 
     var label: String {
         switch self {
-        case .stopped: "已停止"
-        case .provisioning: "安装中"
-        case .starting: "启动中"
-        case .ready: "运行中"
-        case .error: "错误"
+        case .stopped: String(localized: "已停止")
+        case .provisioning: String(localized: "安装中")
+        case .starting: String(localized: "启动中")
+        case .ready: String(localized: "运行中")
+        case .error: String(localized: "错误")
         }
     }
     var isReady: Bool { self == .ready }
@@ -87,8 +87,8 @@ final class BackendManager {
         let python = backendDir.appendingPathComponent(".venv/bin/python")
         guard FileManager.default.isExecutableFile(atPath: python.path) else {
             status = .error(isDevMode
-                ? "找不到 \(python.path)。请先在仓库根目录运行 make setup。"
-                : "Python 环境缺失，请重新运行安装。")
+                ? String(localized: "找不到 \(python.path)。请先在仓库根目录运行 make setup。")
+                : String(localized: "Python 环境缺失，请重新运行安装。"))
             return
         }
         killStalePID()
@@ -132,7 +132,7 @@ final class BackendManager {
             try? "\(p.processIdentifier)".write(to: paths.pidFile, atomically: true, encoding: .utf8)
             startHealthPolling()
         } catch {
-            status = .error("无法启动服务：\(error.localizedDescription)")
+            status = .error(String(localized: "无法启动服务：\(error.localizedDescription)"))
         }
     }
 
@@ -181,7 +181,7 @@ final class BackendManager {
                 } else if self.status == .ready {
                     self.status = .starting
                 } else if self.status == .starting, Date().timeIntervalSince(started) > 90 {
-                    self.status = .error("服务启动超时，请查看日志：\(self.paths.logFile.path)")
+                    self.status = .error(String(localized: "服务启动超时，请查看日志：\(self.paths.logFile.path)"))
                 }
                 try? await Task.sleep(for: .seconds(self.status == .ready ? 5 : 0.5))
             }
@@ -200,7 +200,7 @@ final class BackendManager {
         process = nil
         try? FileManager.default.removeItem(at: paths.pidFile)
         if intentionalStop { return }
-        status = .error("服务意外退出（代码 \(code)），请查看日志：\(paths.logFile.path)")
+        status = .error(String(localized: "服务意外退出（代码 \(code)），请查看日志：\(paths.logFile.path)"))
     }
 
     // MARK: Logs
