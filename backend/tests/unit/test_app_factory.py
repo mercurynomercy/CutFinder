@@ -28,6 +28,10 @@ def _isolate_global_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(
         "cutfinder.config._GLOBAL_CONFIG_FILE", tmp_path / "global-config.json"
     )
+    # create_app(<library>) persists the bound library; keep it off ~/.cutfinder.
+    monkeypatch.setattr(
+        "cutfinder.api.app._ACTIVE_LIBRARY_FILE", tmp_path / "active_library"
+    )
 
 
 @pytest.fixture
