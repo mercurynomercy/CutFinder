@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var pendingLibrary: String?
     @State private var orphanIDs: [Int] = []
     @State private var uiLanguage = AppLanguage.current
+    @State private var modelsStatus: ModelsStatus?
     private let launchLanguage = AppLanguage.current
 
     enum TestState: Equatable { case idle, testing, ok(Int, [String]), failed(String) }
@@ -36,6 +37,10 @@ struct SettingsView: View {
         }
         .frame(width: 620, height: 680)
         .task(id: app.libraryPath) { await load() }
+        .task(id: statusKey) {
+            try? await Task.sleep(for: .milliseconds(400))  // debounce typing
+            await refreshModelsStatus()
+        }
         .confirmationDialog("切换素材库？", isPresented: Binding(get: { pendingLibrary != nil }, set: { if !$0 { pendingLibrary = nil } })) {
             Button("切换") { if let p = pendingLibrary { Task { await app.bindLibrary(p) } } }
             Button("取消", role: .cancel) {}
@@ -108,13 +113,13 @@ struct SettingsView: View {
                         Text("Qwen3-ASR + 强制对齐").tag("qwen")
                     }
                     if p.wrappedValue.transcription_engine == "qwen" {
-                        TextField("ASR 模型", text: p.qwen_asr_model)
-                        TextField("对齐模型", text: p.qwen_aligner_model)
+                        modelField("ASR 模型", text: p.qwen_asr_model, key: "qwen_asr")
+                        modelField("对齐模型", text: p.qwen_aligner_model, key: "qwen_aligner")
                         Stepper(value: p.qwen_max_chunk_s, in: 5...300, step: 5) {
                             LabeledContent("单段最长（秒）", value: String(Int(p.wrappedValue.qwen_max_chunk_s)))
                         }
                     } else {
-                        TextField("Whisper 模型", text: p.whisper_model)
+                        modelField("Whisper 模型", text: p.whisper_model, key: "whisper")
                     }
                     Toggle("转写前分离人声（Demucs）", isOn: p.vocal_separation)
                     LabeledContent("语音检测阈值（VAD）") {
@@ -126,6 +131,14 @@ struct SettingsView: View {
                             Text(String(format: "%.2f", p.wrappedValue.vad_threshold)).font(Theme.mono(12)).frame(width: 36)
                         }
                     }
+                }
+
+                Section {
+                    modelsDirRow(p.models_dir)
+                } header: {
+                    Text("模型存储")
+                } footer: {
+                    Text("语音识别与人声分离模型下载到这里，之后离线复用。更换目录不会移动已下载的模型。").font(Theme.caption)
                 }
 
                 Section("分析") {
@@ -204,6 +217,87 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Model storage
+
+    private var statusKey: [String] {
+        guard let p = prefs else { return [] }
+        return [p.models_dir, p.whisper_model, p.qwen_asr_model, p.qwen_aligner_model]
+    }
+
+    private func refreshModelsStatus() async {
+        guard let p = prefs else { return }
+        modelsStatus = try? await app.api.modelsStatus(dir: p.models_dir, whisper: p.whisper_model,
+                                                       qwenASR: p.qwen_asr_model, qwenAligner: p.qwen_aligner_model)
+    }
+
+    private static func gb(_ bytes: Int64) -> String { String(format: "%.2f GB", Double(bytes) / 1_000_000_000) }
+
+    /// IndexVoice-style folder row: path + 选择… + reveal in Finder, free space on the right.
+    private func modelsDirRow(_ dir: Binding<String>) -> some View {
+        let shown = modelsStatus?.dir ?? dir.wrappedValue
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("模型目录")
+                Spacer()
+                if let s = modelsStatus { Text("可用 \(Self.gb(s.free_bytes))").font(Theme.caption).foregroundStyle(Theme.text3) }
+            }
+            HStack(spacing: 8) {
+                Text(shown.isEmpty ? String(localized: "使用默认位置") : (shown as NSString).abbreviatingWithTildeInPath)
+                    .font(Theme.mono(12)).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.text3.opacity(0.08)))
+                Button("选择…") {
+                    if let u = Panels.chooseDirectory(title: String(localized: "选择模型目录"),
+                                                     start: shown.isEmpty ? nil : URL(fileURLWithPath: shown)) {
+                        dir.wrappedValue = u.path
+                    }
+                }
+                Button { NSWorkspace.shared.open(URL(fileURLWithPath: shown)) } label: { Image(systemName: "arrow.up.forward.square") }
+                    .help("在访达中打开").disabled(!(modelsStatus?.exists ?? false))
+            }
+            if !dir.wrappedValue.isEmpty {
+                HStack {
+                    Spacer()
+                    Button("恢复默认位置") { dir.wrappedValue = "" }.buttonStyle(.link).font(Theme.caption)
+                }
+            }
+        }
+    }
+
+    /// Model id field that also accepts a pasted Hugging Face link, with download state below.
+    private func modelField(_ title: LocalizedStringKey, text: Binding<String>, key: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField(title, text: Binding(get: { text.wrappedValue }, set: { text.wrappedValue = Self.hfRepo($0) }),
+                      prompt: Text("粘贴 Hugging Face 链接，或 org/name"))
+            HStack(spacing: 6) {
+                Spacer()
+                if let e = modelsStatus?.models[key] {
+                    if e.ready {
+                        Label(e.local ? "本地目录（\(Self.gb(e.size_bytes))）" : "已下载（\(Self.gb(e.size_bytes))）",
+                              systemImage: "checkmark").foregroundStyle(Theme.success)
+                    } else if e.local {
+                        EmptyView()
+                    } else {
+                        Label("未下载，首次使用时自动下载", systemImage: "arrow.down.circle").foregroundStyle(Theme.text3)
+                    }
+                    if let u = e.url.flatMap(URL.init(string:)) {
+                        Link(destination: u) { Image(systemName: "link") }.help(u.absoluteString)
+                    }
+                }
+            }
+            .font(Theme.caption)
+        }
+    }
+
+    /// `https://huggingface.co/org/name/tree/main` → `org/name` (backend normalizes too).
+    static func hfRepo(_ s: String) -> String {
+        guard let u = URL(string: s.trimmingCharacters(in: .whitespaces)),
+              let host = u.host, ["huggingface.co", "www.huggingface.co", "hf.co"].contains(host) else { return s }
+        let parts = u.path.split(separator: "/")
+        return parts.count >= 2 ? "\(parts[0])/\(parts[1])" : s
+    }
+
     private func extensionEditor(_ title: String, list: Binding<[String]>, input: Binding<String>, placeholder: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -256,6 +350,7 @@ struct SettingsView: View {
             "keyframe_count": p.keyframe_count,
             "keyframe_auto": p.keyframe_auto,
             "vocal_separation": p.vocal_separation,
+            "models_dir": p.models_dir,
             "ui_language": AppLanguage.backendCode,
             "OPENAI_BASE_URL": p.OPENAI_BASE_URL.trimmingCharacters(in: .whitespaces),
             "TEXT_MODEL": p.TEXT_MODEL.trimmingCharacters(in: .whitespaces),

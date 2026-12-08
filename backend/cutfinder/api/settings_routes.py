@@ -15,11 +15,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from cutfinder.config import _GLOBAL_KEYS, _GLOBAL_PREF_KEYS, Prefs
+from cutfinder.config import (
+    _GLOBAL_KEYS,
+    _GLOBAL_PREF_KEYS,
+    MODELS_DIR,
+    Prefs,
+    models_root,
+    normalize_hf_repo,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +198,61 @@ def _build_router(
         missing = [m for m in expected if m not in models]
         return {"ok": True, "models": models, "missing": missing}
 
+    @router.get("/models/status", summary="Model folder + per-model download state")
+    async def models_status(
+        dir: str = "",  # noqa: A002 — query param name the UI sends
+        whisper: str = "",
+        qwen_asr: str = "",
+        qwen_aligner: str = "",
+    ) -> dict[str, Any]:
+        """Describe the model folder and whether each speech model is on disk.
+
+        ``dir`` previews an unsaved folder choice (blank = the saved one). Each
+        model value may be an HF repo id, an HF link, or a local directory.
+        """
+        root = Path(dir).expanduser() if dir.strip() else models_root()
+        return await asyncio.to_thread(
+            _models_status,
+            root,
+            {"whisper": ("whisper", whisper), "qwen_asr": ("qwen", qwen_asr),
+             "qwen_aligner": ("qwen", qwen_aligner)},
+        )
+
     return router
+
+
+def _dir_size(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def _models_status(root: Path, models: dict[str, tuple[str, str]]) -> dict[str, Any]:
+    probe = root
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent  # free space of the volume the folder will live on
+    out: dict[str, Any] = {
+        "dir": str(root),
+        "default_dir": str(MODELS_DIR),
+        "exists": root.is_dir(),
+        "free_bytes": shutil.disk_usage(probe).free,
+        "models": {},
+    }
+    for key, (sub, raw) in models.items():
+        if not raw.strip():
+            continue
+        repo = normalize_hf_repo(raw)
+        local = Path(repo).expanduser()
+        is_local = local.is_dir()
+        path = local if is_local else root / sub / repo.split("/")[-1]
+        ready = path.is_dir()
+        out["models"][key] = {
+            "repo": repo,
+            "path": str(path),
+            "local": is_local,
+            "ready": ready,
+            "size_bytes": _dir_size(path) if ready else 0,
+            "url": None if is_local else f"https://huggingface.co/{repo}",
+        }
+    return out
 
 
 # ── Public exports ────────────────────────────────────────────────

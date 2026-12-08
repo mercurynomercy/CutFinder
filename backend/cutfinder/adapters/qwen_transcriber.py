@@ -34,7 +34,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from ..config import QWEN_MODELS_DIR
+from ..config import models_root
 from ..domain.models import Segment, Transcript
 from ..ports.speech import CueSegmenter, Transcriber, VocalSeparator
 
@@ -557,7 +557,7 @@ class QwenTranscriber(Transcriber):
         candidate = Path(repo)
         if candidate.is_dir():
             return str(candidate)
-        local = QWEN_MODELS_DIR / repo.split("/")[-1]
+        local = models_root() / "qwen" / repo.split("/")[-1]
         if not local.is_dir():
             from huggingface_hub import snapshot_download
 
@@ -571,7 +571,7 @@ class QwenTranscriber(Transcriber):
         candidate = Path(repo)
         if candidate.is_dir():
             return True
-        return (QWEN_MODELS_DIR / repo.split("/")[-1]).is_dir()
+        return (models_root() / "qwen" / repo.split("/")[-1]).is_dir()
 
     def is_model_ready(self) -> bool:
         """Whether both Qwen models are on disk (no download needed).

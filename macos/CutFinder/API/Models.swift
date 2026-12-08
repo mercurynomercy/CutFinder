@@ -204,6 +204,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
     var cut_vision_budget: Int = 6
     var cut_lean_token_budget: Int = 50000
     var cut_staged_token_budget: Int = 40000
+    var models_dir: String = ""  // "" = engine default (<repo>/models)
 
     static let masked = "***MASKED***"
 
@@ -238,11 +239,28 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
         cut_vision_budget = v(.cut_vision_budget, 6)
         cut_lean_token_budget = v(.cut_lean_token_budget, 50000)
         cut_staged_token_budget = v(.cut_staged_token_budget, 40000)
+        models_dir = v(.models_dir, "")
     }
 }
 
 nonisolated struct SettingsResponse: Codable, Sendable {
     let prefs: Prefs
+}
+
+nonisolated struct ModelsStatus: Codable, Equatable, Sendable {
+    struct Entry: Codable, Equatable, Sendable {
+        let repo: String
+        let path: String
+        let local: Bool
+        let ready: Bool
+        let size_bytes: Int64
+        let url: String?
+    }
+    let dir: String
+    let default_dir: String
+    let exists: Bool
+    let free_bytes: Int64
+    let models: [String: Entry]
 }
 
 nonisolated struct ConnectionTestResult: Codable, Sendable {

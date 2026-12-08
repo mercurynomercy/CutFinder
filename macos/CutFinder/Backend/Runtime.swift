@@ -81,7 +81,9 @@ nonisolated struct PayloadPaths: Sendable {
     var pidFile: URL { supportDir.appendingPathComponent("backend.pid") }
     var setupMarker: URL { supportDir.appendingPathComponent(".setup-complete") }
 
-    static let rsyncExcludes = ["backend/.venv", "__pycache__"]
+    // "/models" keeps downloaded weights across launches (the payload has none, so
+    // `--delete` would otherwise wipe them every time).
+    static let rsyncExcludes = ["backend/.venv", "__pycache__", "/models"]
 
     /// The payload bundled into the .app by scripts/build-app.sh (absent in Debug builds).
     static func bundledPayloadDir() -> URL? {
@@ -125,7 +127,9 @@ nonisolated struct EnvironmentProbe: Sendable {
     var modelsPresent: Bool
 
     static func probe(_ paths: PayloadPaths) -> EnvironmentProbe {
-        let demucs = paths.modelsDir.appendingPathComponent("demucs/checkpoints")
+        let custom = (ModelServerProbe.globalConfig()["models_dir"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let root = custom.isEmpty ? paths.modelsDir : URL(fileURLWithPath: (custom as NSString).expandingTildeInPath)
+        let demucs = root.appendingPathComponent("demucs/checkpoints")
         return EnvironmentProbe(
             uvInstalled: Shell.toolExists("uv"),
             ffmpegInstalled: Shell.toolExists("ffmpeg") && Shell.toolExists("ffprobe"),

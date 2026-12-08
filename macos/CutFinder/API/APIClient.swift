@@ -19,6 +19,12 @@ nonisolated struct APIClient: Sendable {
     func testConnection(_ body: [String: Any]) async throws -> ConnectionTestResult {
         try await decode(send("POST", "settings/openai/test", body: body))
     }
+    func modelsStatus(dir: String, whisper: String, qwenASR: String, qwenAligner: String) async throws -> ModelsStatus {
+        try await get("models/status", query: [
+            URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "whisper", value: whisper),
+            URLQueryItem(name: "qwen_asr", value: qwenASR), URLQueryItem(name: "qwen_aligner", value: qwenAligner),
+        ])
+    }
     func orphans() async throws -> OrphansResponse { try await get("library/orphans") }
     func deleteOrphans(_ ids: [Int]) async throws -> DeleteOrphansResponse {
         try await decode(send("POST", "library/orphans/delete", body: ["clip_ids": ids]))

@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from ..config import DEMUCS_MODELS_DIR
+from ..config import models_root
 from ..ports.speech import VocalSeparator
 from ._progress import patch_tqdm
 
@@ -87,8 +87,8 @@ class DemucsSeparator(VocalSeparator):
 
         # Download/load the model under <repo>/models/demucs/ (gitignored) so it
         # lives with the project instead of the global torch hub cache.
-        DEMUCS_MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        torch.hub.set_dir(str(DEMUCS_MODELS_DIR))
+        (models_root() / "demucs").mkdir(parents=True, exist_ok=True)
+        torch.hub.set_dir(str(models_root() / "demucs"))
 
         device = self._device
         if device is None:

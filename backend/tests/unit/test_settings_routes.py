@@ -81,3 +81,30 @@ def test_test_connection_empty_key_short_circuits():
     body = r.json()
     assert body["ok"] is False
     m.assert_not_called()  # never call check_openai_compat with empty key (it sys.exit)
+
+
+def test_models_status_reports_ready_size_and_link(tmp_path):
+    client, _ = _client(ENV)
+    asr = tmp_path / "qwen" / "Qwen3-ASR-1.7B-8bit"
+    asr.mkdir(parents=True)
+    (asr / "w.safetensors").write_bytes(b"x" * 10)
+    r = client.get("/api/models/status", params={
+        "dir": str(tmp_path),
+        "qwen_asr": "https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit/tree/main",
+        "whisper": "mlx-community/whisper-large-v3-mlx",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["exists"] is True and body["free_bytes"] > 0
+    a = body["models"]["qwen_asr"]
+    assert a["ready"] is True and a["size_bytes"] == 10
+    assert a["url"] == "https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit"
+    assert body["models"]["whisper"]["ready"] is False
+    assert "qwen_aligner" not in body["models"]
+
+
+def test_models_status_free_space_for_missing_dir(tmp_path):
+    client, _ = _client(ENV)
+    r = client.get("/api/models/status", params={"dir": str(tmp_path / "not" / "yet")})
+    assert r.status_code == 200
+    assert r.json()["exists"] is False and r.json()["free_bytes"] > 0

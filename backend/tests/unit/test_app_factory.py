@@ -98,6 +98,7 @@ def test_create_app_with_library_serves_settings(
         "cut_critic_enabled",
         "cut_timeline_order",
         "ui_language",
+        "models_dir",
         "cut_lean_token_budget",
         "cut_staged_token_budget",
         # Machine-global keys are merged into the one prefs view (no "env" group).

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -44,6 +45,8 @@ _GLOBAL_PREF_KEYS = (
     "qwen_max_chunk_s",
     # UI language is per-device (not per-library) — one setting for the whole machine.
     "ui_language",
+    # Where Whisper / Qwen / Demucs weights are stored ("" = MODELS_DIR).
+    "models_dir",
 )
 
 # Repo root, anchored to this file (backend/cutfinder/config.py -> repo root).
@@ -63,6 +66,33 @@ QWEN_MODELS_DIR = MODELS_DIR / "qwen"
 # libraries (the OpenAI-compatible endpoint/key are machine-wide, not per-library) so the
 # app runs with no environment variables at all.
 _GLOBAL_CONFIG_FILE = Path.home() / ".cutfinder" / "config.json"
+
+
+def models_root() -> Path:
+    """Model store root: the user-chosen ``models_dir`` (Settings), else MODELS_DIR.
+
+    Read at download/load time (not import time) so a changed folder applies
+    without restarting the engine.
+    """
+    custom = _read_global_file().get("models_dir")
+    if isinstance(custom, str) and custom.strip():
+        return Path(custom.strip()).expanduser()
+    return MODELS_DIR
+
+
+_HF_URL = re.compile(r"^https?://(?:www\.)?(?:huggingface\.co|hf\.co)/([^/?#\s]+/[^/?#\s]+)")
+
+
+def normalize_hf_repo(value: str) -> str:
+    """Turn a pasted Hugging Face link into its ``org/name`` repo id.
+
+    ``https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit/tree/main`` →
+    ``mlx-community/Qwen3-ASR-1.7B-8bit``. Anything else (repo id, local path)
+    is returned stripped but otherwise unchanged.
+    """
+    value = value.strip()
+    m = _HF_URL.match(value)
+    return m.group(1) if m else value
 
 
 class EnvSettings(BaseSettings):
@@ -306,6 +336,9 @@ class Prefs(BaseModel, frozen=True):
     # staged = fast mode (台词 inlined since it has no tools, so it fills faster).
     cut_lean_token_budget: int = Field(default=50000, ge=1000, le=200000)
     cut_staged_token_budget: int = Field(default=40000, ge=1000, le=200000)
+    # Folder for downloaded speech/separation weights (machine-global; "" =
+    # the built-in MODELS_DIR). See models_root().
+    models_dir: str = ""
 
     @field_validator(
         "text_model", "vision_model", "whisper_model",
@@ -323,6 +356,8 @@ class Prefs(BaseModel, frozen=True):
         """
         if value is None or (isinstance(value, str) and not value.strip()):
             return cls.model_fields[info.field_name].default
+        if isinstance(value, str):
+            return normalize_hf_repo(value)
         return value
 
 

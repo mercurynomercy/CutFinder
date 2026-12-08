@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from ..config import WHISPER_MODELS_DIR
+from ..config import models_root
 from ..domain.models import Segment, Transcript
 from ..ports.speech import Transcriber, VocalSeparator
 from ._progress import patch_tqdm
@@ -148,7 +148,7 @@ class MlxWhisperTranscriber(Transcriber):
             self._resolved_path = str(candidate)
             return self._resolved_path
 
-        local = WHISPER_MODELS_DIR / self._model.split("/")[-1]
+        local = models_root() / "whisper" / self._model.split("/")[-1]
         if not local.is_dir():
             from huggingface_hub import snapshot_download
 
@@ -168,7 +168,7 @@ class MlxWhisperTranscriber(Transcriber):
         candidate = Path(self._model)
         if candidate.is_dir():
             return True
-        return (WHISPER_MODELS_DIR / self._model.split("/")[-1]).is_dir()
+        return (models_root() / "whisper" / self._model.split("/")[-1]).is_dir()
 
     @staticmethod
     def unload_cache() -> None:

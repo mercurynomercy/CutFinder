@@ -524,3 +524,37 @@ class TestSavePrefs:
         assert json_file.read_text(encoding="utf-8") == before
         # No stray temp file left behind on failure.
         assert not list(tmp_library.glob("*.tmp"))
+
+
+# ── Model store folder + HF link paste ──────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit", "mlx-community/Qwen3-ASR-1.7B-8bit"),
+        ("https://huggingface.co/mlx-community/whisper-large-v3-mlx/tree/main", "mlx-community/whisper-large-v3-mlx"),
+        ("https://hf.co/org/name?x=1", "org/name"),
+        ("  org/name  ", "org/name"),
+        ("/Users/me/models/whisper", "/Users/me/models/whisper"),
+    ],
+)
+def test_normalize_hf_repo(raw: str, expected: str) -> None:
+    from cutfinder.config import normalize_hf_repo
+
+    assert normalize_hf_repo(raw) == expected
+
+
+def test_prefs_accept_pasted_hf_link() -> None:
+    p = Prefs(qwen_asr_model="https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit/tree/main")
+    assert p.qwen_asr_model == "mlx-community/Qwen3-ASR-0.6B-8bit"
+
+
+def test_models_root_defaults_then_follows_global_pref(tmp_path: Path) -> None:
+    import cutfinder.config as cfg
+
+    assert cfg.models_root() == cfg.MODELS_DIR
+    cfg.save_global_prefs({"models_dir": str(tmp_path / "weights")})
+    assert cfg.models_root() == tmp_path / "weights"
+    cfg.save_global_prefs({"models_dir": ""})
+    assert cfg.models_root() == cfg.MODELS_DIR
