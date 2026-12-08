@@ -1201,3 +1201,50 @@ def test_resume_day_runs_critic_when_enabled() -> None:
     assert result.plan is not None
     critic_calls = [m for m in llm.complete_msgs if "审片" in str(m[0].get("content", ""))]
     assert len(critic_calls) == 1
+
+
+# ── timeline order (cut_timeline_order pref) ─────────────────────
+
+def _order_fixture() -> tuple[list[ClipBrief], dict[int, ClipDetail], str]:
+    # Two A-roll clips (10:00 and 11:00) + one B-roll; the model puts the
+    # later A-roll first (as a "hook") with its B-roll right after it.
+    briefs = [
+        ClipBrief(clip_id=1, roll="a", has_transcript=True, capture_time="2026-04-25T10:00:00"),
+        ClipBrief(clip_id=2, roll="a", has_transcript=True, capture_time="2026-04-25T11:00:00"),
+        ClipBrief(clip_id=3, roll="b", capture_time="2026-04-25T11:01:00"),
+    ]
+    details = {
+        cid: ClipDetail(clip_id=cid, roll=b.roll, duration_s=60.0, capture_time=b.capture_time)
+        for cid, b in ((b.clip_id, b) for b in briefs)
+    }
+    raw = (
+        '{"shots": [{"clip_id": 2, "roll": "a", "in_s": 5, "out_s": 9},'
+        ' {"clip_id": 3, "roll": "b", "in_s": 1, "out_s": 4},'
+        ' {"clip_id": 1, "roll": "a", "in_s": 20, "out_s": 30},'
+        ' {"clip_id": 1, "roll": "a", "in_s": 0, "out_s": 10},'
+        ' {"clip_id": 2, "roll": "a", "in_s": 0, "out_s": 4}]}'
+    )
+    return briefs, details, raw
+
+
+def test_strict_order_resorts_a_roll_by_capture_time_keeping_broll_attached() -> None:
+    briefs, details, raw = _order_fixture()
+    llm = FakeCompleteLLM(raw)
+    director = CutDirector(llm, FakeRetriever(briefs, details), mode="staged")
+    result = director.generate(RoughCutRequest(), [], "剪一条")
+    assert result.plan is not None
+    order = [(s.clip_id, s.in_s) for s in result.plan.shots]
+    # A-roll by (capture time, in point); B-roll 3 stays behind its A-roll (2 @ 5s).
+    assert order == [(1, 0), (1, 20), (2, 0), (2, 5), (3, 1)]
+    assert "严格按拍摄时间" in llm.calls[0][-1]["content"]
+
+
+def test_free_order_keeps_model_order() -> None:
+    briefs, details, raw = _order_fixture()
+    llm = FakeCompleteLLM(raw)
+    director = CutDirector(llm, FakeRetriever(briefs, details), mode="staged", timeline_order="free")
+    result = director.generate(RoughCutRequest(), [], "剪一条")
+    assert result.plan is not None
+    order = [(s.clip_id, s.in_s) for s in result.plan.shots]
+    assert order == [(2, 5), (3, 1), (1, 20), (1, 0), (2, 0)]
+    assert "可打乱拍摄时间" in llm.calls[0][-1]["content"]

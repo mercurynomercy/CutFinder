@@ -43,6 +43,11 @@ struct CutplanSettingsSheet: View {
                             }
                             hint(String(localized: "快速模式会把台词内联进目录，所以比 Agent 模式填得更快。越大送进模型的台词越完整，本地推理开销也越高。"))
                         }
+                        Picker("镜头顺序", selection: $prefs.cut_timeline_order) {
+                            Text("严格按拍摄时间").tag("strict")
+                            Text("可打乱时间").tag("free")
+                        }
+                        hint(String(localized: "严格：A-roll 口播一定按拍摄时间先后排列（生成后系统还会再按时间校正一遍），B-roll 跟着所属的口播走。可打乱：允许按叙事/主题重新组织当天的镜头。"))
                         Toggle("审片复检", isOn: $prefs.cut_critic_enabled)
                         hint(String(localized: "分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。"))
                         Stepper(value: $prefs.cut_vision_budget, in: 0...100) {
@@ -117,6 +122,7 @@ struct CutplanSettingsSheet: View {
                 "cut_director_mode": prefs.cut_director_mode,
                 "cut_max_tool_rounds": prefs.cut_max_tool_rounds,
                 "cut_critic_enabled": prefs.cut_critic_enabled,
+                "cut_timeline_order": prefs.cut_timeline_order,
                 "cut_vision_budget": prefs.cut_vision_budget,
                 "cut_lean_token_budget": prefs.cut_lean_token_budget,
                 "cut_staged_token_budget": prefs.cut_staged_token_budget,

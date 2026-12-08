@@ -294,6 +294,10 @@ class Prefs(BaseModel, frozen=True):
     # the dates it flags. Costs one more LLM call + the flagged days' redo, so
     # the user opts in. See task 28 Part B.
     cut_critic_enabled: bool = False
+    # Shot order within a day: "strict" = A-roll must follow capture time (the
+    # director also re-sorts it deterministically); "free" = the model may
+    # reorder by narrative/theme.
+    cut_timeline_order: Literal["strict", "free"] = "strict"
     # Per-shooting-date catalog size caps (characters), fed to the day generator.
     # The Qwen3.6 text model takes a 260k-token context, so these are generous on
     # purpose — they exist to bound local prefill cost/RAM, not to truncate.

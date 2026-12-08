@@ -200,6 +200,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
     var cut_director_mode: String = "agent"
     var cut_max_tool_rounds: Int = 24
     var cut_critic_enabled: Bool = false
+    var cut_timeline_order: String = "strict"
     var cut_vision_budget: Int = 6
     var cut_lean_token_budget: Int = 50000
     var cut_staged_token_budget: Int = 40000
@@ -233,6 +234,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
         cut_director_mode = v(.cut_director_mode, "agent")
         cut_max_tool_rounds = v(.cut_max_tool_rounds, 24)
         cut_critic_enabled = v(.cut_critic_enabled, false)
+        cut_timeline_order = v(.cut_timeline_order, "strict")
         cut_vision_budget = v(.cut_vision_budget, 6)
         cut_lean_token_budget = v(.cut_lean_token_budget, 50000)
         cut_staged_token_budget = v(.cut_staged_token_budget, 40000)

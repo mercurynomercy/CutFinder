@@ -254,6 +254,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         max_tool_rounds=prefs.cut_max_tool_rounds,
         vision_budget=prefs.cut_vision_budget,
         critic_enabled=prefs.cut_critic_enabled,
+        timeline_order=prefs.cut_timeline_order,
         lean_token_budget=prefs.cut_lean_token_budget,
         staged_token_budget=prefs.cut_staged_token_budget,
         ui_language=prefs.ui_language,

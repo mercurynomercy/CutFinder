@@ -14,13 +14,12 @@ from typing import Any
 # (persisted to ~/.cutfinder/config.json); the "reset" button restores this text.
 # Placeholders {aspect}/{target}/{style} are substituted per request — keep them
 # if you want the aspect ratio / target duration / style to appear in the prompt.
+# Shot *order* is not in here: it follows the cut_timeline_order pref and is
+# appended to every day prompt (order_strict / order_free below).
 
 DEFAULT_CUT_DIRECTOR_PROMPT_ZH = (
     "你是专业的视频初剪导演。基于给出的已编目素材，生成一份精确到片段内 in/out 的"
     "分镜表，供用户照搬到剪辑软件。chapter 字段填拍摄日期（ISO 格式，如 2026-04-25）。\n"
-    "【顺序】默认严格按每条素材的【拍摄时间】先后组织，还原当天真实的行程时间线——先发生的先出现"
-    "（例如先到景点、再去商场、最后吃饭）。素材清单已按拍摄时间排好。唯一例外：可以在当天开头放"
-    "**一个**开场钩子（一句最抓人的台词或一个最有冲击力的画面，几秒即可），之后回到时间线顺序。\n"
     "【A-roll】以 A-roll（有解说）的句子作为叙事主线，以台词内容（transcript）为主要依据，"
     "in/out 落在 segment 时间边界上；工具返回的已有关键帧切点（如有）仅供参考，不作为切点依据。"
     "以 segment 为单位精剪：跳过口误、说到一半重来、只有\"嗯/啊\"等语气词的 segment；"
@@ -40,10 +39,6 @@ DEFAULT_CUT_DIRECTOR_PROMPT_EN = (
     "You are a professional rough-cut editor. From the cataloged footage provided, produce a shot list\n"
     "with precise in/out points within each clip so the user can load it into their editing software.\n"
     "Set chapter to the shooting date (ISO format, e.g. 2026-04-25).\n"
-    "[Order] By default keep clips in shooting-time order to reconstruct the day's real timeline — what\n"
-    "happened first comes first. The clip list is already sorted by capture time. One exception: you may open\n"
-    "the day with **one** short hook (the most gripping line or most striking shot, a few seconds), then return\n"
-    "to timeline order.\n"
     "[A-roll] A-roll (with narration) is the narrative spine. Base cuts on transcript content and set in/out at\n"
     "segment boundaries; existing keyframe cut points returned by tools (if any) are reference only, not cut points.\n"
     "Trim by segment: skip flubs, restarted sentences, and filler-only segments; when a line was recorded several\n"
@@ -297,6 +292,23 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         'Output only JSON, format:\n'
         '{"note": "optional note", "shots": [{"clip_id": int, "roll": "a" or "b",'
         '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason"}]}',
+    ),
+    # shot order (cut_timeline_order pref), appended to every day prompt
+    "order_strict": (
+        "\n【顺序·严格按拍摄时间】（此条优先于其他关于顺序的说明）A-roll（口播）必须严格按拍摄时间先后排列："
+        "先拍的口播一定在前，后拍的不能提前（不要把后面的台词挪到开头做钩子）；同一条 A-roll 拆成多个镜头时按 in 点先后。"
+        "每段 A-roll 后紧跟与之同场景/同时间段的 B-roll。素材清单已按拍摄时间排好。\n",
+        "\n[Order: strict shooting time] (overrides any other ordering guidance) A-roll (narration) must follow "
+        "capture time exactly: earlier narration always comes first, never move a later line up front as a hook; "
+        "multiple shots from one A-roll clip go in in-point order. Follow each A-roll with B-roll from the same "
+        "scene/time. The clip list is already sorted by capture time.\n",
+    ),
+    "order_free": (
+        "\n【顺序·可打乱拍摄时间】（此条优先于其他关于顺序的说明）不必拘泥拍摄时间：可以按叙事/主题重新组织这一天的镜头，"
+        "例如用最抓人的一句台词或画面开场、把同一话题的口播放在一起。但叙事要连贯，B-roll 仍要配合正在讲的内容。\n",
+        "\n[Order: free] (overrides any other ordering guidance) You need not follow capture time: reorganize the "
+        "day's shots by narrative/theme, e.g. open with the most gripping line or shot, group narration on the same "
+        "topic. Keep the story coherent and keep B-roll matched to what is being said.\n",
     ),
     # context catalog
     "no_capture_time": ("无拍摄时间", "no capture time"),

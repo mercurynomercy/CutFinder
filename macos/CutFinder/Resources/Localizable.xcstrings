@@ -1069,6 +1069,46 @@
         }
       }
     },
+    "镜头顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shot order"
+          }
+        }
+      }
+    },
+    "严格按拍摄时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strict shooting time"
+          }
+        }
+      }
+    },
+    "可打乱时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free order"
+          }
+        }
+      }
+    },
+    "严格：A-roll 口播一定按拍摄时间先后排列（生成后系统还会再按时间校正一遍），B-roll 跟着所属的口播走。可打乱：允许按叙事/主题重新组织当天的镜头。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strict: A-roll narration always follows capture time (the system re-sorts it after generation as well); B-roll moves with the narration it covers. Free: the day's shots may be reorganized by narrative or theme."
+          }
+        }
+      }
+    },
     "审片复检": {
       "localizations": {
         "en": {

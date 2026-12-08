@@ -71,6 +71,7 @@ class CutDirector:
         max_tool_rounds: int = 24,
         vision_budget: int = 6,
         critic_enabled: bool = False,
+        timeline_order: str = "strict",
         lean_token_budget: int = 50000,
         staged_token_budget: int = 40000,
         ui_language: str = "zh",
@@ -82,6 +83,7 @@ class CutDirector:
         self._max_tool_rounds = max(1, max_tool_rounds)
         self._vision_budget = max(0, vision_budget)
         self._critic_enabled = critic_enabled
+        self._timeline_order = timeline_order
         self._lean_token_budget = lean_token_budget
         self._staged_token_budget = staged_token_budget
         self._ui_language = ui_language
@@ -277,8 +279,7 @@ class CutDirector:
             if (local_day(getattr(b, "capture_time", None)) or no_date) == day
         ]
         resumed_day_clips.sort(key=lambda b: (getattr(b, "capture_time", None) or ""))
-        valid_ids = {b.clip_id for b in resumed_day_clips}
-        day_dicts = self._normalize_day(day_shots, day, valid_ids)
+        day_dicts = self._normalize_day(day_shots, day, resumed_day_clips)
         if not day_dicts:
             # The resumed day's tool loop didn't converge to emit_plan (the
             # ask_user-pause case already returned above) — fall back to one
@@ -292,7 +293,7 @@ class CutDirector:
                     request, resumed_history, resumed_user_text, day, full, per_day,
                     findings=findings,
                 )
-                day_dicts = self._normalize_day(day_shots, day, valid_ids)
+                day_dicts = self._normalize_day(day_shots, day, resumed_day_clips)
             if not day_dicts:
                 logger.warning(
                     "cutplan: date %s produced no valid shots (%d clips, resumed day)",
@@ -403,21 +404,24 @@ class CutDirector:
             )
         return day_shots, day_note, vision_used, None
 
-    @staticmethod
     def _normalize_day(
-        day_shots: list[dict[str, Any]] | None, day: str, valid_ids: set[int],
+        self, day_shots: list[dict[str, Any]] | None, day: str, clips: list[Any],
     ) -> list[dict[str, Any]]:
         """Keep the dict shots for *day*, forcing chapter to the shooting date.
 
-        Drops any shot whose ``clip_id`` isn't in *valid_ids* (the day's own
+        Drops any shot whose ``clip_id`` isn't among *clips* (the day's own
         retrieved clips) — a hallucinated id from another shooting date would
         otherwise get its footage forced under this day's chapter label.
+        In ``strict`` timeline order, A-roll is then re-sorted by capture time.
         """
+        by_id = {b.clip_id: b for b in clips}
         out: list[dict[str, Any]] = []
         for item in day_shots or []:
-            if isinstance(item, dict) and _as_int(item.get("clip_id")) in valid_ids:
+            if isinstance(item, dict) and _as_int(item.get("clip_id")) in by_id:
                 item["chapter"] = day
                 out.append(item)
+        if self._timeline_order == "strict":
+            out = _sort_a_roll_by_capture(out, by_id)
         return out
 
     def _run_remaining_days(
@@ -481,7 +485,7 @@ class CutDirector:
                     "user_text": user_text,
                 }})
                 return pending, [], vision_used
-            day_dicts = self._normalize_day(day_shots, day, {b.clip_id for b in groups[day]})
+            day_dicts = self._normalize_day(day_shots, day, groups[day])
             if not day_dicts:
                 # No fresh shots this turn. Keep the prior version of the day if we
                 # have one — refine must not drop unrelated dates; only report a
@@ -592,7 +596,7 @@ class CutDirector:
             # design). A day that would have paused is simply treated like a
             # failed redo: keep the original day's plan, since `day_shots` is
             # None either way.
-            day_dicts = self._normalize_day(day_shots, day, {b.clip_id for b in groups[day]})
+            day_dicts = self._normalize_day(day_shots, day, groups[day])
             if not day_dicts:
                 continue  # redo failed → keep the original day
             merged[day] = day_dicts
@@ -906,6 +910,7 @@ class CutDirector:
         else:
             budget = ""
         head = self._t("day_prompt_head", user_text=user_text, day=day, budget=budget, context=context)
+        head += self._t("order_free" if self._timeline_order == "free" else "order_strict")
         if agent:
             return head + self._t("day_prompt_agent_tail")
         return head + self._t("day_prompt_json_tail")
@@ -1258,6 +1263,31 @@ def _as_float(value: Any, default: float) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _sort_a_roll_by_capture(
+    shots: list[dict[str, Any]], clips_by_id: dict[int, Any],
+) -> list[dict[str, Any]]:
+    """Re-order a day's shots so A-roll follows the real shooting timeline.
+
+    Each A-roll shot carries the B-roll shots that follow it (its coverage) as
+    one block; blocks are stably sorted by (clip capture time, in point). Any
+    B-roll before the first A-roll stays at the head. Roll comes from the
+    catalog, not the model's (possibly wrong) ``roll`` field.
+    """
+    head: list[dict[str, Any]] = []
+    blocks: list[tuple[tuple[str, float], list[dict[str, Any]]]] = []
+    for shot in shots:
+        clip = clips_by_id.get(_as_int(shot.get("clip_id")))
+        if clip is not None and clip.roll == "a":
+            key = (getattr(clip, "capture_time", None) or "", _as_float(shot.get("in_s"), 0.0))
+            blocks.append((key, [shot]))
+        elif blocks:
+            blocks[-1][1].append(shot)
+        else:
+            head.append(shot)
+    blocks.sort(key=lambda kb: kb[0])
+    return head + [s for _, block in blocks for s in block]
 
 
 def _clip_label(detail: ClipDetail | None) -> str:
