@@ -167,7 +167,7 @@ struct CoversView: View {
         @Bindable var m = m
         return card {
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: String(localized: "封面设置"), icon: "textformat")
+                SectionTitle(title: String(localized: "封面设置"), icon: "slider.horizontal.3")
                 HStack(spacing: 8) {
                     Text("生成数量").font(Theme.body).frame(width: 70, alignment: .leading)
                     TextField("", value: $m.count, format: .number)
