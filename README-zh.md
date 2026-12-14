@@ -101,17 +101,185 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 
 ## 架构概览
 
+CutFinder 由两个进程组成：**原生 SwiftUI App**（`macos/CutFinder/`）和 **本地 Python 引擎**（`backend/cutfinder/`，FastAPI + uvicorn）。引擎由 App 作为子进程启动，二者通过 `127.0.0.1` 上的 REST 和 SSE 通信。所有 AI 推理都在本机完成：文本和视觉请求发给本地 OpenAI 兼容服务端，语音识别、VAD 和人声分离在引擎进程内运行。
+
 ```
-原生 App (SwiftUI，macos/) —— 托管引擎进程（父进程看门狗）
-   │ HTTP (REST)，127.0.0.1，从 5080 起找空闲端口
-API 层 (FastAPI，薄)
-   │  create_app() 把真实适配器装配到可变 LibraryContext（库可运行时热绑定）
-编排层 (Pipeline Orchestrator + 后台队列/SSE 进度)
-   │  只依赖接口(Protocol)
-适配器层 ── ffmpeg/ffprobe · Silero VAD · mlx-whisper / Qwen3-ASR+ForcedAligner · OpenAI 兼容服务端(文本+视觉) · Pillow(照片) · SQLite
+┌─ 原生 App (SwiftUI, macos/CutFinder) ───────────────────────────────────────────┐
+│  Views（素材库 · 任务队列 · 粗剪导演 · 字幕导出 · 后端日志 · 设置）             │
+│  AppState / CutplanModel / SubtitlesModel  ──  APIClient (async URLSession)     │
+│  BackendManager：从 5080 起找空闲端口启动 uvicorn，父进程看门狗，               │
+│                  健康轮询，首次运行环境准备 (Runtime.swift)                     │
+└──────────────────────────────┬──────────────────────────────────────────────────┘
+                               │ HTTP REST /api/*  +  SSE /api/jobs/{id}/events
+┌─ API 层 (FastAPI，薄) ───────┴──────────────────────────────────────────────────┐
+│  api/app.py  create_app() → LibraryContext（库可运行时重新绑定）                │
+│  routes.py · library_routes.py · settings_routes.py · cut_routes.py · schemas   │
+└──────────────────────────────┬──────────────────────────────────────────────────┘
+┌─ 服务 / 编排层 ──────────────┴──────────────────────────────────────────────────┐
+│  pipeline/worker.py        WorkerQueue：单个 asyncio worker，任务 + SSE 广播    │
+│  pipeline/scanner.py       遍历文件夹、算指纹、去重 → ClipCandidate             │
+│  pipeline/orchestrator.py  单片段流水线、重新分析、关键帧、孤儿清理             │
+│  pipeline/subtitle_exporter.py   成片重新转写 → iTT / SRT                      │
+│  pipeline/cutplan_service.py + cutplan/*   粗剪导演 agent                      │
+└──────────────────────────────┬──────────────────────────────────────────────────┘
+                               │ 只依赖 Protocol (ports/*)
+┌─ 适配器层 (adapters/*) ──────┴──────────────────────────────────────────────────┐
+│  ffprobe/ffmpeg · Pillow(+HEIF) · Silero VAD · Demucs · mlx-whisper ·           │
+│  Qwen3-ASR + ForcedAligner (mlx-audio) · OpenAI 兼容 文本/视觉/agent ·          │
+│  SQLite（素材目录 + FTS5、粗剪会话）· 文件系统素材库写入                         │
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-每个外部依赖都藏在接口后面，业务逻辑只依赖接口 → 模块可独立替换与测试。详见 [`docs/detailed-design.md`](./docs/detailed-design.md)。
+每个外部依赖都定义为 `ports/` 里的一个 `Protocol`。编排器、导演和字幕导出器只依赖这些接口，因此任何适配器都可以替换，各服务也能用 fake（`tests/fakes`）做单元测试。真实适配器只在 `api/app.py::_build_into` 一处组装。完整设计见 [`docs/detailed-design.md`](./docs/detailed-design.md)。
+
+### 源码结构
+
+```
+backend/cutfinder/
+├── domain/        Pydantic 模型 + 枚举：Clip、ClipSummary、Tag、Segment、Transcript、
+│                  AnalysisResult、Job、RollType(A/B/photo)、Source(auto/manual)、ClipStatus…
+├── ports/         Protocol 接口：MetadataProbe、ThumbnailMaker、FrameExtractor、SpeechDetector、
+│                  Transcriber、VocalSeparator、CueSegmenter、Summarizer、VisionTagger、
+│                  LibraryWriter、CatalogRepository；cutplan.py：FootageRetriever、
+│                  BrollInspector、LLMAgentClient、CutSessionStore
+├── adapters/      各接口的具体实现（见下表）
+├── pipeline/      scanner · orchestrator · worker · subtitle_exporter · cutplan_service
+├── cutplan/       director（tool loop）· prompts · preflight · request_parse · format
+├── subtitle/      纯函数 SRT / iTT (TTML) 渲染
+├── api/           FastAPI 应用工厂 + 路由 + 请求/响应 schema
+├── config.py      环境变量 + ~/.cutfinder/config.json（全局）+ <library>/.cutfinder/config.json
+├── localdate.py   片段"拍摄日"（本地日期）的唯一定义
+└── logbuffer.py   内存环形日志缓冲，供 GET /api/logs 使用
+
+macos/CutFinder/
+├── App/           CutFinderApp（菜单命令 ⌘1–5、⌘R、⌘F…）、AppState（库、筛选、
+│                  选中项、任务轮询）、CutplanModel、AppLanguage（zh/en）、DebugHooks
+├── Backend/       BackendManager（子进程引擎生命周期）、Runtime（路径、shell、环境准备）
+├── API/           APIClient（REST 调用）、Models（Codable DTO、ISODate.dayKey）
+├── Theme/         颜色、卡片与按钮样式
+├── Resources/     Localizable.xcstrings（zh/en）、资源、Info.plist、entitlements
+└── Views/         Rail · Library（LibraryView、ClipCard、FilterSidebar）· Detail（ClipInspector）
+                   · Jobs · Cutplan（CutplanView、CutplanSettingsSheet）· Subtitles · Logs
+                   · Settings · Setup（BackendStatusView、LibraryOnboardingView）· Common
+```
+
+### 功能 → 模块对照
+
+#### App 外壳与引擎生命周期
+
+| 功能 | 原生 App | 引擎 |
+|---|---|---|
+| 启动并托管引擎 | `Backend/BackendManager.swift`：从 5080 起找空闲端口，在 Python 看门狗下运行 `uvicorn cutfinder.api.app:app`（`CUTFINDER_PARENT_PID` 退出即自杀），然后轮询健康状态 | `api/app.py::create_app` |
+| 首次运行环境准备（发布版 `.app`） | `Backend/Runtime.swift`：把内置 payload 同步到 Application Support，并在补全 PATH 后执行 `uv sync` | — |
+| 启动 / 出错界面 | `Views/Setup/BackendStatusView.swift` | — |
+| 导航（5 个区域 + 设置） | `Views/Rail/IconRail.swift`、`Views/RootView.swift`、`App/AppState.swift`（`NavTab`） | — |
+| 界面语言 zh/en | `App/AppLanguage.swift` + `Resources/Localizable.xcstrings` | `ui_language` 偏好；双语提示词与消息（`cutplan/prompts.py::message`） |
+| 实时后端日志 | `Views/Logs/LogsView.swift`（按 `seq` 轮询） | `logbuffer.py` `RingBufferHandler` → `GET /api/logs` |
+
+#### 素材库绑定与配置
+
+| 功能 | 模块 |
+|---|---|
+| 运行时绑定或切换素材库（无需重启） | `LibraryOnboardingView` / `FilterSidebar` → `POST /api/library`（`api/library_routes.py`）→ `api/app.py::_build_into` 在可变的 `LibraryContext` 中重建 repo、orchestrator、worker 和导演，并把选择保存到 `~/.cutfinder/active_library`。`CUTFINDER_LIBRARY` 可在单次运行中覆盖，且不保存 |
+| 设置（AI 服务端、模型、语音引擎、文件夹、开关） | `Views/Settings/SettingsView.swift` → `GET/PUT /api/settings`（`api/settings_routes.py`）→ `config.py`。全机共享的键（`_GLOBAL_KEYS`、`_GLOBAL_PREF_KEYS`：endpoint/key、语音引擎、Whisper/Qwen 模型、人声分离、自动关键帧、界面语言、模型文件夹）写入 `~/.cutfinder/config.json`；其余为每个库独立的 `Prefs`，写入 `<library>/.cutfinder/config.json` |
+| "测试连接" | `POST /api/settings/openai/test` → `adapters/openai_check.py::check_openai_compat`（列出模型 id，标出缺失的文本/视觉模型） |
+| 模型文件夹 + 下载状态、粘贴 HF 链接 | `GET /api/models/status`；`config.py::models_root`、`normalize_hf_repo` |
+| 原生文件夹/文件选择器、打开 / 在 Finder 中显示 | `POST /api/pick-folder`、`/api/pick-file`、`/api/open`（`api/routes.py`） |
+
+#### 扫描与单片段分析（入库流水线）
+
+| 步骤 | 模块 |
+|---|---|
+| 发起扫描（⌘R） | `AppState` → `POST /api/scan` → `WorkerQueue.enqueue_scan` |
+| 遍历源文件夹、跳过隐藏文件、按指纹去重 `sha256(大小 ‖ 前 4 MiB)` | `pipeline/scanner.py::Scanner` + `CatalogRepository.exists_fingerprint` |
+| 元数据（时长、分辨率、帧率、音轨、内嵌拍摄时间 → 回退到文件创建时间） | `adapters/ffmpeg_probe.py::FfmpegProbe`（视频）、`adapters/pillow_image.py::PillowImageProbe`（照片，EXIF，HEIC 经 `pillow-heif`） |
+| 缩略图 | `adapters/ffmpeg_media.py::FfmpegThumbnailMaker`、`PillowThumbnailMaker`（照片）→ `.cutfinder/thumbnails/` |
+| A/B 分类（语音占比 ≥ `vad_threshold`） | `adapters/silero_vad.py::SileroSpeechDetector` |
+| A-roll：可选人声分离（`vocal_separation`，默认关） | `adapters/demucs_separator.py::DemucsSeparator`（htdemucs，MPS；失败时回退到原始音频） |
+| A-roll：转写（由 `transcription_engine` 决定引擎） | `adapters/mlx_whisper.py::MlxWhisperTranscriber` **或** `adapters/qwen_transcriber.py::QwenTranscriber`：VAD 分块（`qwen_max_chunk_s`）→ Qwen3-ASR → ForcedAligner → 去掉重复循环和未对齐的"堆积" → 分组/合并字幕条 |
+| A-roll：中文/英文简介 + 标签 | `adapters/openai_text.py::OpenAITextSummarizer`（提示词在 `text_prompts.py`，宽松 JSON 解析在 `_jsonparse.py`） |
+| B-roll：抽帧 + 画面描述 + 标签 | `FfmpegFrameExtractor.extract` → `adapters/openai_vision.py::OpenAIVisionTagger`（base64 帧；提示词在 `vision_prompts.py`） |
+| 照片：描述 + 标签 | JPEG 预览图 → `OpenAIVisionTagger`（无转写/关键帧） |
+| 写入元数据、分析结果、标签、转写 | `adapters/sqlite_repo.py::SqliteRepository`（`upsert_clip`、`update_analysis`、`save_transcript`） |
+| 复制到 `<library>/YYYY-MM-DD/{A-roll,B-roll,photos}/`，命名为 `A-0001.ext` / `B-…` / `photo-…` | `adapters/fs_library.py::FsLibraryWriter.copy_into`（`shutil.copy2`，用 `setattrlist` 恢复创建时间，校验大小）。日期由 `localdate.py::local_day` 计算 |
+| 错误隔离（`partial` / `error` 状态，片段仍会归档） | `pipeline/orchestrator.py::Orchestrator.process_clip` 对每一步单独兜底 |
+| 进度事件 | `Orchestrator.progress_callback` → `WorkerQueue` → SSE |
+
+#### 浏览、搜索与纠正
+
+| 功能 | 原生 App | 引擎 |
+|---|---|---|
+| 按本地拍摄日期分组的缩略图墙 | `Views/Library/LibraryView.swift`、`ClipCard.swift`；日期键 `API/Models.swift::ISODate.dayKey`（与 `localdate.py` 一致） | `GET /api/clips`、`GET /api/clips/{id}/thumbnail` |
+| 按类型 / 日期 / 标签筛选、排序 | `Views/Library/FilterSidebar.swift`、`AppState.ClipFilter` | `GET /api/clips` → `SqliteRepository.query_clips(ClipFilter)` |
+| 全文搜索（文件名、简介、描述、标签、转写） | `SearchField`（⌘F） | `GET /api/search` → FTS5（`SqliteRepository.search`） |
+| 检查面板：简介、转写、路径、关键帧 | `Views/Detail/ClipInspector.swift` | `GET /api/clips/{id}` |
+| 编辑标签（记为 `Source.MANUAL`，重新分析后仍保留） | `ClipInspector` | `PUT /api/clips/{id}/tags`、`PATCH /api/clips/{id}` |
+| 纠正 A/B 判定（移动并重命名副本） | `ClipInspector` | `PATCH /api/clips/{id}/roll` → `correct_roll` + `FsLibraryWriter.recategorize` + `set_library_path` |
+| 重新分析单个片段 | `ClipInspector` | `POST /api/clips/{id}/reanalyze` → `Orchestrator.reanalyze` |
+| 清理已删除的副本（孤儿条目） | 设置 → 维护 | `GET/POST /api/library/orphans[/delete]` → `Orchestrator.find_orphaned_clips` / `delete_clips`（素材库不可访问时跳过） |
+
+#### 关键帧建议
+
+| 功能 | 模块 |
+|---|---|
+| 按需或批量 | `POST /api/clips/{id}/keyframes`、`POST /api/keyframes` → `WorkerQueue`（`kind="keyframes"`）→ `Orchestrator.recommend_keyframes` |
+| 扫描后自动排队（`keyframe_auto`，默认关） | `WorkerQueue`，在扫描任务完成后触发 |
+| A-roll：基于转写选剪辑点 | `OpenAITextSummarizer.recommend_cuts(segments, n)` |
+| B-roll：基于抽帧选高光帧 | `OpenAIVisionTagger.recommend_keyframes` |
+| 每条建议的代表帧 | `FfmpegFrameExtractor.grab_at` → `.cutfinder/keyframes/`，由 `GET /api/clips/{id}/keyframes/{rank}/image` 提供 |
+| 存储 | `SqliteRepository.save_keyframes` / `get_keyframes` / `clip_ids_without_keyframes` |
+
+#### 字幕导出（成片）
+
+| 功能 | 模块 |
+|---|---|
+| 界面 + 实时进度（切换标签或重启 App 后自动重新接上） | `Views/Subtitles/SubtitlesView.swift`（`SubtitlesModel`）→ `POST /api/subtitles/export`、`GET /api/subtitles/{job_id}`（阶段 + 进度）、`/reveal`、`GET /api/subtitles/model-ready` |
+| 任务 | `WorkerQueue`（`kind="subtitle"`，阶段：人声分离 → 转写 → 断句） |
+| 重新转写（始终做人声分离） | `pipeline/subtitle_exporter.py::SubtitleExporter` → 当前配置的 `Transcriber` + `DemucsSeparator`。tqdm 进度经 `adapters/_progress.py::patch_tqdm` 转发 |
+| AI 断句（Qwen 引擎） | `adapters/llm_segmenter.py::OpenAICueSegmenter` + `adapters/llm_cues.py`（把对齐后的 token 分窗，再把 LLM 返回的 `|` 断点映射回 token 边界） |
+| 输出 iTT（FCP 原生 TTML）+ SRT，不覆盖已有文件 | `subtitle/format.py::to_itt` / `to_srt` / `enforce_min_duration`；`_non_overwriting_path` |
+
+#### 粗剪导演（beta）
+
+| 功能 | 模块 |
+|---|---|
+| 三栏对话界面、镜头清单、澄清选项、复制为 Markdown | `Views/Cutplan/CutplanView.swift`、`App/CutplanModel.swift` |
+| 导演提示词 + 生成选项 | `Views/Cutplan/CutplanSettingsSheet.swift` → `GET/PUT/DELETE /api/cut/prompt`（`config.py::save_cut_director_prompt`）+ `cut_*` 偏好 |
+| 会话、消息、方案 | `api/cut_routes.py` → `adapters/sqlite_cutplan.py::SqliteCutSessionStore`（`cut_sessions` + 消息 + 方案，级联删除；绑定库时重置中断的会话） |
+| 一轮对话（作为后台任务） | `WorkerQueue`（`kind="cutplan"`）→ `pipeline/cutplan_service.py::CutPlanService.handle`（加载历史和已存参数，运行导演，保存消息、方案和标题） |
+| 从自由文本中提取日期 / 时长 / 画幅 | `cutplan/request_parse.py::parse_request_fields`（纯 Python；追问轮次时合并到已记住的参数上） |
+| 先问再猜（缺日期范围 / 时长） | `cutplan/preflight.py::check_preflight` → `PendingClarification`。`CutDirector.resume_day` 从暂停的那一天继续 |
+| 按拍摄日逐天生成 | `cutplan/director.py::CutDirector.generate`。`mode="agent"`：每天一个有上限的 tool loop（`search_footage`、`get_clip_detail`、`inspect_broll`（受视觉调用预算限制）、`emit_plan`）。失败时回退到 `staged`（每天一次提示，在 token 预算内带完整上下文）。时间线计算、入出点钳制和轮数上限全部由 Python 完成。`cut_timeline_order` = 严格按拍摄时间或自由排序 |
+| 给 agent 用的素材工具（只读） | `adapters/sqlite_footage.py::CatalogFootageRetriever`、`adapters/broll_inspector.py::CatalogBrollInspector`（实时用 Qwen3-VL 查看 B-roll 画面） |
+| 带工具的 LLM 调用 | `adapters/openai_agent.py::OpenAIAgentClient`（`run`、`complete`、`count_tokens`） |
+| 追问修改合并进已有方案；可选 critic 复审 | `CutDirector._seed_merged`、`_apply_critic` / `_critique`（`cut_critic_enabled`，默认关） |
+| Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
+
+#### 任务、队列与进度
+
+| 功能 | 模块 |
+|---|---|
+| 单个顺序 worker（同一时间只跑一个模型任务） | `pipeline/worker.py::WorkerQueue`：一个 `asyncio.Queue`，条目为 `clip` / `reanalyze` / `keyframes` / `subtitle` / `cutplan`；阻塞工作放到事件循环之外执行 |
+| 任务记录、失败项、重试 | `SqliteRepository` 任务表（`create_job`、`update_job`、`record_failed_item`）；`POST /api/jobs/{id}/retry` 重新排队失败项 |
+| 暂停 / 恢复 / 删除；重启后续跑 | `POST /api/jobs/pause`、`/resume`、`/{id}/resume`，`DELETE /api/jobs/{id}`；绑定库时 `reset_interrupted_jobs` 把未完成的任务标为 `paused` |
+| 实时进度 | `GET /api/jobs/{id}/events`（经 `_EventStream` 的 SSE）+ `AppState` 轮询；`Views/Jobs/JobsView.swift`、素材库下方的 `ActivityStrip`、导航栏上的活动圆点 |
+| 释放空闲的语音模型 | `api/app.py` 中的 `_release_idle_models`（`MlxWhisperTranscriber.unload_cache`、`QwenTranscriber.unload_cache`、`DemucsSeparator.unload`） |
+
+### 存储结构
+
+```
+~/.cutfinder/
+├── config.json              全局：endpoint/key、模型名、语音引擎、界面语言…
+└── active_library           上次绑定的素材库路径
+<library>/
+├── YYYY-MM-DD/A-roll/A-0001.mov  ·  B-roll/B-0001.mp4  ·  photos/photo-0001.heic
+└── .cutfinder/
+    ├── config.json          每个库独立的 Prefs（源文件夹、阈值、抽帧数、cut_* …）
+    ├── catalog.sqlite       片段 · 标签 · 转写 · 关键帧 · 任务 · FTS5 · 粗剪会话（WAL）
+    ├── thumbnails/          每个片段一张 JPEG
+    └── keyframes/           每条关键帧建议的代表帧
+<repo>/models/（或 models_dir）  whisper/ · qwen/ · demucs/ 权重，首次使用时下载
+```
 
 ### 模型服务
 

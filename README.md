@@ -102,17 +102,185 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 
 ## Architecture overview
 
+CutFinder has two processes: a **native SwiftUI app** (`macos/CutFinder/`) and a **local Python engine** (`backend/cutfinder/`, FastAPI + uvicorn) that the app launches as a child process. They talk over REST and SSE on `127.0.0.1`. All AI inference stays on the machine. Text and vision go to a local OpenAI-compatible server. Speech, VAD and vocal separation run inside the engine process.
+
 ```
-Native app (SwiftUI, macos/) — owns the engine process (parent-PID watchdog)
-   │ HTTP (REST) on 127.0.0.1, free port from 5080
-API layer (FastAPI, thin)
-   │  create_app() wires real adapters into a mutable LibraryContext (library bound at runtime)
-Orchestration (Pipeline Orchestrator + background queue/SSE progress)
-   │  depends only on interfaces (Protocols)
-Adapters ── ffmpeg/ffprobe · Silero VAD · mlx-whisper / Qwen3-ASR+ForcedAligner · OpenAI-compatible server (text + vision) · Pillow (photos) · SQLite
+┌─ Native app (SwiftUI, macos/CutFinder) ─────────────────────────────────────────┐
+│  Views (Library · Jobs · Cutplan · Subtitles · Logs · Settings)                 │
+│  AppState / CutplanModel / SubtitlesModel  ──  APIClient (async URLSession)     │
+│  BackendManager: spawns uvicorn on a free port ≥5080, parent-PID watchdog,      │
+│                  health polling, first-run provisioning (Runtime.swift)         │
+└──────────────────────────────┬──────────────────────────────────────────────────┘
+                               │ HTTP REST /api/*  +  SSE /api/jobs/{id}/events
+┌─ API layer (FastAPI, thin) ──┴──────────────────────────────────────────────────┐
+│  api/app.py  create_app() → LibraryContext (rebindable at runtime)              │
+│  routes.py · library_routes.py · settings_routes.py · cut_routes.py · schemas   │
+└──────────────────────────────┬──────────────────────────────────────────────────┘
+┌─ Services / orchestration ───┴──────────────────────────────────────────────────┐
+│  pipeline/worker.py        WorkerQueue: one asyncio worker, jobs + SSE fan-out  │
+│  pipeline/scanner.py       walk folders, fingerprint, dedup → ClipCandidate     │
+│  pipeline/orchestrator.py  per-clip pipeline, reanalyze, keyframes, orphans     │
+│  pipeline/subtitle_exporter.py   re-transcribe a finished cut → iTT / SRT      │
+│  pipeline/cutplan_service.py + cutplan/*   rough-cut director agent            │
+└──────────────────────────────┬──────────────────────────────────────────────────┘
+                               │ depends only on Protocols (ports/*)
+┌─ Adapters (adapters/*) ──────┴──────────────────────────────────────────────────┐
+│  ffprobe/ffmpeg · Pillow(+HEIF) · Silero VAD · Demucs · mlx-whisper ·           │
+│  Qwen3-ASR + ForcedAligner (mlx-audio) · OpenAI-compatible text/vision/agent ·  │
+│  SQLite (catalog + FTS5, cut sessions) · filesystem library writer              │
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Every external dependency hides behind an interface; business logic depends only on those interfaces, so modules are independently swappable and testable. See [`docs/detailed-design.md`](./docs/detailed-design.md).
+Every external dependency sits behind a `Protocol` in `ports/`. The orchestrator, director and exporter depend only on those interfaces, so you can swap any adapter and unit-test each service with fakes (`tests/fakes`). `api/app.py::_build_into` is the only place that builds the real adapters. Full design: [`docs/detailed-design.md`](./docs/detailed-design.md).
+
+### Source layout
+
+```
+backend/cutfinder/
+├── domain/        Pydantic models + enums: Clip, ClipSummary, Tag, Segment, Transcript,
+│                  AnalysisResult, Job, RollType(A/B/photo), Source(auto/manual), ClipStatus…
+├── ports/         Protocols: MetadataProbe, ThumbnailMaker, FrameExtractor, SpeechDetector,
+│                  Transcriber, VocalSeparator, CueSegmenter, Summarizer, VisionTagger,
+│                  LibraryWriter, CatalogRepository; cutplan.py: FootageRetriever,
+│                  BrollInspector, LLMAgentClient, CutSessionStore
+├── adapters/      Concrete implementations of the ports (table below)
+├── pipeline/      scanner · orchestrator · worker · subtitle_exporter · cutplan_service
+├── cutplan/       director (tool loop) · prompts · preflight · request_parse · format
+├── subtitle/      pure SRT / iTT (TTML) renderers
+├── api/           FastAPI app factory + routers + request/response schemas
+├── config.py      env + ~/.cutfinder/config.json (global) + <library>/.cutfinder/config.json
+├── localdate.py   single definition of a clip's local "shooting day"
+└── logbuffer.py   in-memory ring buffer behind GET /api/logs
+
+macos/CutFinder/
+├── App/           CutFinderApp (menu commands ⌘1–5, ⌘R, ⌘F…), AppState (library, filters,
+│                  selection, job polling), CutplanModel, AppLanguage (zh/en), DebugHooks
+├── Backend/       BackendManager (child engine lifecycle), Runtime (paths, shell, provisioning)
+├── API/           APIClient (REST calls), Models (Codable DTOs, ISODate.dayKey)
+├── Theme/         colors, card + button styles
+├── Resources/     Localizable.xcstrings (zh/en), assets, Info.plist, entitlements
+└── Views/         Rail · Library (LibraryView, ClipCard, FilterSidebar) · Detail (ClipInspector)
+                   · Jobs · Cutplan (CutplanView, CutplanSettingsSheet) · Subtitles · Logs
+                   · Settings · Setup (BackendStatusView, LibraryOnboardingView) · Common
+```
+
+### Feature → module map
+
+#### App shell & engine lifecycle
+
+| Feature | Native app | Engine |
+|---|---|---|
+| Launch and own the engine | `Backend/BackendManager.swift`: picks a free port from 5080, runs `uvicorn cutfinder.api.app:app` under a Python watchdog that exits when `CUTFINDER_PARENT_PID` dies, then polls health | `api/app.py::create_app` |
+| First-run provisioning (release `.app`) | `Backend/Runtime.swift`: syncs the bundled payload to Application Support and runs `uv sync` with an augmented PATH | — |
+| Startup / error screen | `Views/Setup/BackendStatusView.swift` | — |
+| Navigation (5 areas + Settings) | `Views/Rail/IconRail.swift`, `Views/RootView.swift`, `App/AppState.swift` (`NavTab`) | — |
+| UI language zh/en | `App/AppLanguage.swift` + `Resources/Localizable.xcstrings` | `ui_language` pref; bilingual prompts and messages (`cutplan/prompts.py::message`) |
+| Live backend logs | `Views/Logs/LogsView.swift` (polls by `seq`) | `logbuffer.py` `RingBufferHandler` → `GET /api/logs` |
+
+#### Library binding & configuration
+
+| Feature | Module(s) |
+|---|---|
+| Bind or switch the library at runtime (no restart) | `LibraryOnboardingView` / `FilterSidebar` → `POST /api/library` (`api/library_routes.py`) → `api/app.py::_build_into` rebuilds repo, orchestrator, worker and director in a mutable `LibraryContext` and saves the choice to `~/.cutfinder/active_library`. `CUTFINDER_LIBRARY` overrides it for one run without saving |
+| Settings (AI server, models, speech engine, folders, toggles) | `Views/Settings/SettingsView.swift` → `GET/PUT /api/settings` (`api/settings_routes.py`) → `config.py`. Machine-global keys (`_GLOBAL_KEYS`, `_GLOBAL_PREF_KEYS`: endpoint/key, speech engine, Whisper/Qwen models, vocal separation, auto-keyframes, UI language, model folder) go to `~/.cutfinder/config.json`. Everything else is per-library `Prefs` in `<library>/.cutfinder/config.json` |
+| "Test connection" | `POST /api/settings/openai/test` → `adapters/openai_check.py::check_openai_compat` (lists model ids, flags missing text/vision models) |
+| Model folder + download state, paste HF links | `GET /api/models/status`; `config.py::models_root`, `normalize_hf_repo` |
+| Native folder/file pickers, open / reveal in Finder | `POST /api/pick-folder`, `/api/pick-file`, `/api/open` (`api/routes.py`) |
+
+#### Scan & per-clip analysis (the ingest pipeline)
+
+| Step | Module(s) |
+|---|---|
+| Start a scan (⌘R) | `AppState` → `POST /api/scan` → `WorkerQueue.enqueue_scan` |
+| Walk source folders, skip hidden files, dedup by fingerprint `sha256(size ‖ first 4 MiB)` | `pipeline/scanner.py::Scanner` + `CatalogRepository.exists_fingerprint` |
+| Metadata (duration, resolution, fps, audio, embedded capture time → file birth time fallback) | `adapters/ffmpeg_probe.py::FfmpegProbe` (video), `adapters/pillow_image.py::PillowImageProbe` (photos, EXIF, HEIC via `pillow-heif`) |
+| Thumbnail | `adapters/ffmpeg_media.py::FfmpegThumbnailMaker`, `PillowThumbnailMaker` (photos) → `.cutfinder/thumbnails/` |
+| A/B classification (speech ratio ≥ `vad_threshold`) | `adapters/silero_vad.py::SileroSpeechDetector` |
+| A-roll: optional vocal isolation (`vocal_separation`, off by default) | `adapters/demucs_separator.py::DemucsSeparator` (htdemucs, MPS; on failure falls back to raw audio) |
+| A-roll: transcription (engine chosen by `transcription_engine`) | `adapters/mlx_whisper.py::MlxWhisperTranscriber` **or** `adapters/qwen_transcriber.py::QwenTranscriber`: VAD chunks (`qwen_max_chunk_s`) → Qwen3-ASR → ForcedAligner → drop repetition loops and unaligned "piles" → group/merge cues |
+| A-roll: Chinese/English summary + tags | `adapters/openai_text.py::OpenAITextSummarizer` (prompts in `text_prompts.py`, lenient JSON via `_jsonparse.py`) |
+| B-roll: frame sampling + visual description + tags | `FfmpegFrameExtractor.extract` → `adapters/openai_vision.py::OpenAIVisionTagger` (base64 frames; prompts in `vision_prompts.py`) |
+| Photo: description + tags | JPEG preview → `OpenAIVisionTagger` (no transcript/keyframes) |
+| Persist metadata, analysis, tags, transcript | `adapters/sqlite_repo.py::SqliteRepository` (`upsert_clip`, `update_analysis`, `save_transcript`) |
+| Copy into `<library>/YYYY-MM-DD/{A-roll,B-roll,photos}/` as `A-0001.ext` / `B-…` / `photo-…` | `adapters/fs_library.py::FsLibraryWriter.copy_into` (`shutil.copy2`, restores birth time via `setattrlist`, checks size). The day comes from `localdate.py::local_day` |
+| Error isolation (`partial` / `error` status, clip still filed) | `pipeline/orchestrator.py::Orchestrator.process_clip` wraps each step |
+| Progress events | `Orchestrator.progress_callback` → `WorkerQueue` → SSE |
+
+#### Browse, search & correct
+
+| Feature | Native app | Engine |
+|---|---|---|
+| Thumbnail wall grouped by local capture date | `Views/Library/LibraryView.swift`, `ClipCard.swift`; day key `API/Models.swift::ISODate.dayKey` (matches `localdate.py`) | `GET /api/clips`, `GET /api/clips/{id}/thumbnail` |
+| Filter by type / date / tag, sort | `Views/Library/FilterSidebar.swift`, `AppState.ClipFilter` | `GET /api/clips` → `SqliteRepository.query_clips(ClipFilter)` |
+| Full-text search (filename, summary, description, tags, transcript) | `SearchField` (⌘F) | `GET /api/search` → FTS5 (`SqliteRepository.search`) |
+| Inspector: summary, transcript, paths, keyframes | `Views/Detail/ClipInspector.swift` | `GET /api/clips/{id}` |
+| Edit tags (saved as `Source.MANUAL` and kept across re-analysis) | `ClipInspector` | `PUT /api/clips/{id}/tags`, `PATCH /api/clips/{id}` |
+| Fix the A/B verdict (moves and renames the copy) | `ClipInspector` | `PATCH /api/clips/{id}/roll` → `correct_roll` + `FsLibraryWriter.recategorize` + `set_library_path` |
+| Re-analyze one clip | `ClipInspector` | `POST /api/clips/{id}/reanalyze` → `Orchestrator.reanalyze` |
+| Clean up deleted copies (orphans) | Settings → Maintenance | `GET/POST /api/library/orphans[/delete]` → `Orchestrator.find_orphaned_clips` / `delete_clips` (skipped if the library is unreachable) |
+
+#### Keyframe suggestions
+
+| Feature | Module(s) |
+|---|---|
+| On-demand or batch | `POST /api/clips/{id}/keyframes`, `POST /api/keyframes` → `WorkerQueue` (`kind="keyframes"`) → `Orchestrator.recommend_keyframes` |
+| Auto-queue after a scan (`keyframe_auto`, off by default) | `WorkerQueue`, after a scan job finishes |
+| A-roll: cut points from the transcript | `OpenAITextSummarizer.recommend_cuts(segments, n)` |
+| B-roll: highlight frames from sampled frames | `OpenAIVisionTagger.recommend_keyframes` |
+| Representative frame per suggestion | `FfmpegFrameExtractor.grab_at` → `.cutfinder/keyframes/`, served by `GET /api/clips/{id}/keyframes/{rank}/image` |
+| Storage | `SqliteRepository.save_keyframes` / `get_keyframes` / `clip_ids_without_keyframes` |
+
+#### Subtitle export (finished cuts)
+
+| Feature | Module(s) |
+|---|---|
+| UI + live progress (re-attaches after tab switch or relaunch) | `Views/Subtitles/SubtitlesView.swift` (`SubtitlesModel`) → `POST /api/subtitles/export`, `GET /api/subtitles/{job_id}` (stage + fraction), `/reveal`, `GET /api/subtitles/model-ready` |
+| Job | `WorkerQueue` (`kind="subtitle"`, stages: separate → transcribe → segment) |
+| Re-transcribe (always with vocal separation) | `pipeline/subtitle_exporter.py::SubtitleExporter` → the configured `Transcriber` + `DemucsSeparator`. tqdm progress bridged by `adapters/_progress.py::patch_tqdm` |
+| AI line breaking (Qwen engine) | `adapters/llm_segmenter.py::OpenAICueSegmenter` + `adapters/llm_cues.py` (windows the aligned tokens, maps the LLM's `|` marks back to token boundaries) |
+| Render iTT (FCP-native TTML) + SRT, never overwrite | `subtitle/format.py::to_itt` / `to_srt` / `enforce_min_duration`; `_non_overwriting_path` |
+
+#### Rough-cut director (beta)
+
+| Feature | Module(s) |
+|---|---|
+| 3-column chat UI, shot list, clarification chips, copy as Markdown | `Views/Cutplan/CutplanView.swift`, `App/CutplanModel.swift` |
+| Director prompt + generation options | `Views/Cutplan/CutplanSettingsSheet.swift` → `GET/PUT/DELETE /api/cut/prompt` (`config.py::save_cut_director_prompt`) + `cut_*` prefs |
+| Sessions, messages, plans | `api/cut_routes.py` → `adapters/sqlite_cutplan.py::SqliteCutSessionStore` (`cut_sessions` + messages + plans, cascade delete; interrupted sessions reset on bind) |
+| One conversation turn (as a background job) | `WorkerQueue` (`kind="cutplan"`) → `pipeline/cutplan_service.py::CutPlanService.handle` (loads history and stored request, runs the director, saves messages, plan and title) |
+| Pull dates / length / aspect out of free text | `cutplan/request_parse.py::parse_request_fields` (plain Python; merged over remembered params on follow-up turns) |
+| Ask before guessing (missing date range / duration) | `cutplan/preflight.py::check_preflight` → `PendingClarification`. `CutDirector.resume_day` continues from the paused day |
+| Per-shooting-day generation | `cutplan/director.py::CutDirector.generate`. `mode="agent"`: a bounded tool loop per day (`search_footage`, `get_clip_detail`, `inspect_broll` with a vision budget, `emit_plan`). Falls back to `staged` (one prompt per day with the full context in a token budget). Python does all timeline math, clamping and the round cap. `cut_timeline_order` = strict shooting order or free |
+| Footage tools for the agent (read-only) | `adapters/sqlite_footage.py::CatalogFootageRetriever`, `adapters/broll_inspector.py::CatalogBrollInspector` (live Qwen3-VL look at B-roll frames) |
+| LLM calls with tools | `adapters/openai_agent.py::OpenAIAgentClient` (`run`, `complete`, `count_tokens`) |
+| Follow-up edits merge into the existing plan; optional critic pass | `CutDirector._seed_merged`, `_apply_critic` / `_critique` (`cut_critic_enabled`, off by default) |
+| Markdown shot list | `cutplan/format.py::to_shotlist_markdown` |
+
+#### Jobs, queue & progress
+
+| Feature | Module(s) |
+|---|---|
+| Single sequential worker (one model workload at a time) | `pipeline/worker.py::WorkerQueue`: an `asyncio.Queue` of `clip` / `reanalyze` / `keyframes` / `subtitle` / `cutplan` items; blocking work runs off the event loop |
+| Job records, failed items, retry | `SqliteRepository` jobs tables (`create_job`, `update_job`, `record_failed_item`); `POST /api/jobs/{id}/retry` re-queues failed items |
+| Pause / resume / delete; resume after restart | `POST /api/jobs/pause`, `/resume`, `/{id}/resume`, `DELETE /api/jobs/{id}`; `reset_interrupted_jobs` marks unfinished jobs `paused` when the library is bound |
+| Real-time progress | `GET /api/jobs/{id}/events` (SSE via `_EventStream`) + polling in `AppState`; `Views/Jobs/JobsView.swift`, `ActivityStrip` under the library, activity dot on the rail |
+| Release idle speech models | `_release_idle_models` in `api/app.py` (`MlxWhisperTranscriber.unload_cache`, `QwenTranscriber.unload_cache`, `DemucsSeparator.unload`) |
+
+### Storage layout
+
+```
+~/.cutfinder/
+├── config.json              machine-global: endpoint/key, model names, speech engine, UI language…
+└── active_library           last bound library path
+<library>/
+├── YYYY-MM-DD/A-roll/A-0001.mov  ·  B-roll/B-0001.mp4  ·  photos/photo-0001.heic
+└── .cutfinder/
+    ├── config.json          per-library Prefs (source folders, thresholds, frame counts, cut_* …)
+    ├── catalog.sqlite       clips · tags · transcripts · keyframes · jobs · FTS5 · cut sessions (WAL)
+    ├── thumbnails/          one JPEG per clip
+    └── keyframes/           representative frame per keyframe suggestion
+<repo>/models/ (or models_dir)   whisper/ · qwen/ · demucs/ weights, downloaded on first use
+```
 
 ### Model serving
 
