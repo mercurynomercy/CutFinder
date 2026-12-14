@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ..ports.cover import FrameSampler, Progress
 from ..ports.media import FrameExtractor, ThumbnailMaker
 
 #: Prefix for the per-clip temp dirs that hold extracted B-roll frames.
@@ -77,6 +78,46 @@ def _probe_duration(path: Path) -> float | None:
 def _ensure_parent(out: Path) -> None:
     """Create parent directories for *out* if they don't exist."""
     out.parent.mkdir(parents=True, exist_ok=True)
+
+
+def _color_matrix(path: Path) -> str:
+    """YUV matrix of the source; untagged footage is assumed to be BT.709 HD."""
+    result = subprocess.run(  # noqa: S603 — ffprobe is a trusted local tool
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space",
+         "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, timeout=30,
+    )
+    return "bt601" if result.stdout.strip().rstrip(",") in ("bt470bg", "smpte170m") else "bt709"
+
+
+class FfmpegFrameSampler(FrameSampler):
+    """One decode pass writing a JPEG every *interval_s* seconds (source is only read)."""
+
+    def sample(
+        self, path: Path, out_dir: Path, interval_s: float, *, progress: Progress | None = None,
+    ) -> list[Path]:
+        duration = _probe_duration(path)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # JPEG is read back as BT.601 full range, so convert explicitly or colours shift.
+        filters = (
+            f"fps=1/{interval_s:g},"
+            f"scale='min(2560,iw)':-2:in_color_matrix={_color_matrix(path)}:out_color_matrix=bt601:out_range=pc,"
+            "format=yuvj420p"
+        )
+        with subprocess.Popen(  # noqa: S603 — ffmpeg is a trusted local tool
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
+             "-vf", filters, "-q:v", "2", "-progress", "pipe:1", str(out_dir / "f_%05d.jpg")],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        ) as proc:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit() and duration and progress is not None:
+                    progress(min(1.0, int(value) / 1_000_000 / duration))
+        frames = sorted(out_dir.glob("f_*.jpg"))
+        if proc.returncode != 0 or not frames:
+            raise RuntimeError(f"ffmpeg could not read frames from {path.name}")
+        return frames
 
 
 class FfmpegThumbnailMaker(ThumbnailMaker):

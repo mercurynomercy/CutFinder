@@ -1,0 +1,59 @@
+"""Prompts for the cover generator (frame rating and titles)."""
+
+from __future__ import annotations
+
+SCORE_PROMPT_ZH = """你在为一支旅行/生活 Vlog 做拼贴风视频封面选图。下面按顺序给出 {n} 张画面。
+请给每张打分（0-10）：
+- scenic：适合做整张封面的背景（开阔的风景/场景远景，画面通透，没有大脸特写）
+- subject：适合抠出来当封面主角（清晰的人物正面、表情生动、头顶完整、胸部以上、离镜头近）
+- highlight：适合做右侧的小拍立得（美食特写、有代表性的瞬间、细节清楚）
+- x：画面主体的水平中心位置，0 是最左，1 是最右
+- desc：不超过 15 字的画面描述
+画面上如果有字幕、日期水印或大段文字，三项分数都给 0。
+
+只输出 JSON，不要其他内容：
+{{"frames": [{{"i": 1, "scenic": 0, "subject": 0, "highlight": 0, "x": 0.5, "desc": ""}}]}}"""
+
+SCORE_PROMPT_EN = """You are picking stills for a collage-style thumbnail of a travel / lifestyle vlog. {n} frames follow in order.
+Rate each one (0-10):
+- scenic: works as the full background (wide, open scenery or place; no big face close-up)
+- subject: works as the cut-out hero (sharp, person facing the camera, lively expression, head fully visible, chest-up, close)
+- highlight: works as a small polaroid inset (food close-up, a representative moment, clear detail)
+- x: horizontal centre of the main subject, 0 = left, 1 = right
+- desc: description of at most 8 words
+If a frame has subtitles, a date stamp or a lot of text, give 0 for all three.
+
+Output JSON only:
+{{"frames": [{{"i": 1, "scenic": 0, "subject": 0, "highlight": 0, "x": 0.5, "desc": ""}}]}}"""
+
+TITLE_PROMPT_ZH = """根据下面这支 Vlog 的口播/内容，写视频封面标题，要 {count} 组，彼此侧重点不同。
+要求：
+- title（主标题）：5-10 个汉字，口语化、有画面感，不标题党
+- subtitle（副标题）：三个亮点用 & 连接，格式“亮点A&亮点B&亮点C”，每个 2-6 个字，必须是视频里真实出现的内容
+{fixed}
+只输出 JSON，不要其他内容：
+{{"titles": [{{"title": "", "subtitle": ""}}]}}
+
+视频内容：
+\"\"\"
+{material}
+\"\"\""""
+
+TITLE_PROMPT_EN = """Write thumbnail titles for the vlog below: {count} options, each with a different angle.
+Rules:
+- title: 2-5 words, conversational and vivid, no clickbait
+- subtitle: three highlights joined with &, like "Highlight A&Highlight B&Highlight C", all really in the video
+{fixed}
+Output JSON only:
+{{"titles": [{{"title": "", "subtitle": ""}}]}}
+
+Video content:
+\"\"\"
+{material}
+\"\"\""""
+
+# The half the user typed is fixed; the model writes the other in the same voice.
+FIXED_TITLE_ZH = "- 主标题已由作者定为「{value}」，title 原样使用它，副标题要和它语气一致、互相呼应"
+FIXED_SUBTITLE_ZH = "- 副标题已由作者定为「{value}」，subtitle 原样使用它，主标题要和它语气一致、互相呼应"
+FIXED_TITLE_EN = '- The author fixed the title as "{value}": use it unchanged and write subtitles in the same voice'
+FIXED_SUBTITLE_EN = '- The author fixed the subtitle as "{value}": use it unchanged and write titles in the same voice'
