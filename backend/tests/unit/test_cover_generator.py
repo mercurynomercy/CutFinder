@@ -1,0 +1,234 @@
+"""Cover generator: frame filtering, variant planning, orchestration and export naming."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image, ImageDraw
+
+from cutfinder.domain.models import (
+    CoverItem,
+    CoverRequest,
+    CoverTitle,
+    FrameScore,
+    SubjectMask,
+    TextBox,
+    Transcript,
+)
+from cutfinder.pipeline.cover_generator import (
+    CoverGenerator,
+    export_covers,
+    has_burned_text,
+    plan_variants,
+    prefilter,
+    safe_name,
+    spread,
+    usable_mask,
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "y", "burned"),
+    [
+        ("Hello大家，我们现在在轮渡站", 0.02, True),   # subtitle
+        ("Jun 21", 0.45, True),                        # date watermark mid-frame
+        ("2026Jun 27", 0.4, True),
+        ("2026.06.21", 0.8, True),
+        ("7月13日", 0.5, True),
+        ("CIRCULAR QUAY", 0.6, False),                 # a sign in the scene
+        ("A", 0.05, False),                            # OCR noise
+        ("Open 24 hours", 0.7, False),
+    ],
+)
+def test_has_burned_text(text: str, y: float, burned: bool) -> None:
+    assert has_burned_text([TextBox(text=text, y=y, height=0.05)]) is burned
+
+
+def test_prefilter_drops_dark_blown_and_blurry_frames() -> None:
+    stats = [(100.0, 120.0), (100.0, 5.0), (100.0, 250.0), (2.0, 120.0), (90.0, 100.0)]
+    assert prefilter(stats) == [0, 4]
+    assert prefilter([(100.0, 0.0)]) == []
+
+
+def test_spread_takes_sharpest_of_each_bucket() -> None:
+    stats = [(1.0, 0), (9.0, 0), (5.0, 0), (2.0, 0), (3.0, 0), (8.0, 0)]
+    assert spread(list(range(6)), stats, 3) == [1, 2, 5]
+    assert spread([0, 1], stats, 3) == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("area", "top", "ok"), [(0.3, False, True), (0.3, True, False), (0.02, False, False), (0.9, False, False)],
+)
+def test_usable_mask(area: float, top: bool, ok: bool) -> None:
+    assert usable_mask(SubjectMask(mask_path="m", area=area, top=top)) is ok
+
+
+def test_plan_variants_differ_and_never_repeat_a_frame_within_a_cover() -> None:
+    scores = [FrameScore(frame=i * 30, scenic=i % 5, highlight=i % 7, subject=5) for i in range(30)]
+    plans = plan_variants(scores, [0, 300], 3)
+
+    assert len(plans) == 3
+    assert [cut for _, cut, _ in plans] == [0, 300, 0]
+    for background, cut, insets in plans:
+        used = [background.frame, cut, *[s.frame for s in insets]]
+        assert len(insets) == 3 and len(set(used)) == len(used)
+    assert len({p[0].frame for p in plans}) == 3
+
+
+def test_plan_variants_with_tiny_pool_still_returns_every_variant() -> None:
+    plans = plan_variants([FrameScore(frame=0), FrameScore(frame=1)], [], 4)
+    assert len(plans) == 4
+    assert all(cut is None and len(insets) <= 1 for _, cut, insets in plans)
+
+
+def test_safe_name() -> None:
+    assert safe_name(' 吃/喝: "玩" ') == "吃 喝 玩"
+    assert safe_name("///") == "cover"
+
+
+def test_export_names_and_never_overwrites(tmp_path: Path) -> None:
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"new")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "封面-周末-1280x720.png").write_bytes(b"old")
+    files = {k: str(src) for k in ("1280x720.png", "1280x720.jpg", "2560x1440.jpg")}
+    item = CoverItem(index=0, title="周末", preview_path=str(src), files=files)
+
+    written = export_covers([item, item], out)
+
+    assert (out / "封面-周末-1280x720.png").read_bytes() == b"old"
+    assert [p.name for p in written[:3]] == [
+        "封面-周末-1280x720 (1).png", "封面-周末-1280x720 (1).jpg", "封面-周末-2560x1440 (1).jpg",
+    ]
+    assert written[3].name == "封面-周末-1280x720 (2).png"
+
+
+# ── orchestration ────────────────────────────────────────────────
+
+
+class _Sampler:
+    def sample(self, path: Path, out_dir: Path, interval_s: float, *, progress: Any = None) -> list[Path]:
+        frames = []
+        for i in range(120):
+            im = Image.new("RGB", (192, 108), (120, 120, 120))
+            draw = ImageDraw.Draw(im)
+            for x in range(0, 192, 6):
+                draw.line([(x, 0), (x, 107)], fill=(20 + i, 200, 40))
+            p = out_dir / f"f_{i + 1:05d}.jpg"
+            im.save(p)
+            frames.append(p)
+        progress(1.0)
+        return frames
+
+
+class _Analyzer:
+    def __init__(self, burned: bool = False) -> None:
+        self._burned = burned
+
+    def text_boxes(self, paths: list[Path], *, progress: Any = None) -> list[list[TextBox]]:
+        return [
+            [TextBox(text="字幕字幕", y=0.02, height=0.05)] if self._burned or i % 2 else []
+            for i in range(len(paths))
+        ]
+
+    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[SubjectMask | None]:
+        return [SubjectMask(mask_path="mask.png", area=0.3, bottom=True) for _ in paths]
+
+
+class _Model:
+    def __init__(self) -> None:
+        self.title_calls: list[tuple[str, str, str, int]] = []
+
+    def score_frames(self, frames: list[tuple[int, Path]], *, progress: Any = None) -> list[FrameScore]:
+        return [FrameScore(frame=i, scenic=5, subject=8, highlight=6, desc=f"画面{i}") for i, _ in frames]
+
+    def write_titles(self, material: str, title: str, subtitle: str, count: int) -> list[CoverTitle]:
+        self.title_calls.append((material, title, subtitle, count))
+        return [CoverTitle(title=title or f"标题{n}", subtitle=subtitle or "A&B&C") for n in range(count)]
+
+
+class _Renderer:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def render(self, **kwargs: Any) -> dict[str, Path]:
+        self.calls.append(kwargs)
+        return {"1280x720.jpg": kwargs["out_dir"] / f"c{kwargs['variant']}.jpg"}
+
+
+class _Transcriber:
+    def __init__(self, text: str = "今天去看海") -> None:
+        self.text = text
+        self.calls = 0
+
+    def transcribe(self, path: Path, *, language: str | None = None, progress: Any = None) -> Transcript:
+        self.calls += 1
+        progress(0.5, "segment")
+        return Transcript(full_text=self.text, segments=[])
+
+    def is_model_ready(self) -> bool:
+        return True
+
+
+def _generator(tmp_path: Path, analyzer: Any = None, transcriber: Any = None) -> tuple[CoverGenerator, _Model, _Renderer]:
+    model, renderer = _Model(), _Renderer()
+    gen = CoverGenerator(
+        _Sampler(), analyzer or _Analyzer(), model, renderer, transcriber or _Transcriber(), tmp_path / "cache",
+    )
+    return gen, model, renderer
+
+
+def test_generate_writes_titles_from_transcript(tmp_path: Path) -> None:
+    gen, model, renderer = _generator(tmp_path)
+    progress: list[tuple[float, str]] = []
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=2), lambda f, s: progress.append((f, s)))
+
+    assert [c.title for c in result.covers] == ["标题0", "标题1"]
+    assert result.source_height == 108
+    assert model.title_calls == [("今天去看海", "", "", 2)]
+    fractions = [f for f, _ in progress]
+    assert fractions == sorted(fractions) and fractions[-1] == pytest.approx(1.0)
+    assert list(dict.fromkeys(s for _, s in progress)) == [
+        "sample", "ocr", "vision", "transcribe", "titles", "cutout", "compose",
+    ]
+    job_dir = renderer.calls[0]["out_dir"]
+    assert not (job_dir / "frames").exists()  # temp frames are removed
+
+
+def test_generate_keeps_typed_titles_and_skips_transcription(tmp_path: Path) -> None:
+    transcriber = _Transcriber()
+    gen, model, _ = _generator(tmp_path, transcriber=transcriber)
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=3, title="主", subtitle="副"))
+
+    assert {(c.title, c.subtitle) for c in result.covers} == {("主", "副")}
+    assert transcriber.calls == 0 and model.title_calls == []
+
+
+def test_generate_passes_the_typed_half_to_the_model(tmp_path: Path) -> None:
+    gen, model, _ = _generator(tmp_path, transcriber=_Transcriber(""))
+
+    gen.generate(CoverRequest(video_path="v.mp4", count=1, title="主"))
+
+    material, title, subtitle, count = model.title_calls[0]
+    assert (title, subtitle, count) == ("主", "", 1)
+    assert material.startswith("画面")  # silent video: frame descriptions instead
+
+
+def test_generate_fails_cleanly_when_every_frame_has_text(tmp_path: Path) -> None:
+    gen, _, _ = _generator(tmp_path, analyzer=_Analyzer(burned=True))
+
+    with pytest.raises(RuntimeError, match="没有找到可用的画面"):
+        gen.generate(CoverRequest(video_path="v.mp4"))
+
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+@pytest.mark.parametrize("count", [0, 11])
+def test_count_is_bounded(count: int) -> None:
+    with pytest.raises(ValueError):
+        CoverRequest(video_path="v.mp4", count=count)

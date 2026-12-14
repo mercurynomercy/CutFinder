@@ -135,6 +135,68 @@ class SubtitleRequest(BaseModel, frozen=True):
     min_cue_s: float = 2.0
 
 
+# ── Cover generator ──────────────────────────────────────────────
+
+class CoverRequest(BaseModel, frozen=True):
+    """Request to generate collage covers from a finished video (read-only)."""
+
+    video_path: str
+    count: int = Field(default=3, ge=1, le=10)
+    title: str = ""
+    subtitle: str = ""
+
+
+class CoverTitle(BaseModel, frozen=True):
+    """One main + sub title pair."""
+
+    title: str
+    subtitle: str = ""
+
+
+class TextBox(BaseModel, frozen=True):
+    """Text recognised in a frame; *y* / *height* are normalised, origin bottom-left."""
+
+    text: str
+    y: float
+    height: float
+
+
+class SubjectMask(BaseModel, frozen=True):
+    """Foreground mask of a frame plus the geometry used to judge it."""
+
+    mask_path: str
+    area: float            # fraction of the frame covered
+    top: bool = False      # subject runs into the top edge (head cut off)
+    bottom: bool = False   # subject reaches the bottom edge
+
+
+class FrameScore(BaseModel, frozen=True):
+    """Vision-model rating of one sampled frame."""
+
+    frame: int             # index into the sampled frames (seconds)
+    scenic: float = 0.0    # suitability as the wide background
+    subject: float = 0.0   # suitability as the cutout subject
+    highlight: float = 0.0  # suitability as an inset highlight
+    focus_x: float = 0.5   # horizontal centre of interest, 0..1
+    desc: str = ""
+
+
+class CoverItem(BaseModel, frozen=True):
+    """One rendered cover variant."""
+
+    index: int
+    title: str
+    subtitle: str = ""
+    preview_path: str                  # 1280x720 JPG
+    files: dict[str, str] = {}         # "<size>.<ext>" -> cached file path
+    has_cutout: bool = True
+
+
+class CoverResult(BaseModel, frozen=True):
+    covers: list[CoverItem] = []
+    source_height: int = 0
+
+
 # ── SummaryResult (A-roll AI output) ─────────────────────────────
 
 class SummaryResult(BaseModel, frozen=True):
