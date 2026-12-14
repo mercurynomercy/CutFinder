@@ -61,7 +61,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 2. **绑定素材库** —— 首次启动会请你选一个素材库文件夹（之后可在筛选栏底部点 **切换**，或在 **设置 → 素材** 里更改）。整理后的副本、缩略图和 SQLite 目录都放在这里（全在 `<library>/.cutfinder/` 下）。**即时生效，无需重启**。
 3. **添加源文件夹并扫描** —— 在 **设置 → 素材** 添加素材文件夹，然后点 **扫描**（⌘R）。每个新片段会被判定 A-roll/B-roll、转写/打标、生成缩略图，并复制到 `<library>/YYYY-MM-DD/A-roll(或 B-roll)/`。**照片（`.jpg/.jpeg/.png/.heic`）也会一并入库** —— 作为独立的 **照片** 类型，复制到 `<library>/YYYY-MM-DD/photos/`。重新扫描只处理新文件（按指纹去重）—— 原始文件永不改动。
 4. **浏览、检索、纠正** —— 缩略图墙按拍摄日期分组；可搜索（⌘F），并按类型、日期、标签筛选。选中一个片段会在右侧打开详情面板：修正判错的 A/B 或标签（改动会被记住）、生成剪辑点建议、查看转写。
-5. **初剪与字幕** —— 在「粗剪导演」（⌘3）对话生成分镜表；在「字幕导出」（⌘4）为成片导出 Final Cut Pro 原生的 **iTT + SRT**。
+5. **初剪与字幕** —— 在「粗剪导演」（⌘3）对话生成分镜表；在「字幕导出」（⌘4）为成片导出 Final Cut Pro 原生的 **iTT + SRT**。「**封面生成**」（⌘6）把成片做成拼贴风 16:9 封面。
 
 > 想从源码运行（用于开发）？见下方[从源码运行](#从源码运行开发)。
 
@@ -69,7 +69,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 
 ## 它能做什么
 
-- **原生 Mac App**：SwiftUI、浅色界面；左侧图标栏对应五个区域（素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志，⌘1–⌘5），另有设置（⌘,）。缩略图直接从磁盘读取；打开 / 在 Finder 中显示 / 文件夹选择都是系统原生的。
+- **原生 Mac App**：SwiftUI、浅色界面；左侧图标栏对应六个区域（素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成，⌘1–⌘6），另有设置（⌘,）。缩略图直接从磁盘读取；打开 / 在 Finder 中显示 / 文件夹选择都是系统原生的。
 - **自动区分 A-roll / B-roll**：检测有无人声解说（Silero VAD），可手动纠正且会被记住。
 - **A-roll 简介 + 标签**：由可选的语音引擎转写中文解说 → Qwen 文本模型总结，转写全文一并保存可搜索。
 - **语音引擎可选（Whisper 或 Qwen3-ASR + ForcedAligner）**：在「设置」里选择；该选择会作用于**所有** A-roll 语音处理（转写、关键帧、字幕导出）。中文 / 中英混合推荐用 Qwen 组合：文本更准，且经本地强制对齐得到真实的逐字时间戳（不会像 whisper 那样时间轴漂移），按 VAD 切段因此能处理超长视频。详见 [模型服务](#模型服务)。
@@ -238,6 +238,18 @@ macos/CutFinder/
 | 重新转写（始终做人声分离） | `pipeline/subtitle_exporter.py::SubtitleExporter` → 当前配置的 `Transcriber` + `DemucsSeparator`。tqdm 进度经 `adapters/_progress.py::patch_tqdm` 转发 |
 | AI 断句（Qwen 引擎） | `adapters/llm_segmenter.py::OpenAICueSegmenter` + `adapters/llm_cues.py`（把对齐后的 token 分窗，再把 LLM 返回的 `|` 断点映射回 token 边界） |
 | 输出 iTT（FCP 原生 TTML）+ SRT，不覆盖已有文件 | `subtitle/format.py::to_itt` / `to_srt` / `enforce_min_duration`；`_non_overwriting_path` |
+
+#### 封面生成（成片）
+
+选一个成片（只读），主标题/副标题可填可不填，生成 1–10 张拼贴风封面：风景背景、带白描边的人物抠图、三张拍立得小图、倾斜的中文大标题；输出 1280×720 和 2560×1440 的 PNG + JPG（每个都小于 2 MB；2560×1440 是由 1080p 放大的）。没填的标题由文本模型根据视频转写来写。需要 `swiftc`（Xcode Command Line Tools）：Vision 辅助程序首次使用时编译到 `~/Library/Caches/CutFinder/`，最近几次的渲染结果也缓存在那里。
+
+| 功能 | 位置 |
+|---|---|
+| 界面、进度、预览、导出 | `Views/Covers/CoversView.swift` → `POST /api/covers`、`GET /api/covers/{job_id}`、`/export` |
+| 任务 | `WorkerQueue`（`kind="cover"`；阶段：sample → ocr → vision → transcribe → titles → cutout → compose） |
+| 编排、帧过滤、导出命名 | `pipeline/cover_generator.py::CoverGenerator`，依赖 `ports/cover.py` |
+| OCR 与主体蒙版（macOS Vision） | `adapters/vision_helper.py`、`adapters/swift/cover_vision.swift` |
+| 帧评分与标题 / 拼贴版式 | `adapters/openai_cover.py` / `adapters/pillow_cover.py` |
 
 #### 粗剪导演（beta）
 

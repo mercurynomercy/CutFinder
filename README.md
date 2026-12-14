@@ -61,7 +61,7 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 2. **Bind a library** — on first launch the app asks you to choose a library folder (later: **素材库 → 切换** at the bottom of the filter sidebar, or **Settings → 素材**). This is where the organized copies, thumbnails, and the SQLite catalog live (all under `<library>/.cutfinder/`). Takes effect immediately.
 3. **Add source folders & scan** — add your footage folder(s) in **Settings → 素材**, then hit **扫描** (⌘R). Each new clip is classified A-roll/B-roll, transcribed/tagged, thumbnailed, and copied into `<library>/YYYY-MM-DD/A-roll(or B-roll)/`. **Photos (`.jpg/.jpeg/.png/.heic`) are cataloged too** — as a separate **Photo** type, copied into `<library>/YYYY-MM-DD/photos/`. Re-scans only process new files (dedup by fingerprint) — originals are never touched.
 4. **Browse, search, correct** — the thumbnail wall groups clips by capture date; search (⌘F) and filter by type, date, or tag. Select a clip to open its inspector: fix a wrong A/B verdict or tags (corrections are remembered), generate keyframe suggestions, read the transcript.
-5. **Rough cut & subtitles** — chat with the rough-cut director (⌘3) to get a shot list, or export Final Cut Pro-native **iTT + SRT** subtitles for a finished cut (⌘4).
+5. **Rough cut & subtitles** — chat with the rough-cut director (⌘3) to get a shot list, or export Final Cut Pro-native **iTT + SRT** subtitles for a finished cut (⌘4). **Cover generator** (⌘6) turns a finished cut into collage-style 16:9 covers.
 
 > Prefer running from source (for development)? See [Run from source](#run-from-source-development) below.
 
@@ -69,7 +69,7 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 
 ## What it does
 
-- **Native Mac app** — SwiftUI, light theme, an icon rail for the five areas (素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志, ⌘1–⌘5) plus Settings (⌘,). Thumbnails load straight from disk; open / reveal / folder pickers are native.
+- **Native Mac app** — SwiftUI, light theme, an icon rail for the six areas (素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成, ⌘1–⌘6) plus Settings (⌘,). Thumbnails load straight from disk; open / reveal / folder pickers are native.
 - **Automatic A-roll / B-roll classification** — detects the presence of spoken narration (Silero VAD). The verdict is correctable by hand, and corrections are remembered.
 - **A-roll summary + tags** — the configurable speech engine transcribes the Chinese narration → a Qwen text model summarizes it. The full transcript is stored and searchable.
 - **Selectable speech engine (Whisper or Qwen3-ASR + ForcedAligner)** — pick in Settings; the choice drives *all* A-roll speech work (transcription, keyframes, subtitle export). The Qwen pair is recommended for Chinese / zh-en mixed audio: accurate text + real per-character timestamps via local forced alignment (no whisper timing drift), VAD-chunked so it scales to long video. See [Model serving](#model-serving).
@@ -239,6 +239,18 @@ macos/CutFinder/
 | Re-transcribe (always with vocal separation) | `pipeline/subtitle_exporter.py::SubtitleExporter` → the configured `Transcriber` + `DemucsSeparator`. tqdm progress bridged by `adapters/_progress.py::patch_tqdm` |
 | AI line breaking (Qwen engine) | `adapters/llm_segmenter.py::OpenAICueSegmenter` + `adapters/llm_cues.py` (windows the aligned tokens, maps the LLM's `|` marks back to token boundaries) |
 | Render iTT (FCP-native TTML) + SRT, never overwrite | `subtitle/format.py::to_itt` / `to_srt` / `enforce_min_duration`; `_non_overwriting_path` |
+
+#### Cover generator (finished cuts)
+
+Pick a finished video (read-only), optionally type a title and subtitle, and get 1–10 collage covers: scenic background, cut-out subject with a white outline, three polaroid insets and a tilted Chinese title, as 1280×720 and 2560×1440 PNG + JPG (each under 2 MB; 2560×1440 is upscaled from 1080p footage). Missing titles are written by the text model from a transcription of the video. Needs `swiftc` (Xcode Command Line Tools): the Vision helper is compiled on first use into `~/Library/Caches/CutFinder/`, where the last few renders also live.
+
+| Feature | Where |
+|---|---|
+| UI, progress, preview, export | `Views/Covers/CoversView.swift` → `POST /api/covers`, `GET /api/covers/{job_id}`, `/export` |
+| Job | `WorkerQueue` (`kind="cover"`; stages: sample → ocr → vision → transcribe → titles → cutout → compose) |
+| Orchestration, frame filtering, naming | `pipeline/cover_generator.py::CoverGenerator` over `ports/cover.py` |
+| OCR + subject mask (macOS Vision) | `adapters/vision_helper.py`, `adapters/swift/cover_vision.swift` |
+| Frame rating + titles / collage layout | `adapters/openai_cover.py` / `adapters/pillow_cover.py` |
 
 #### Rough-cut director (beta)
 
