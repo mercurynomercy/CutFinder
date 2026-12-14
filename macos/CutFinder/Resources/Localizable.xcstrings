@@ -1583,12 +1583,12 @@
         }
       }
     },
-    "扫描、重新分析、关键帧和字幕任务都会出现在这里。": {
+    "扫描、重新分析、关键帧、字幕和封面任务都会出现在这里。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan, reanalysis, cut-point and subtitle tasks all show up here."
+            "value": "Scan, reanalysis, cut-point, subtitle and cover tasks all show up here."
           }
         }
       }

@@ -32,7 +32,7 @@ struct JobsView: View {
             }
 
             if app.jobs.isEmpty {
-                EmptyStateView(icon: "tray", title: String(localized: "还没有任务"), detail: String(localized: "扫描、重新分析、关键帧和字幕任务都会出现在这里。"))
+                EmptyStateView(icon: "tray", title: String(localized: "还没有任务"), detail: String(localized: "扫描、重新分析、关键帧、字幕和封面任务都会出现在这里。"))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
