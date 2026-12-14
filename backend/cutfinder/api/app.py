@@ -126,8 +126,13 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
 
     from cutfinder.adapters.ffmpeg_media import (
         FfmpegFrameExtractor,
+        FfmpegFrameSampler,
         FfmpegThumbnailMaker,
     )
+    from cutfinder.adapters.openai_cover import OpenAICoverModel
+    from cutfinder.adapters.pillow_cover import PillowCoverRenderer
+    from cutfinder.adapters.vision_helper import SwiftVisionAnalyzer
+    from cutfinder.pipeline.cover_generator import CoverGenerator
     from cutfinder.adapters.pillow_image import PillowImageProbe, PillowThumbnailMaker
     from cutfinder.adapters.demucs_separator import DemucsSeparator
     from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
@@ -171,7 +176,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     # subtitle export — so build one factory and reuse it for both consumers.
     use_qwen = prefs.transcription_engine == "qwen"
 
-    def _make_transcriber(separator: Any | None) -> Any:
+    def _make_transcriber(separator: Any | None, *, segment: bool = True) -> Any:
         if use_qwen:
             from cutfinder.adapters.llm_segmenter import OpenAICueSegmenter
             from cutfinder.adapters.qwen_transcriber import QwenTranscriber
@@ -185,7 +190,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
                 max_chunk_s=prefs.qwen_max_chunk_s,
                 segmenter=(
                     OpenAICueSegmenter(config)
-                    if config.env.OPENAI_BASE_URL.strip()
+                    if segment and config.env.OPENAI_BASE_URL.strip()
                     else None
                 ),
             )
@@ -222,6 +227,20 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     subtitle_exporter = SubtitleExporter(
         probe=FfmpegProbe(),
         transcriber=_make_transcriber(vocal_separator),
+    )
+
+    # Collage cover generator: independent of the catalog; only needs plain
+    # transcript text, so no vocal separation or subtitle line-breaking.
+    cover_cache = Path.home() / "Library" / "Caches" / "CutFinder"
+    cover_generator = CoverGenerator(
+        sampler=FfmpegFrameSampler(),
+        analyzer=SwiftVisionAnalyzer(cover_cache / "bin"),
+        model=OpenAICoverModel(config),
+        renderer=PillowCoverRenderer(),
+        transcriber=_make_transcriber(None, segment=False),
+        cache_dir=cover_cache / "covers",
+        language=prefs.output_language,
+        ui_language=prefs.ui_language,
     )
 
     # Rough-cut director agent (§3.15): conversation store + tool-loop service.
@@ -280,6 +299,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         keyframe_auto=prefs.keyframe_auto,
         subtitle_exporter=subtitle_exporter,
         cutplan_service=cutplan_service,
+        cover_generator=cover_generator,
         on_idle=_release_idle_models,
     )
 

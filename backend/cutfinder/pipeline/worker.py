@@ -29,6 +29,8 @@ from typing import Any, Callable
 
 from cutfinder.domain.models import (
     ClipCandidate,
+    CoverRequest,
+    CoverResult,
     JobFailedItem,
     SubtitleRequest,
 )
@@ -134,6 +136,7 @@ class WorkerQueue:
         subtitle_exporter: Any | None = None,
         cutplan_service: Any | None = None,
         on_idle: Callable[[], None] | None = None,
+        cover_generator: Any | None = None,
         idle_cooldown_s: float = 30.0,
     ) -> None:
         self._queue: asyncio.Queue[Any] = asyncio.Queue()
@@ -161,8 +164,12 @@ class WorkerQueue:
         # Standalone subtitle export (decoupled from the catalog) + its results.
         self._subtitle_exporter = subtitle_exporter
         self._subtitle_results: dict[int, list[str]] = {}
-        # Current stage of a running subtitle job ("segment" = LLM line breaks).
-        self._subtitle_stage: dict[int, str] = {}
+        # Current stage of a running subtitle / cover job ("segment", "ocr", ...).
+        self._job_stage: dict[int, str] = {}
+
+        # Cover generator (decoupled from the catalog) + its results.
+        self._cover_generator = cover_generator
+        self._cover_results: dict[int, CoverResult] = {}
 
         # Rough-cut director agent (§3.15) — one conversation turn per job.
         self._cutplan_service = cutplan_service
@@ -412,6 +419,19 @@ class WorkerQueue:
 
         return job_id
 
+    async def enqueue_cover(self, req: CoverRequest) -> int:
+        """Enqueue a cover-generation job (percentage scale, like subtitle export)."""
+        if self._repository:
+            job_id = self._repository.create_job(total=100, kind="cover").id
+        else:
+            self._next_job_counter += 1
+            job_id = self._next_job_counter
+        assert job_id is not None
+
+        self._emit({"type": "job_started", "job_id": job_id, "total": 100})
+        await self._queue.put(("cover", req, job_id))
+        return job_id
+
     async def enqueue_cutplan(
         self,
         session_id: int,
@@ -605,6 +625,8 @@ class WorkerQueue:
                         success, error = await self._process_keyframes(payload)
                     elif kind == "subtitle" and job_id is not None:
                         success, error = await self._process_subtitle(payload, job_id)
+                    elif kind == "cover" and job_id is not None:
+                        success, error = await self._process_cover(payload, job_id)
                     elif kind == "cutplan" and job_id is not None:
                         success, error = await self._process_cutplan(payload, job_id)
                     else:
@@ -695,9 +717,9 @@ class WorkerQueue:
         if job is None:
             return
 
-        # Subtitle jobs use a percent scale (total=100); a finished item means
-        # the whole job is done, so set 'done' to total instead of +1.
-        new_done = job.total if kind == "subtitle" else job.done + 1
+        # Subtitle and cover jobs use a percent scale (total=100); a finished
+        # item means the whole job is done, so set 'done' to total instead of +1.
+        new_done = job.total if kind in ("subtitle", "cover") else job.done + 1
         if success:
             self._repository.update_job(job_id, done=new_done)
         else:
@@ -709,7 +731,7 @@ class WorkerQueue:
                 self._repository.record_failed_item(JobFailedItem(
                     job_id=job_id, kind=kind, clip_id=payload, error=error,
                 ))
-            elif kind in ("subtitle", "cutplan"):
+            elif kind in ("subtitle", "cover", "cutplan"):
                 # These jobs record no retryable item (payload is not a
                 # ClipCandidate). A failed turn is re-driven by sending again.
                 pass
@@ -838,26 +860,7 @@ class WorkerQueue:
         logger.info("▶ Exporting subtitles for %s", req.video_path)
         self._emit({"type": "subtitle_started", "video": req.video_path})
 
-        # Throttle the real per-frame progress: only emit when the integer
-        # percent advances or ~300ms have elapsed, to avoid flooding DB/SSE.
-        last_pct = -1
-        last_t = 0.0
-
-        def on_progress(frac: float, stage: str | None = None) -> None:
-            nonlocal last_pct, last_t
-            if stage is not None:
-                self._subtitle_stage[job_id] = stage
-            pct = int(min(1.0, max(0.0, frac)) * 100)
-            now = time.monotonic()
-            if pct <= last_pct and (now - last_t) < 0.3:
-                return
-            last_pct = pct
-            last_t = now
-            if self._repository is not None:
-                self._repository.update_job(job_id, done=pct)
-            self._emit({
-                "type": "job_progress", "job_id": job_id, "done": pct, "total": 100,
-            })
+        on_progress = self._percent_reporter(job_id)
 
         try:
             paths = (
@@ -882,11 +885,66 @@ class WorkerQueue:
             self._emit({"type": "subtitle_error", "job_id": job_id, "error": str(exc)})
             return False, str(exc)
         finally:
-            self._subtitle_stage.pop(job_id, None)
+            self._job_stage.pop(job_id, None)
 
-    def get_subtitle_stage(self, job_id: int) -> str | None:
-        """Return the running subtitle job's current stage, if one was reported."""
-        return self._subtitle_stage.get(job_id)
+    def _percent_reporter(self, job_id: int) -> Callable[..., None]:
+        """``(fraction, stage)`` callback persisting a job's percentage.
+
+        Throttled: only when the integer percent advances, the stage changes or
+        ~300ms have elapsed, to avoid flooding DB/SSE.
+        """
+        last_pct = -1
+        last_t = 0.0
+
+        def on_progress(frac: float, stage: str | None = None) -> None:
+            nonlocal last_pct, last_t
+            changed = stage is not None and stage != self._job_stage.get(job_id)
+            if stage is not None:
+                self._job_stage[job_id] = stage
+            pct = int(min(1.0, max(0.0, frac)) * 100)
+            now = time.monotonic()
+            if pct <= last_pct and not changed and (now - last_t) < 0.3:
+                return
+            last_pct = pct
+            last_t = now
+            if self._repository is not None:
+                self._repository.update_job(job_id, done=pct)
+            self._emit({
+                "type": "job_progress", "job_id": job_id, "done": pct, "total": 100,
+            })
+
+        return on_progress
+
+    async def _process_cover(self, req: CoverRequest, job_id: int) -> tuple[bool, str | None]:
+        """Generate covers for one job.
+
+        Returns ``(success, error)`` — counters are updated by the caller.
+        """
+        logger.info("▶ Generating covers for %s", req.video_path)
+        try:
+            if self._cover_generator is None:
+                raise RuntimeError("cover generator is not available")
+            result: CoverResult = await asyncio.to_thread(
+                self._cover_generator.generate, req, self._percent_reporter(job_id),
+            )
+            self._cover_results[job_id] = result
+            logger.info("✓ %d cover(s) ready for %s", len(result.covers), req.video_path)
+            self._emit({"type": "cover_done", "job_id": job_id})
+            return True, None
+        except Exception as exc:  # noqa: BLE001 — error isolation
+            logger.error("✗ Cover generation failed for %s: %s", req.video_path, exc)
+            self._emit({"type": "cover_error", "job_id": job_id, "error": str(exc)})
+            return False, str(exc)
+        finally:
+            self._job_stage.pop(job_id, None)
+
+    def get_cover_result(self, job_id: int) -> CoverResult | None:
+        """Return the finished covers of *job_id*, if any."""
+        return self._cover_results.get(job_id)
+
+    def get_job_stage(self, job_id: int) -> str | None:
+        """Return a running subtitle / cover job's current stage, if reported."""
+        return self._job_stage.get(job_id)
 
     def get_subtitle_result(self, job_id: int) -> list[str] | None:
         """Return the exported subtitle file paths for *job_id*, if any."""

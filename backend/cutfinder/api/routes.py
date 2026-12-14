@@ -15,6 +15,10 @@ from typing import Any, AsyncIterator, Optional
 
 from fastapi import Request  # noqa: E402 — needed for dependency injection in closures
 
+from cutfinder.api.schemas import CoverExportRequest
+from cutfinder.domain.models import CoverRequest
+from cutfinder.pipeline.cover_generator import export_covers
+
 logger = _logging.getLogger(__name__)
 
 
@@ -253,7 +257,7 @@ def _build_router(ctx: Any) -> Any:
             "failed": getattr(job, 'failed', 0),
             "started_at": getattr(job, 'started_at', None),
             "stage": (
-                ctx.worker_queue.get_subtitle_stage(job_id) if ctx.worker_queue else None
+                ctx.worker_queue.get_job_stage(job_id) if ctx.worker_queue else None
             ),
         }
 
@@ -903,6 +907,48 @@ def _build_router(ctx: Any) -> Any:
 
         await proc.communicate()
         return {"status": "ok"}
+
+    # ── Cover generator (POST /covers) ──────────────────────
+    @router.post("/covers")
+    async def generate_covers(req: CoverRequest) -> dict[str, int]:
+        """Queue a cover-generation job for a finished video (read-only)."""
+        if ctx.worker_queue is None:
+            raise HTTPException(status_code=503, detail="Worker queue not available")
+        if not Path(req.video_path).is_file():
+            raise HTTPException(status_code=422, detail="video_path is not a file")
+        return {"job_id": await ctx.worker_queue.enqueue_cover(req)}
+
+    @router.get("/covers/{job_id}")
+    async def get_cover_result(job_id: int) -> dict[str, Any]:
+        """Return the status + rendered covers of a cover job."""
+        if ctx.repository is None:
+            raise HTTPException(status_code=503, detail="Catalog not available")
+        job = ctx.repository.get_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        result = ctx.worker_queue.get_cover_result(job_id) if ctx.worker_queue else None
+        return {
+            "job_id": job_id,
+            "status": job.status,
+            "source_height": result.source_height if result else 0,
+            "covers": [c.model_dump() for c in result.covers] if result else [],
+        }
+
+    @router.post("/covers/{job_id}/export")
+    async def export_cover_files(job_id: int, req: CoverExportRequest) -> dict[str, list[str]]:
+        """Copy rendered covers into a folder; existing files are never overwritten."""
+        result = ctx.worker_queue.get_cover_result(job_id) if ctx.worker_queue else None
+        if result is None:
+            raise HTTPException(status_code=404, detail="No covers for this job")
+        out_dir = Path(req.out_dir)
+        if not out_dir.is_dir():
+            raise HTTPException(status_code=422, detail="out_dir is not a directory")
+        items = [c for c in result.covers if req.indexes is None or c.index in req.indexes]
+        try:
+            written = export_covers(items, out_dir)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=410, detail="Cached covers were removed — generate again") from exc
+        return {"files": [str(p) for p in written]}
 
     return router
 

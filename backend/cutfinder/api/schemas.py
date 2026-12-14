@@ -142,6 +142,13 @@ class SubtitleExportRequest(BaseModel):
     min_cue_s: float = Field(default=2.0, ge=0, le=10)
 
 
+class CoverExportRequest(BaseModel):
+    """POST /covers/{job_id}/export body."""
+
+    out_dir: str = Field(..., min_length=1)
+    indexes: Optional[list[int]] = None  # None = every cover of the job
+
+
 class SubtitleExportResponse(BaseModel):
     job_id: int
 
