@@ -75,6 +75,14 @@ def test_plan_variants_differ_and_never_repeat_a_frame_within_a_cover() -> None:
         used = [background.frame, cut, *[s.frame for s in insets]]
         assert len(insets) == 3 and len(set(used)) == len(used)
     assert len({p[0].frame for p in plans}) == 3
+    insets = [s.frame for _, _, picks in plans for s in picks]
+    assert len(set(insets)) == len(insets)  # no inset repeats across covers
+
+
+def test_plan_variants_prefers_cutouts_from_different_moments() -> None:
+    scores = [FrameScore(frame=i * 30) for i in range(20)]
+    plans = plan_variants(scores, [100, 101, 300], 2)
+    assert [cut for _, cut, _ in plans] == [100, 300]
 
 
 def test_plan_variants_with_tiny_pool_still_returns_every_variant() -> None:

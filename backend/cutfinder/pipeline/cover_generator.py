@@ -103,46 +103,62 @@ def usable_mask(mask: SubjectMask | None) -> bool:
     return mask is not None and not mask.top and 0.08 <= mask.area <= 0.75
 
 
-def _rotated_pick(
-    ranked: list[FrameScore], variant: int, used: list[int], min_gap: int,
-) -> FrameScore | None:
-    """Best frame for *variant* that is at least *min_gap* seconds from *used*.
+def _near(frame: int, others: list[int], gap: int) -> bool:
+    return any(abs(frame - o) < gap for o in others)
 
-    Later variants start further down the ranking so they differ; when the pool
-    runs out the gap is dropped and frames repeat across variants.
+
+def _pick(
+    ranked: list[FrameScore], used: list[int], shown: list[int], gap: int,
+) -> FrameScore | None:
+    """Best frame away from this cover's (*used*) and earlier covers' (*shown*) frames.
+
+    When the pool runs out, first repeats across covers are allowed, then a
+    near neighbour within the cover — never the very same frame twice in one.
     """
-    if not ranked:
-        return None
-    start = variant % len(ranked)
-    order = ranked[start:] + ranked[:start]
-    for score in order:
-        if all(abs(score.frame - u) >= min_gap for u in used):
-            return score
-    return next((s for s in order if s.frame not in used), None)
+    for avoid in (used + shown, used):
+        for score in ranked:
+            if not _near(score.frame, avoid, gap):
+                return score
+    return next((s for s in ranked if s.frame not in used), None)
 
 
 def plan_variants(
     scores: list[FrameScore], cutouts: list[int], count: int,
 ) -> list[tuple[FrameScore, int | None, list[FrameScore]]]:
-    """``(background, cutout_frame, insets)`` for each variant.
+    """``(background, cutout_frame, insets)`` for each variant, different where possible.
 
     *cutouts* are frame indexes with a usable mask, best first.
     """
     by_scenic = sorted(scores, key=lambda s: -s.scenic)
     by_highlight = sorted(scores, key=lambda s: -s.highlight)
+    # Different moments first, so neighbouring variants don't show the same shot.
+    distinct: list[int] = []
+    for frame in cutouts:
+        if not _near(frame, distinct, 30):
+            distinct.append(frame)
+    ordered = distinct + [f for f in cutouts if f not in distinct]
+
     plans = []
+    backgrounds: list[int] = []
+    shown: list[int] = []
     for v in range(count):
-        cut = cutouts[v % len(cutouts)] if cutouts else None
+        cut = ordered[v % len(ordered)] if ordered else None
         used = [cut] if cut is not None else []
-        background = _rotated_pick(by_scenic, v, used, 8) or by_scenic[0]
+        # A scenic shot keeps a minute's distance from earlier backgrounds.
+        background = next(
+            (s for s in by_scenic if not _near(s.frame, backgrounds, 60) and not _near(s.frame, used, 8)),
+            None,
+        ) or _pick(by_scenic[v % len(by_scenic):] + by_scenic[:v % len(by_scenic)], used, [], 8) or by_scenic[0]
+        backgrounds.append(background.frame)
         used.append(background.frame)
         insets: list[FrameScore] = []
         for _ in range(INSET_COUNT):
-            pick = _rotated_pick(by_highlight, v * INSET_COUNT, used, 20)
+            pick = _pick(by_highlight, used, shown, 20)
             if pick is None:
                 break
             used.append(pick.frame)
             insets.append(pick)
+        shown += [s.frame for s in insets]
         plans.append((background, cut, insets))
     return plans
 
