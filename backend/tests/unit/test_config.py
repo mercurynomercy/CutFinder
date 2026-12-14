@@ -318,8 +318,8 @@ class TestPrefs:
         prefs = Prefs(library_path="/Users/john/Library/CutFinder")
 
         assert prefs.source_folders == []
-        assert prefs.text_model == "Qwen3.6-35B-A3B"
-        assert prefs.vision_model == "Qwen3-VL-8B"
+        assert prefs.text_model == "Qwen4-35B-A3B"
+        assert prefs.vision_model == "Qwen4-35B-A3B"
         assert prefs.whisper_model == "mlx-community/whisper-large-v3-mlx"
         assert prefs.extensions == [".mov", ".mp4", ".m4v"]
         assert prefs.broll_frame_count == 5
@@ -350,8 +350,8 @@ class TestPrefs:
             whisper_model="custom-whisper",
         )
 
-        assert prefs.text_model == "Qwen3.6-35B-A3B"
-        assert prefs.vision_model == "Qwen3-VL-8B"
+        assert prefs.text_model == "Qwen4-35B-A3B"
+        assert prefs.vision_model == "Qwen4-35B-A3B"
         assert prefs.whisper_model == "custom-whisper"
 
     def test_serialisation_round_trip(self) -> None:
@@ -402,7 +402,7 @@ class TestLoadConfig:
         assert config.prefs.broll_frame_count == 5
 
         # Defaults preserved for fields not in JSON
-        assert config.prefs.vision_model == "Qwen3-VL-8B"
+        assert config.prefs.vision_model == "Qwen4-35B-A3B"
         assert config.prefs.extensions == [".mov", ".mp4", ".m4v"]
 
     def test_missing_library_path_raises(
@@ -490,8 +490,8 @@ class TestSavePrefs:
 
         config = load_config(tmp_library.parent)
         assert config.prefs.extensions == [".mov", ".mp4", ".m4v"]
-        assert config.prefs.text_model == "Qwen3.6-35B-A3B"
-        assert config.prefs.vision_model == "Qwen3-VL-8B"
+        assert config.prefs.text_model == "Qwen4-35B-A3B"
+        assert config.prefs.vision_model == "Qwen4-35B-A3B"
 
     def test_save_prefs_empty_library_path_raises(
         self, monkeypatch: pytest.MonkeyPatch  # noqa: ARG002 — name used by convention

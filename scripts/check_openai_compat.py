@@ -1,8 +1,8 @@
 """Verify the OpenAI-compatible server is reachable and required models are loaded.
 
 Reads OPENAI_BASE_URL / OPENAI_API_KEY via CutFinder's config layer
-(`~/.cutfinder/config.json` > OS env var) and checks that
-both the text and vision models CutFinder needs are present.
+(`~/.cutfinder/config.json` > OS env var) and checks that CutFinder's
+required model — one multimodal model serving text + vision — is present.
 Exits non-zero with a clear message on any failure.
 
 Usage from CLI::
@@ -22,7 +22,7 @@ import cutfinder.config  # noqa: E401
 from cutfinder.config import resolve_env  # noqa: E402
 import httpx  # noqa: E402
 
-REQUIRED_MODELS = ["qwen3.6-35b-a3b", "qwen3-vl-8b"]
+REQUIRED_MODELS = ["qwen4-35b-a3b"]
 
 
 def _resolve_openai_config() -> Tuple[str, str]:

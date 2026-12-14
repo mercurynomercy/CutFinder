@@ -35,7 +35,7 @@ def _make_config(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     env.VISION_MODEL = ""
 
     prefs = MagicMock()
-    prefs.text_model = "Qwen3.6-35B-A3B"
+    prefs.text_model = "Qwen4-35B-A3B"
 
     config = MagicMock()
     config.env = env
@@ -233,7 +233,7 @@ class TestRequestParams:
         monkeypatch.setitem(__import__("sys").modules, "openai", MagicMock(OpenAI=client_cls))  # type: ignore[attr-defined]
 
         summarizer.summarize("test")
-        assert client_cls.return_value.chat.completions.create.call_args.kwargs["model"] == "Qwen3.6-35B-A3B"
+        assert client_cls.return_value.chat.completions.create.call_args.kwargs["model"] == "Qwen4-35B-A3B"
 
     def test_custom_model_override(self, monkeypatch):
         config = _make_config(monkeypatch)
@@ -602,7 +602,7 @@ class TestConfigIntegration:
         config = _make_config(monkeypatch)
         mod = __import__("cutfinder.adapters.openai_text", fromlist=["OpenAITextSummarizer"])
         s = mod.OpenAITextSummarizer(config)
-        assert s._model == "Qwen3.6-35B-A3B"
+        assert s._model == "Qwen4-35B-A3B"
 
     def test_custom_model_override(self, monkeypatch):
         config = _make_config(monkeypatch)

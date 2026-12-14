@@ -42,14 +42,14 @@ class OpenAITextSummarizer(Summarizer):
     config:
         Application-wide configuration containing the OpenAI-compatible endpoint and model settings.
     model:
-        Override the text model name from config defaults (``Qwen3.6-35B-A3B``).
+        Override the text model name from config defaults (``Qwen4-35B-A3B``).
         Useful when testing with a smaller model like ``"Qwen2.5-7B-Instruct"``.
 
     Examples
     --------
     >>> config = AppConfig(  # doctest: +SKIP
     ...     env=EnvSettings(OPENAI_BASE_URL="http://localhost:8000/v1", OPENAI_API_KEY="test-key"),
-    ...     prefs=Prefs(text_model="Qwen3.6-35B-A3B"),
+    ...     prefs=Prefs(text_model="Qwen4-35B-A3B"),
     ... )
     >>> summarizer = OpenAITextSummarizer(config)  # doctest: +SKIP
     """

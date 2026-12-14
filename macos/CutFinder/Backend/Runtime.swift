@@ -253,8 +253,11 @@ nonisolated enum ModelServerProbe {
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = obj["data"] as? [[String: Any]] else { return .unreachable }
         let ids = Set(list.compactMap { $0["id"] as? String })
-        let required = [cfg["TEXT_MODEL"] as? String ?? "Qwen3.6-35B-A3B",
-                        cfg["VISION_MODEL"] as? String ?? "Qwen3-VL-8B-Instruct"].filter { !$0.isEmpty }
+        // Both fields default to one multimodal model — dedupe before reporting.
+        let configured = [cfg["TEXT_MODEL"] as? String ?? "Qwen4-35B-A3B",
+                          cfg["VISION_MODEL"] as? String ?? "Qwen4-35B-A3B"].filter { !$0.isEmpty }
+        var seen = Set<String>()
+        let required = configured.filter { seen.insert($0).inserted }
         let missing = required.filter { !ids.contains($0) }
         return missing.isEmpty ? .ready : .missingModels(missing)
     }

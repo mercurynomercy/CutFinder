@@ -57,7 +57,7 @@ def vision_tagger(tmp_path_factory):
     from cutfinder.config import AppConfig, Prefs
     config = AppConfig(
         env=resolve_env(),
-        prefs=Prefs(vision_model="Qwen3-VL-8B"),
+        prefs=Prefs(vision_model="Qwen4-35B-A3B"),
     )
 
     return OpenAIVisionTagger(config)

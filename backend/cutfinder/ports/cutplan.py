@@ -4,7 +4,7 @@ Three interfaces the :class:`~cutfinder.cutplan.director.CutDirector` depends
 on — all injectable so the loop runs in unit tests with no real models:
 
 * :class:`FootageRetriever` — read-only catalog search + per-clip detail.
-* :class:`BrollInspector` — live Qwen3-VL look at a B-roll clip's frames.
+* :class:`BrollInspector` — live vision-model look at a B-roll clip's frames.
 * :class:`LLMAgentClient` — one tool-calling step against the text model.
 
 The small ``ToolCall`` / ``AgentStep`` carriers are plain frozen dataclasses so
@@ -70,14 +70,14 @@ class FootageRetriever(Protocol):
 
 
 class BrollInspector(Protocol):
-    """Live visual check of a B-roll clip (samples frames → Qwen3-VL)."""
+    """Live visual check of a B-roll clip (samples frames → vision model)."""
 
     def inspect_broll(self, clip_id: int) -> VisionResult | None:
         """Describe a B-roll clip's actual frames, or ``None`` if unavailable."""
 
 
 class LLMAgentClient(Protocol):
-    """Text-model access for the director (Qwen3.6 via an OpenAI-compatible server)."""
+    """Text-model access for the director (Qwen4 via an OpenAI-compatible server)."""
 
     def run(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]],

@@ -117,11 +117,11 @@ class EnvSettings(BaseSettings):
     # Default model names — overridable via global config (settings UI) or env.
     TEXT_MODEL: str = Field(
         default="",
-        description="Default text model for A-roll summary + tags (e.g. Qwen3.6-35B-A3B).",
+        description="Default text model for A-roll summary + tags (e.g. Qwen4-35B-A3B).",
     )
     VISION_MODEL: str = Field(
         default="",
-        description="Default vision model for B-roll visual tags (e.g. Qwen3-VL-8B).",
+        description="Default vision model for B-roll visual tags (e.g. Qwen4-35B-A3B).",
     )
 
 
@@ -257,8 +257,8 @@ def resolve_env() -> EnvSettings:
 
 _DEFAULT_EXTENSIONS: list[str] = [".mov", ".mp4", ".m4v"]
 _DEFAULT_PHOTO_EXTENSIONS: list[str] = [".jpg", ".jpeg", ".png", ".heic"]
-_DEFAULT_TEXT_MODEL: str = "Qwen3.6-35B-A3B"
-_DEFAULT_VISION_MODEL: str = "Qwen3-VL-8B"
+_DEFAULT_TEXT_MODEL: str = "Qwen4-35B-A3B"
+_DEFAULT_VISION_MODEL: str = "Qwen4-35B-A3B"
 _DEFAULT_WHISPER_MODEL: str = "mlx-community/whisper-large-v3-mlx"
 _DEFAULT_QWEN_ASR_MODEL: str = "mlx-community/Qwen3-ASR-1.7B-8bit"
 _DEFAULT_QWEN_ALIGNER_MODEL: str = "mlx-community/Qwen3-ForcedAligner-0.6B-8bit"
@@ -313,9 +313,9 @@ class Prefs(BaseModel, frozen=True):
     cut_director_mode: Literal["agent", "staged"] = "agent"
     # Max tool-calling rounds before the loop force-finalizes the current draft.
     cut_max_tool_rounds: int = Field(default=24, ge=1, le=200)
-    # Max live inspect_broll (Qwen3-VL) calls per generation; 0 = unlimited.
-    # Tunable because text/vision interleaving makes the server swap models (slow) —
-    # weak machines should cap it, strong machines can open it up.
+    # Max live inspect_broll (vision model) calls per generation; 0 = unlimited.
+    # Tunable because live frame inspection adds latency — weak machines should
+    # cap it, strong machines can open it up.
     cut_vision_budget: int = Field(default=6, ge=0)
     # Default aspect ratio when the user doesn't state one in chat.
     cut_default_aspect_ratio: str = "16:9"
@@ -329,7 +329,7 @@ class Prefs(BaseModel, frozen=True):
     # reorder by narrative/theme.
     cut_timeline_order: Literal["strict", "free"] = "strict"
     # Per-shooting-date catalog size caps (characters), fed to the day generator.
-    # The Qwen3.6 text model takes a 260k-token context, so these are generous on
+    # The Qwen4 model's context window is large, so these are generous on
     # purpose — they exist to bound local prefill cost/RAM, not to truncate.
     # Counted as real tokens (via the server's /messages/count_tokens), not characters.
     # lean = agent mode (one short line per clip, transcripts fetched on demand);

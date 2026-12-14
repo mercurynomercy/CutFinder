@@ -49,14 +49,14 @@ class OpenAIVisionTagger(VisionTagger):
     config:
         Application-wide configuration containing the OpenAI-compatible endpoint and model settings.
     model:
-        Override the vision model name from config defaults (``Qwen3-VL-8B``).
+        Override the vision model name from config defaults (``Qwen4-35B-A3B``).
         Useful when testing with a smaller model.
 
     Examples
     --------
     >>> config = AppConfig(  # doctest: +SKIP
     ...     env=EnvSettings(OPENAI_BASE_URL="http://localhost:8000/v1", OPENAI_API_KEY="test-key"),
-    ...     prefs=Prefs(vision_model="Qwen3-VL-8B"),
+    ...     prefs=Prefs(vision_model="Qwen4-35B-A3B"),
     ... )
     >>> tagger = OpenAIVisionTagger(config)  # doctest: +SKIP
     """

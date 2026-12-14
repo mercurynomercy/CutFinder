@@ -194,7 +194,9 @@ def _build_router(
         except Exception as exc:  # noqa: BLE001 — surface the server's error verbatim
             return {"ok": False, "error": str(exc)}
 
-        expected = [m for m in (text_model, vision_model) if m]
+        # Dedupe: text_model and vision_model both default to one multimodal
+        # model, so the same name would otherwise be listed twice when missing.
+        expected = list(dict.fromkeys(m for m in (text_model, vision_model) if m))
         missing = [m for m in expected if m not in models]
         return {"ok": True, "models": models, "missing": missing}
 

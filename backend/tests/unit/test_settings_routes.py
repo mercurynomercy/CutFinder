@@ -37,13 +37,13 @@ def _client(env, models_result=None, raise_exc=None):
 ENV = {
     "OPENAI_BASE_URL": "http://localhost:1235/v1",
     "OPENAI_API_KEY": "stored-key",
-    "TEXT_MODEL": "Qwen3.6-35B-A3B",
-    "VISION_MODEL": "Qwen3-VL-8B",
+    "TEXT_MODEL": "Qwen4-35B-A3B",
+    "VISION_MODEL": "Qwen4-35B-A3B",
 }
 
 
 def test_test_connection_ok_uses_stored_key_when_blank():
-    client, fake = _client(ENV, models_result=["Qwen3.6-35B-A3B", "Qwen3-VL-8B"])
+    client, fake = _client(ENV, models_result=["Qwen4-35B-A3B"])
     with mock.patch("cutfinder.adapters.openai_check.check_openai_compat", side_effect=fake) as m:
         r = client.post("/api/settings/openai/test", json={})
     assert r.status_code == 200
@@ -55,12 +55,14 @@ def test_test_connection_ok_uses_stored_key_when_blank():
 
 
 def test_test_connection_reports_missing_model():
-    client, fake = _client(ENV, models_result=["Qwen3.6-35B-A3B"])
+    # Both model fields default to the same multimodal model — a server
+    # without it must report the name once, not twice.
+    client, fake = _client(ENV, models_result=[])
     with mock.patch("cutfinder.adapters.openai_check.check_openai_compat", side_effect=fake):
         r = client.post("/api/settings/openai/test", json={})
     body = r.json()
     assert body["ok"] is True
-    assert body["missing"] == ["Qwen3-VL-8B"]
+    assert body["missing"] == ["Qwen4-35B-A3B"]
 
 
 def test_test_connection_surfaces_auth_error():

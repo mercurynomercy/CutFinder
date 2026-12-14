@@ -1,9 +1,9 @@
 """CatalogBrollInspector — live visual check of a B-roll clip.
 
 Samples frames from the clip's video and sends them to the vision model
-(Qwen3-VL) so the director can confirm what's actually on screen when stored
-text metadata isn't enough. Read-only; any failure returns ``None`` so the
-loop falls back to text.
+(Qwen4-35B-A3B by default) so the director can confirm what's actually on
+screen when stored text metadata isn't enough. Read-only; any failure returns
+``None`` so the loop falls back to text.
 """
 
 from __future__ import annotations

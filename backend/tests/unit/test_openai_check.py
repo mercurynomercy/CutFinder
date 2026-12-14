@@ -59,16 +59,16 @@ def stderr_capture(monkeypatch):
 
 class TestCheckOpenAICompatOk:
     def test_returns_sorted_model_ids(self):
-        models = ["Qwen3-VL-8B-Instruct", "gpt-4o-mini", "Qwen3.6-35B-A3B"]
+        models = ["gpt-4o-mini", "Qwen4-35B-A3B"]
         result = _call_check(models)  # type: ignore[no-untyped-call]
-        assert result == ["Qwen3-VL-8B-Instruct", "Qwen3.6-35B-A3B", "gpt-4o-mini"]
+        assert result == ["Qwen4-35B-A3B", "gpt-4o-mini"]
 
     def test_empty_model_list(self):
         result = _call_check([])  # type: ignore[no-untyped-call]
         assert result == []
 
     def test_with_expected_models_present(self):
-        models = ["Qwen3-VL-8B-Instruct", "Qwen3.6-35B-A3B"]
+        models = ["Qwen4-35B-A3B"]
         import cutfinder.adapters.openai_check as mod
 
         client = _make_client(models)  # type: ignore[no-untyped-call]
@@ -80,9 +80,9 @@ class TestCheckOpenAICompatOk:
             result = mod.check_openai_compat(
                 base_url="http://localhost:8000/v1",
                 api_key="test-key",
-                expected_models=["Qwen3.6-35B-A3B"],
+                expected_models=["Qwen4-35B-A3B"],
             )
-        assert result == ["Qwen3-VL-8B-Instruct", "Qwen3.6-35B-A3B"]
+        assert result == ["Qwen4-35B-A3B"]
 
 
 class TestEmptyApiKey:
@@ -106,7 +106,7 @@ class TestHttpErrors:
         import cutfinder.adapters.openai_check as mod
 
         client = _make_client(  # type: ignore[no-untyped-call]
-            ["Qwen3.6-35B-A3B"], side_effect=httpx.ConnectError("Connection refused")
+            ["Qwen4-35B-A3B"], side_effect=httpx.ConnectError("Connection refused")
         )
 
         def mock_get(url, **kwargs):

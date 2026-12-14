@@ -163,8 +163,8 @@ class SearchResponse(BaseModel):
 class PrefsOut(BaseModel):
     source_folders: list[str] = []
     library_path: Optional[str] = None
-    text_model: str = "Qwen3.6-35B-A3B"
-    vision_model: str = "Qwen3-VL-8B-Instruct"
+    text_model: str = "Qwen4-35B-A3B"
+    vision_model: str = "Qwen4-35B-A3B"
     whisper_model: str = "mlx-community/whisper-large-v3-mlx"
     extensions: list[str] = [".mp4", ".mov"]
     broll_frame_count: int = 5

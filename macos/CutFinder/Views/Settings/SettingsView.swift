@@ -93,8 +93,8 @@ struct SettingsView: View {
                     TextField("Base URL", text: p.OPENAI_BASE_URL, prompt: Text("http://localhost:8000/v1"))
                     SecureField("API 密钥", text: $apiKeyInput,
                                 prompt: Text(p.wrappedValue.OPENAI_API_KEY.isEmpty ? "sk-…" : "已配置（留空则保持不变）"))
-                    TextField("文本模型（A-roll 简介）", text: p.TEXT_MODEL, prompt: Text("Qwen3.6-35B-A3B"))
-                    TextField("视觉模型（B-roll 打标）", text: p.VISION_MODEL, prompt: Text("Qwen3-VL-8B-Instruct"))
+                    TextField("文本模型（A-roll 简介）", text: p.TEXT_MODEL, prompt: Text("Qwen4-35B-A3B"))
+                    TextField("视觉模型（B-roll 打标）", text: p.VISION_MODEL, prompt: Text("Qwen4-35B-A3B"))
                     HStack {
                         testResult
                         Spacer()

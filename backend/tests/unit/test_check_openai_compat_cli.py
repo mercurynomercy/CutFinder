@@ -139,7 +139,7 @@ class TestIntegration:
         def handler(request):
             captured_request["url"] = str(request.url)
             captured_request["auth"] = request.headers.get("Authorization", "")
-            return httpx.Response(200, json={"data": [{"id": m} for m in ["Qwen3.6-35B-A3B", "Qwen3-VL-8B-Instruct"]]})
+            return httpx.Response(200, json={"data": [{"id": m} for m in ["Qwen4-35B-A3B"]]})
 
         write_global_cfg({"OPENAI_BASE_URL": "http://localhost:8099/v1", "OPENAI_API_KEY": "test-key"})
         monkeypatch.delenv("OPENAI_BASE_URL", raising=False)

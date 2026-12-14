@@ -45,7 +45,7 @@ def check_openai_compat(
     Examples
     --------
     >>> check_openai_compat("http://localhost:8000/v1", "test-key")  # doctest: +SKIP
-    ['model-1', 'Qwen3.6-35B-A3B']
+    ['model-1', 'Qwen4-35B-A3B']
     """
 
     if not api_key:

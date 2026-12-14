@@ -41,7 +41,7 @@ def _make_config(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     env.VISION_MODEL = ""
 
     prefs = MagicMock()
-    prefs.vision_model = "Qwen3-VL-8B"
+    prefs.vision_model = "Qwen4-35B-A3B"
 
     config = MagicMock()
     config.env = env
@@ -157,7 +157,7 @@ class TestPromptVerification:
         # Verify the call was made with correct model
         mock_client_cls.return_value.chat.completions.create.assert_called_once()
         kwargs = mock_client_cls.return_value.chat.completions.create.call_args[1]
-        assert kwargs["model"] == "Qwen3-VL-8B"
+        assert kwargs["model"] == "Qwen4-35B-A3B"
 
         # Verify content is a list (multi-modal message)
         messages = kwargs["messages"]
@@ -199,7 +199,7 @@ class TestRequestParams:
         tagger.describe(frames)
 
         kwargs = mock_client_cls.return_value.chat.completions.create.call_args[1]
-        assert kwargs["model"] == "Qwen3-VL-8B"
+        assert kwargs["model"] == "Qwen4-35B-A3B"
 
     def test_model_override_in_constructor(self, monkeypatch):
         """Passing model= overrides the config default."""
