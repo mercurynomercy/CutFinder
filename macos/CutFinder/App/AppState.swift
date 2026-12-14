@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 enum NavTab: Int, CaseIterable, Identifiable {
-    case library = 1, jobs, cutplan, subtitles, logs
+    case library = 1, jobs, cutplan, subtitles, logs, covers
     var id: Int { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum NavTab: Int, CaseIterable, Identifiable {
         case .cutplan: String(localized: "粗剪导演")
         case .subtitles: String(localized: "字幕导出")
         case .logs: String(localized: "后端日志")
+        case .covers: String(localized: "封面生成")
         }
     }
 
@@ -23,6 +24,7 @@ enum NavTab: Int, CaseIterable, Identifiable {
         case .cutplan: "scissors"
         case .subtitles: "captions.bubble"
         case .logs: "text.alignleft"
+        case .covers: "photo.on.rectangle.angled"
         }
     }
 }
@@ -55,6 +57,7 @@ final class AppState {
     let cut = CutplanModel()
     var showCutSettings = false
     let subtitles = SubtitlesModel()
+    let covers = CoversModel()
     var toast: AppNotification? {
         didSet {
             guard let t = toast else { return }
@@ -87,7 +90,7 @@ final class AppState {
 
     var api: APIClient { APIClient(baseURL: backend.baseURL) }
 
-    var activeJob: JobItem? { jobs.first { $0.isActive && $0.kind != "subtitle" } }
+    var activeJob: JobItem? { jobs.first { $0.isActive && $0.kind != "subtitle" && $0.kind != "cover" } }
 
     // MARK: Lifecycle
 

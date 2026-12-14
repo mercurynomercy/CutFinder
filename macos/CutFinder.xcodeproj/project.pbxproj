@@ -10,6 +10,7 @@
 		0771A939BE4D09D0BEEDA392 /* ClipCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39F59F4FC9FA20CF89FD077F /* ClipCard.swift */; };
 		1D129DDFD315237B20E651A7 /* SubtitlesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */; };
 		28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2406478ABB7258A120CA92E7 /* IconRail.swift */; };
+		34CA15D7E25B9A0F6A5F1DAF /* CoversView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7CD10AD7B22BEFB5BD49C4B /* CoversView.swift */; };
 		371E547E6D67367ADE892B1E /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40D1E5C2E385D2853C5B2D5C /* AppLanguage.swift */; };
 		3AA60A7F57078FF738DF835D /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986A7DBB0556DD5C530F1A71 /* RootView.swift */; };
 		413B6B77EC3B95998ADD1DEB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B23E79DF0CC9406F0E5954DB /* Localizable.xcstrings */; };
@@ -77,6 +78,7 @@
 		D6D85F3D61FDFB70AC162671 /* Runtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Runtime.swift; sourceTree = "<group>"; };
 		DACF7207FCE504A24265ED20 /* DebugHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugHooks.swift; sourceTree = "<group>"; };
 		E70F07958655F20C7328509F /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E7CD10AD7B22BEFB5BD49C4B /* CoversView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoversView.swift; sourceTree = "<group>"; };
 		FA38A0208FFDCE8EA891810C /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -86,6 +88,7 @@
 			children = (
 				986A7DBB0556DD5C530F1A71 /* RootView.swift */,
 				C856AB71319D6C3EEBAA089C /* Common */,
+				33D7F8CF606E67FDB7DD32C1 /* Covers */,
 				B6BB28D875C1623270EFA9E8 /* Cutplan */,
 				F8DBC3C9AFC91F50F5551968 /* Detail */,
 				352639B3670F857EE9FB7C6F /* Jobs */,
@@ -129,6 +132,14 @@
 				90E27AFB5ECEF947F8707D10 /* CutFinderUITests.swift */,
 			);
 			path = CutFinderUITests;
+			sourceTree = "<group>";
+		};
+		33D7F8CF606E67FDB7DD32C1 /* Covers */ = {
+			isa = PBXGroup;
+			children = (
+				E7CD10AD7B22BEFB5BD49C4B /* CoversView.swift */,
+			);
+			path = Covers;
 			sourceTree = "<group>";
 		};
 		352639B3670F857EE9FB7C6F /* Jobs */ = {
@@ -375,6 +386,7 @@
 				0771A939BE4D09D0BEEDA392 /* ClipCard.swift in Sources */,
 				C0284580154CAD9B8DFDA1A4 /* ClipInspector.swift in Sources */,
 				9F52B2653291289B250AED7E /* Components.swift in Sources */,
+				34CA15D7E25B9A0F6A5F1DAF /* CoversView.swift in Sources */,
 				49E30DE486BBABC11993E870 /* CutFinderApp.swift in Sources */,
 				706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */,
 				D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */,

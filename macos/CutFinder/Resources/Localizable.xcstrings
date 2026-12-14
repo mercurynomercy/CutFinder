@@ -3308,6 +3308,358 @@
           }
         }
       }
+    },
+    "1–%lld 张": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1–%lld covers"
+          }
+        }
+      }
+    },
+    "2560×1440 由 %@p 画面放大得到，清晰度有限。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The 2560×1440 files are upscaled from %@p footage, so they are not fully sharp."
+          }
+        }
+      }
+    },
+    "AI 起标题中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI writing titles…"
+          }
+        }
+      }
+    },
+    "AI 选图中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI picking shots…"
+          }
+        }
+      }
+    },
+    "主标题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title"
+          }
+        }
+      }
+    },
+    "副标题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtitle"
+          }
+        }
+      }
+    },
+    "可不填": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        }
+      }
+    },
+    "可不填，例如：轮渡&看海步道&部队火锅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional, e.g. Ferry&Coastal walk&Army stew"
+          }
+        }
+      }
+    },
+    "全部导出…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export all…"
+          }
+        }
+      }
+    },
+    "关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "导出…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export…"
+          }
+        }
+      }
+    },
+    "封面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover"
+          }
+        }
+      }
+    },
+    "封面生成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover generator"
+          }
+        }
+      }
+    },
+    "封面设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover options"
+          }
+        }
+      }
+    },
+    "合成封面中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Composing covers…"
+          }
+        }
+      }
+    },
+    "已导出 %lld 个文件": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file exported"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files exported"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "抠图中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cutting out the subject…"
+          }
+        }
+      }
+    },
+    "抽帧中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sampling frames…"
+          }
+        }
+      }
+    },
+    "排队中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued…"
+          }
+        }
+      }
+    },
+    "未找到合适的人物抠图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No suitable person to cut out"
+          }
+        }
+      }
+    },
+    "没填的标题由 AI 根据视频语音来写（需要先转写，长视频要多等几分钟）；填了的原样使用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titles you leave empty are written by AI from the speech in the video (this needs a transcription, a few extra minutes for long videos). Titles you type are used as they are."
+          }
+        }
+      }
+    },
+    "点击放大预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to enlarge"
+          }
+        }
+      }
+    },
+    "生成失败。可在「后端日志」查看详情。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation failed. See Engine logs for details."
+          }
+        }
+      }
+    },
+    "生成失败：%@。可在「后端日志」查看详情。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation failed: %@. See Engine logs for details."
+          }
+        }
+      }
+    },
+    "生成封面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate covers"
+          }
+        }
+      }
+    },
+    "生成数量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Variants"
+          }
+        }
+      }
+    },
+    "生成结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Results"
+          }
+        }
+      }
+    },
+    "请先在「素材库」中选择素材库文件夹。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a library folder in Library first."
+          }
+        }
+      }
+    },
+    "转写语音（用于起标题）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing speech (for the titles)…"
+          }
+        }
+      }
+    },
+    "过滤带字幕和日期的画面…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipping frames with subtitles or date stamps…"
+          }
+        }
+      }
+    },
+    "这批封面已失效（服务重启或缓存已清理），请重新生成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These covers are gone (the engine restarted or the cache was cleared). Generate them again."
+          }
+        }
+      }
+    },
+    "选择剪好的成片，CutFinder 会在本地抽帧、挑图、抠图并拼出 16:9 封面（1280×720 与 2560×1440，PNG + JPG）。原视频只读，不会被修改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a finished video. CutFinder samples frames, picks shots, cuts out the subject and composes 16:9 covers on this Mac (1280×720 and 2560×1440, PNG + JPG). The video is only read, never modified."
+          }
+        }
+      }
+    },
+    "选择封面导出文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder for the covers"
+          }
+        }
+      }
+    },
+    "选择要做封面的成片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the finished video for the covers"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

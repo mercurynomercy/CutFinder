@@ -90,6 +90,18 @@ nonisolated struct APIClient: Sendable {
     func subtitleModelReady() async throws -> Bool { (try await get("subtitles/model-ready") as ModelReady).ready }
     func subtitleResult(_ jobID: Int) async throws -> SubtitleResult { try await get("subtitles/\(jobID)") }
 
+    // MARK: Covers
+
+    func generateCovers(video: String, count: Int, title: String, subtitle: String) async throws -> JobRef {
+        try await decode(send("POST", "covers", body: ["video_path": video, "count": count, "title": title, "subtitle": subtitle]))
+    }
+    func coverResult(_ jobID: Int) async throws -> CoverResult { try await get("covers/\(jobID)") }
+    func exportCovers(_ jobID: Int, outDir: String, indexes: [Int]?) async throws -> [String] {
+        var body: [String: Any] = ["out_dir": outDir]
+        if let indexes { body["indexes"] = indexes }
+        return (try await decode(send("POST", "covers/\(jobID)/export", body: body)) as CoverExport).files
+    }
+
     /// Absolute URL for a backend-relative path such as `/api/clips/3/thumbnail`.
     func absolute(_ path: String) -> URL { URL(string: path, relativeTo: baseURL)?.absoluteURL ?? baseURL }
 

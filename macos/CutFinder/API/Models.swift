@@ -114,6 +114,7 @@ nonisolated struct JobItem: Codable, Identifiable, Hashable, Sendable {
         case "keyframes": String(localized: "关键帧")
         case "subtitle": String(localized: "字幕")
         case "cutplan": String(localized: "粗剪")
+        case "cover": String(localized: "封面")
         default: kind ?? "—"
         }
     }
@@ -343,6 +344,26 @@ nonisolated struct SubtitleResult: Codable, Sendable {
 }
 
 nonisolated struct ModelReady: Codable, Sendable { var ready: Bool }
+
+// MARK: - Covers
+
+nonisolated struct CoverItem: Codable, Identifiable, Sendable {
+    var index: Int
+    var title: String
+    var subtitle: String
+    var preview_path: String
+    var has_cutout: Bool
+    var id: Int { index }
+}
+
+nonisolated struct CoverResult: Codable, Sendable {
+    var job_id: Int
+    var status: String
+    var source_height: Int
+    var covers: [CoverItem]
+}
+
+nonisolated struct CoverExport: Codable, Sendable { var files: [String] }
 
 // MARK: - Dates
 

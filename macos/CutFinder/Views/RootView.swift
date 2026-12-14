@@ -47,6 +47,7 @@ struct RootView: View {
             case .logs: LogsView()
             case .cutplan: CutplanView()
             case .subtitles: SubtitlesView()
+            case .covers: CoversView()
             }
         }
     }

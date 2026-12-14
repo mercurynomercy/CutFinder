@@ -97,7 +97,7 @@ private struct JobRow: View {
             Text(Fmt.dateTime(job.started_at)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.text3).lineLimit(1).fixedSize()
 
             HStack(spacing: 4) {
-                if job.status == "paused" && job.kind != "reanalyze" {
+                if job.status == "paused" && job.kind != "reanalyze" && job.kind != "cover" {
                     Button("继续") { act { try await app.api.resumeJob(job.id) } }.buttonStyle(.ghost)
                 }
                 if job.failed > 0 {
