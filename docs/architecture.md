@@ -50,9 +50,9 @@ flowchart TB
   end
 
   subgraph SRV["OpenAI 兼容推理服务器 · localhost（OMLX / LM Studio / Ollama / vLLM）"]
-    EP["POST /v1/chat/completions<br/>OPENAI_BASE_URL / API_KEY · 换 model 名切换"]
-    M1["Qwen3.6-35B-A3B → A-roll 摘要+标签"]
-    M2["Qwen3-VL-8B-Instruct → B-roll 视觉标签"]
+    EP["POST /v1/chat/completions<br/>OPENAI_BASE_URL / API_KEY · 按 model 名路由（文本/视觉默认同一模型）"]
+    M1["Qwen4-35B-A3B → A-roll 摘要+标签"]
+    M2["Qwen4-35B-A3B → B-roll 视觉标签（同一多模态模型）"]
     MEM["显存调度：LRU 换入换出 · pinning · per-model TTL"]
   end
 
@@ -89,9 +89,9 @@ flowchart LR
   PR --> TH["ffmpeg 缩略图"]
   TH --> V{"Silero VAD 有声?"}
   V -- 有声 A-roll --> TR["转录（whisper / qwen-ASR+对齐）"]
-  TR --> SU["Qwen3.6 摘要 + 中文标签"]
+  TR --> SU["Qwen4 摘要 + 中文标签"]
   V -- 无声 B-roll --> KF["关键帧抽取"]
-  KF --> VL["Qwen3-VL 视觉标签 + 描述"]
+  KF --> VL["Qwen4 视觉标签 + 描述"]
   SU & VL --> DB[("写入 catalog.sqlite")]
   DB --> CP["copy2 副本 →<br/>&lt;library&gt;/YYYY-MM-DD/{A-roll,B-roll}/"]
 ```

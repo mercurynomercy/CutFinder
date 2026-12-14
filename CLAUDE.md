@@ -109,11 +109,12 @@ These come directly from the user and override convenience:
 
 ### Model serving — this is the part that requires care
 
-Text and vision models are **both served by a local OpenAI-compatible server** — any server that exposes the standard `/chat/completions` API works (OMLX at github.com/jundot/omlx is the reference implementation this project was built against; LM Studio, Ollama's OpenAI-compat endpoint, and vLLM are also fine). The endpoint and key are configured via `OPENAI_BASE_URL`/`OPENAI_API_KEY` in Settings (or `~/.cutfinder/config.json`). Models are *not* run as separate mlx-vlm processes — you call the same `/chat/completions` endpoint and switch via the `model` name.
+Text and vision are **served by a local OpenAI-compatible server** — any server that exposes the standard `/chat/completions` API works (OMLX at github.com/jundot/omlx is the reference implementation this project was built against; LM Studio, Ollama's OpenAI-compat endpoint, and vLLM are also fine). The endpoint and key are configured via `OPENAI_BASE_URL`/`OPENAI_API_KEY` in Settings (or `~/.cutfinder/config.json`). Models are *not* run as separate mlx-vlm processes — you call the same `/chat/completions` endpoint, by default with the one multimodal model name for both roles.
 
-- **A-roll text summary + tags:** `Qwen3.6-35B-A3B` (MoE; used here in a text-only role for A-roll summarization — note the model itself is actually multimodal/vision-capable per its model card, CutFinder just doesn't route images to it).
-- **B-roll visual tags + description:** `Qwen3-VL-8B-Instruct` (vision; send extracted frames as base64 images using the standard OpenAI vision message format).
-- The server should handle load/unload and memory (LRU eviction, model pinning, per-model TTL) so both models can be configured to coexist — OMLX does this.
+- **A-roll text summary + tags:** the multimodal model in its text role — `Qwen4-35B-A3B` by default.
+- **B-roll visual tags + description:** the same model in its vision role — send extracted frames as base64 images using the standard OpenAI vision message format.
+- **One model, two settings fields:** `text_model` and `vision_model` stay separate (keep them separate; don't merge) but both default to `Qwen4-35B-A3B` — one multimodal model now serves all text AND vision work. Qwen3-VL (any size) and Qwen3.6-35B-A3B are no longer used.
+- The server should handle load/unload and memory (LRU eviction, model pinning, per-model TTL) — OMLX does this.
 
 **Speech is the exception (the server does not serve audio):** A-roll transcription runs as a **separate local process**, selectable via the machine-global `transcription_engine` pref (Settings → Speech engine). One choice governs *all* A-roll speech work — catalog transcription, keyframe reasoning over the stored transcript, and subtitle export:
 - **`whisper`** — `mlx-whisper` large-v3 (default `mlx-community/whisper-large-v3-mlx`). See `adapters/mlx_whisper.py`.
@@ -124,8 +125,8 @@ A/B classification uses a lightweight **Silero VAD** speech-presence check, also
 ### Per-clip pipeline
 
 Scan source folder(s) → dedup by fingerprint → ffprobe metadata + ffmpeg thumbnail → Silero VAD speech check:
-- **Speech present → A-roll:** the configured speech engine produces the full transcript (stored) → Qwen3.6 (via the OpenAI-compatible server) summary + tags.
-- **No speech → B-roll:** ffmpeg keyframes → Qwen3-VL (via the OpenAI-compatible server, base64) visual tags + description.
+- **Speech present → A-roll:** the configured speech engine produces the full transcript (stored) → Qwen4 (via the OpenAI-compatible server) summary + tags.
+- **No speech → B-roll:** ffmpeg keyframes → Qwen4 (via the OpenAI-compatible server, base64) visual tags + description.
 
 Then write metadata/type/summary/tags/transcript/thumbnail path to SQLite and copy the original into the dated library folder. A/B verdicts and tags are AI-generated but **user-correctable**, and corrections are remembered.
 

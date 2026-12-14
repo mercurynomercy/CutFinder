@@ -222,10 +222,10 @@
   <rect class="ib" x="76" y="826" width="628" height="34" fill="#ffffff" stroke="#fdba74"/>
   <text class="boxb" x="88" y="848">POST /v1/chat/completions · OPENAI_BASE_URL / OPENAI_API_KEY（Settings 或 ~/.cutfinder/config.json）</text>
   <rect class="ib" x="76" y="866" width="628" height="30" fill="#fff7ed" stroke="#fdba74"/>
-  <text class="boxb" x="88" y="886">Qwen3.6-35B-A3B — A-roll 文本摘要 + 中文标签（只用文本能力）</text>
+  <text class="boxb" x="88" y="886">Qwen4-35B-A3B — A-roll 文本摘要 + 中文标签（多模态 · 文本角色）</text>
   <rect class="ib" x="76" y="902" width="628" height="30" fill="#fff7ed" stroke="#fdba74"/>
-  <text class="boxb" x="88" y="922">Qwen3-VL-8B-Instruct — B-roll 视觉标签 + 画面描述（同端点，换 model 名）</text>
-  <text class="tiny" x="76" y="950" fill="#9a3412">服务器负责显存调度：LRU 换入换出 · 模型 pinning · per-model TTL，两模型可共存</text>
+  <text class="boxb" x="88" y="922">Qwen4-35B-A3B — B-roll 视觉标签 + 画面描述（同端点 · 与文本同一模型）</text>
+  <text class="tiny" x="76" y="950" fill="#9a3412">服务器负责显存调度：LRU 换入换出 · 模型 pinning · per-model TTL，文本+视觉共用一个模型</text>
 
   <rect class="pnl" x="750" y="792" width="750" height="150" fill="#dcfce7" stroke="#16a34a"/>
   <text class="cttl" x="766" y="814" fill="#15803d">本地语音子系统 · 独立进程（服务器不提供音频）</text>

@@ -12,8 +12,8 @@
 - [x] **04 Media缩略图/抽帧** — ffmpeg representative frame + uniform sampling
 - [x] **05 SpeechDetector人声检测** — Silero VAD speech_ratio for A/B classification
 - [x] **06 Transcriber语音转写** — mlx-whisper / Qwen3-ASR+ForcedAligner dual engine
-- [x] **07 Summarizer文本总结** — OMLX Qwen3.6 structured output {summary, tags}
-- [x] **08 VisionTagger画面识别** — OMLX Qwen3-VL base64 frames
+- [x] **07 Summarizer文本总结** — OMLX Qwen4 structured output {summary, tags}
+- [x] **08 VisionTagger画面识别** — OMLX Qwen4 base64 frames（与文本同一多模态模型）
 - [x] **09 LibraryWriter库文件组织** — shutil.copy2 preserving times, date/type directory
 - [x] **10 CatalogRepository仓储** — SQLite CRUD + FTS5 full-text search
 

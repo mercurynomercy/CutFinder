@@ -31,7 +31,7 @@
 
 CutFinder 是一个原生 **SwiftUI** Mac App（`CutFinder.app`，源码在 [`macos/`](./macos)）：它把 Python 分析引擎作为子进程在后台运行，并在**首次启动时自建所需的一切**。一条命令即可构建。
 
-> **有一个前置依赖装在 .app 之外：** 一个本地 **OpenAI 兼容模型服务器** —— [OMLX](https://github.com/jundot/omlx) 是本项目开发时依据的参考实现（LM Studio、Ollama 的 OpenAI 兼容接口、vLLM 同样可用）。装好其中一个并加载 `Qwen3.6-35B-A3B`（文本）+ `Qwen3-VL-8B`（视觉）。CutFinder 首次运行会检测它，**缺失时会引导你安装** —— 没有它，扫描 / 转写 / 缩略图仍可用，只有 A-roll 简介和 B-roll 打标需要它。
+> **有一个前置依赖装在 .app 之外：** 一个本地 **OpenAI 兼容模型服务器** —— [OMLX](https://github.com/jundot/omlx) 是本项目开发时依据的参考实现（LM Studio、Ollama 的 OpenAI 兼容接口、vLLM 同样可用）。装好其中一个并加载 `Qwen4-35B-A3B` —— 现在一个多模态模型同时服务文本与视觉。CutFinder 首次运行会检测它，**缺失时会引导你安装** —— 没有它，扫描 / 转写 / 缩略图仍可用，只有 A-roll 简介和 B-roll 打标需要它。
 
 ### 1. 构建 App
 
@@ -81,7 +81,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 - **片段详情面板**：选中缩略图后在右侧打开详情面板；AI 简介/描述为只读，标签可编辑（增删），纠正会被记住。
 - **一键打开 / 在 Finder 中查看**：双击卡片（或用悬停播放按钮 / 右键菜单）用默认播放器打开视频；日期分组标题可一键在 Finder 中打开该日期文件夹。
 - **重新分析单个片段**：换模型或结果不佳时一键重跑 AI，保留你的手动纠正与标签。分类判错时，可在详情面板切换 A/B 类型——副本会自动**移动**到正确的 A-roll/B-roll 目录并重命名，`library_path` 同步更新。
-- **关键帧推荐（剪辑切点 + 精选帧）**：为每段素材给出最多 N 条（默认 3，可配置）排序的剪辑建议——**A-roll 由文本模型基于转写选段**、**B-roll 由 Qwen3-VL 基于采样帧挑选**，每条含 in/out 时码、代表帧与一句理由。扫描完成后可自动排队（设置开关，**默认关**，因其最贵），也可在详情面板按需生成；画廊卡片有「已有建议」角标。
+- **关键帧推荐（剪辑切点 + 精选帧）**：为每段素材给出最多 N 条（默认 3，可配置）排序的剪辑建议——**A-roll 由文本模型基于转写选段**、**B-roll 由 Qwen4 基于采样帧挑选**，每条含 in/out 时码、代表帧与一句理由。扫描完成后可自动排队（设置开关，**默认关**，因其最贵），也可在详情面板按需生成；画廊卡片有「已有建议」角标。
 - **初剪导演 —— 对话式分镜表（beta）**：在对话框里描述你想要的成片（日期范围、目标时长、画面比例、风格/节奏），本地 Qwen 文本模型就会基于已编目素材产出一份精确到片段内 in/out 的**分镜表**：**按拍摄日期分章**、每天内**按真实拍摄时间线排序**，以 A-roll 解说为叙事主线（依据转写选段）、配 B-roll 空镜插空。界面为**三栏**：左侧对话列表、中间对话区、右侧实时/完成后的按日期分章分镜表（点缩略图播放片段，右键可跳到素材库中的该片段）。每行显示该片段的日期与文件名，方便快速找素材；整份可一键**复制为 Markdown** 贴进剪辑软件。日期/时长/比例等参数直接从你的消息里解析，生成时**每个拍摄日期跑一个 scoped 工具环**（按需深挖转写、现场看 B-roll 画面）以保证本地模型的稳定性，并**实时显示进度、已完成日期的分镜先展示**（跑完后进度轨迹折叠成一行「生成过程（N 步）」，可点开看完整日志）。**当请求存在歧义**（多日期素材库却没给日期范围，或没给目标时长）时，导演会以可点击的选项 chip 提出一个简短的澄清问题，而不是瞎猜；选中后会精确从该日期工具环暂停的位置继续生成。后续多轮「增加某天 / 重做 5/3」会**并入**已有分镜表而非整体替换；还可开启**审片复检**（默认关）拼好后再评一遍主观质量并对点名日期重做一轮。**导演 Prompt** 与这些生成参数都在「导演设置」弹窗里编辑（并可一键恢复自带默认）。全程**只读编目**，不渲染、不导出剪辑工程。**目前为 beta，会持续改进。**
 - **片段拍摄日期显示**：缩略图卡片和详情面板均展示片段的拍摄时间（优先使用嵌入 capture time，回退到文件创建时间）。
 - **任务队列管理**：单独的「任务队列」页可查看所有扫描/重分析任务，支持删除、重试失败项、全局暂停/恢复；队列暂停时扫描会自动提示并可选恢复。正在运行的扫描/关键帧任务会在素材库底部显示进度条，左侧「任务队列」图标也会出现活动小圆点。
@@ -250,7 +250,7 @@ macos/CutFinder/
 | 从自由文本中提取日期 / 时长 / 画幅 | `cutplan/request_parse.py::parse_request_fields`（纯 Python；追问轮次时合并到已记住的参数上） |
 | 先问再猜（缺日期范围 / 时长） | `cutplan/preflight.py::check_preflight` → `PendingClarification`。`CutDirector.resume_day` 从暂停的那一天继续 |
 | 按拍摄日逐天生成 | `cutplan/director.py::CutDirector.generate`。`mode="agent"`：每天一个有上限的 tool loop（`search_footage`、`get_clip_detail`、`inspect_broll`（受视觉调用预算限制）、`emit_plan`）。失败时回退到 `staged`（每天一次提示，在 token 预算内带完整上下文）。时间线计算、入出点钳制和轮数上限全部由 Python 完成。`cut_timeline_order` = 严格按拍摄时间或自由排序 |
-| 给 agent 用的素材工具（只读） | `adapters/sqlite_footage.py::CatalogFootageRetriever`、`adapters/broll_inspector.py::CatalogBrollInspector`（实时用 Qwen3-VL 查看 B-roll 画面） |
+| 给 agent 用的素材工具（只读） | `adapters/sqlite_footage.py::CatalogFootageRetriever`、`adapters/broll_inspector.py::CatalogBrollInspector`（实时用 Qwen4 查看 B-roll 画面） |
 | 带工具的 LLM 调用 | `adapters/openai_agent.py::OpenAIAgentClient`（`run`、`complete`、`count_tokens`） |
 | 追问修改合并进已有方案；可选 critic 复审 | `CutDirector._seed_merged`、`_apply_critic` / `_critique`（`cut_critic_enabled`，默认关） |
 | Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
@@ -285,20 +285,20 @@ macos/CutFinder/
 
 | 用途                     | 模型                                                        | 运行方式                    |
 | ------------------------ | ---------------------------------------------------------- | --------------------------- |
-| A-roll 简介/标签（文本） | `Qwen3.6-35B-A3B`                                          | 本地 OpenAI 兼容服务端（`/chat/completions`）|
-| B-roll 画面识别（视觉）  | `Qwen3-VL-8B`                                              | 同一服务端，base64 传帧 |
-| 照片描述 + 标签（视觉）  | `Qwen3-VL-8B`                                              | 同一服务端，照片的 JPEG 预览以 base64 传入 |
+| A-roll 简介/标签（文本） | `Qwen4-35B-A3B`                                          | 本地 OpenAI 兼容服务端（`/chat/completions`）|
+| B-roll 画面识别（视觉）  | `Qwen4-35B-A3B`                                          | 同一服务端，base64 传帧 |
+| 照片描述 + 标签（视觉）  | `Qwen4-35B-A3B`                                          | 同一服务端，照片的 JPEG 预览以 base64 传入 |
 | A-roll 语音转写          | **语音引擎，「设置」里可选：** `mlx-whisper`（默认 `mlx-community/whisper-large-v3-mlx`）**或** Qwen3-ASR + ForcedAligner（`mlx-community/Qwen3-ASR-1.7B-8bit` + `Qwen3-ForcedAligner-0.6B-8bit`） | 独立本地进程（服务端不托管音频） |
 | A/B 人声检测             | Silero VAD                                                 | 本地                        |
 
-文本与视觉模型都由**本地 OpenAI 兼容服务端**托管——任何暴露标准 `/chat/completions` 接口的服务端都可用。[OMLX](https://github.com/jundot/omlx) 是本项目开发时依据的参考实现（Apple Silicon 本地推理服务器，菜单栏 App）；LM Studio、Ollama 的 OpenAI 兼容接口、vLLM 同样可用。模型通过同一接口的 `model` 名切换，服务端负责加载/卸载与内存管理（LRU 淘汰、pin、按模型 TTL），因此两个模型可同时常驻。
+文本与视觉由**本地 OpenAI 兼容服务端**托管——任何暴露标准 `/chat/completions` 接口的服务端都可用。[OMLX](https://github.com/jundot/omlx) 是本项目开发时依据的参考实现（Apple Silicon 本地推理服务器，菜单栏 App）；LM Studio、Ollama 的 OpenAI 兼容接口、vLLM 同样可用。**现在一个多模态模型同时服务文本与视觉——默认 `Qwen4-35B-A3B`**；`text_model` / `vision_model` 两个设置项仍各自保留（默认同一个模型），需要时也可分别指向不同模型。服务端负责加载/卸载与内存管理（LRU 淘汰、pin、按模型 TTL）。
 
 **语音引擎（设置 → 语音引擎）。** 一个选项决定**所有** A-roll 语音处理 —— 编目转写、关键帧推理、字幕导出：
 
 - **Whisper** —— `mlx-whisper` large-v3，英文较稳。
 - **Qwen3-ASR + ForcedAligner**（中文 / 中英混合推荐）—— Qwen3-ASR 的中文文本远比 whisper 准确，ForcedAligner 给出真实的逐字时间戳，因此长片段的字幕也不会像 whisper 那样越到后面越漂移。音频先按静音（Silero VAD）切成片段（默认 60 秒，上限 300 秒 —— 对齐器单段只能标注约 400 秒内的时间戳），所以能处理任意长度的视频。两个模型都通过 `mlx-audio` 本地运行（OpenAI 兼容服务端无法经 HTTP 托管对齐器——`/audio/transcriptions` 没有 text 参数）。
 
-> ⚠️ 模型名必须与你服务端实际加载的 id 完全一致。默认视觉模型为 `Qwen3-VL-8B`；如你的服务端暴露的是带后缀的 id，请在「设置」页或 `<库>/.cutfinder/config.json` 里改 `vision_model` / `text_model`。
+> ⚠️ 模型名必须与你服务端实际加载的 id 完全一致。默认文本/视觉模型为 `Qwen4-35B-A3B`；如你的服务端暴露的是带后缀的 id，请在「设置」页或 `<库>/.cutfinder/config.json` 里改 `text_model` / `vision_model`。
 
 ---
 
@@ -309,7 +309,7 @@ macos/CutFinder/
 | 依赖                                                 | 说明                                                                                                           |
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | **macOS + Apple Silicon**                            | AI 推理依赖 Metal GPU，无法在 Docker / x86_macOS 上运行                                                        |
-| 本地 **OpenAI 兼容模型服务器**                        | 暴露 `/chat/completions` 接口；[OMLX](https://github.com/jundot/omlx) ≥ 0.1 是参考实现（Apple Silicon 菜单栏 App），LM Studio / Ollama / vLLM 同样可用，需预加载 `Qwen3.6-35B-A3B`（文本）和 `Qwen3-VL-8B`（视觉）两个模型 |
+| 本地 **OpenAI 兼容模型服务器**                        | 暴露 `/chat/completions` 接口；[OMLX](https://github.com/jundot/omlx) ≥ 0.1 是参考实现（Apple Silicon 菜单栏 App），LM Studio / Ollama / vLLM 同样可用，需预加载 `Qwen4-35B-A3B`（一个多模态模型，文本+视觉共用） |
 | [uv](https://docs.astral.sh/uv/)                     | Python 依赖管理（`pip install uv`）                                                                            |
 | **Python ≥ 3.12**                                    | uv 会自动按 `mise.toml` 拉取 3.12 虚拟环境                                                                     |
 | **Xcode**（Swift 6）+ [XcodeGen](https://github.com/yonaskolb/XcodeGen) | 仅从源码构建 App 时需要（`brew install xcodegen`）                                                |
@@ -410,7 +410,7 @@ make test-integration  # 仅跑 -m integration（需 ffmpeg + 已配置的 OpenA
 
 ### 已知遗留项（不影响运行）
 
-- 真实集成测试中**视觉/文本打标的输出文本可能中英混杂**（Qwen3-VL-8B / 文本模型的模型/prompt 表现，非适配器 bug）；结构化结果（description/summary + tags）始终有效。
+- 真实集成测试中**视觉/文本打标的输出文本可能中英混杂**（Qwen4-35B-A3B 的模型/prompt 表现，非适配器 bug）；结构化结果（description/summary + tags）始终有效。
 - **AI 简介为非确定性**：调用 OpenAI 兼容服务端时使用 `temperature=0.7`（并已去掉会让量化模型陷入复读循环的严格 `json_schema`，改为宽松解析），对清晰素材稳定，对**噪声/含糊音轨**的边缘片段可能无法生成简介 —— 此时片段仍会被归档（状态 `partial`），可手动重分析。
 
 ---

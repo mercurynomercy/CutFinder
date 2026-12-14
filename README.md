@@ -31,7 +31,7 @@ CutFinder takes a pile of **A-roll** (clips with spoken narration — Chinese by
 
 CutFinder is a native **SwiftUI** Mac app (`CutFinder.app`, source in [`macos/`](./macos)). It runs the Python analysis engine in the background as a child process, and **installs everything it needs on first launch**. One command builds it.
 
-> **One prerequisite lives outside the app:** a local **OpenAI-compatible model server** — [OMLX](https://github.com/jundot/omlx) is the reference implementation this project was built against (LM Studio, Ollama's OpenAI-compat endpoint, and vLLM also work). Install one and load `Qwen3.6-35B-A3B` (text) + `Qwen3-VL-8B` (vision). CutFinder detects it on first run and **guides you if it's missing** — scanning / transcription / thumbnails still work without it; only A-roll summaries and B-roll tags need it.
+> **One prerequisite lives outside the app:** a local **OpenAI-compatible model server** — [OMLX](https://github.com/jundot/omlx) is the reference implementation this project was built against (LM Studio, Ollama's OpenAI-compat endpoint, and vLLM also work). Install one and load `Qwen4-35B-A3B` — one multimodal model now serves both text and vision. CutFinder detects it on first run and **guides you if it's missing** — scanning / transcription / thumbnails still work without it; only A-roll summaries and B-roll tags need it.
 
 ### 1. Build the app
 
@@ -81,7 +81,7 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 - **Clip inspector** — selecting a thumbnail opens an inspector panel on the right; the AI summary/description is read-only, tags stay editable (add/delete), and corrections are remembered.
 - **One-click Open / Reveal in Finder** — double-click a card (or use its hover play button / context menu) to open the video in the default player; date-group headers open that date's folder in Finder.
 - **Re-analyze a single clip** — re-run the AI with one click (when changing models or unhappy with the result), preserving your manual corrections and tags. If the A/B verdict was wrong, toggle the type in the inspector — the copy is **moved** to the correct A-roll/B-roll folder and renamed, and `library_path` is updated.
-- **Keyframe suggestions (cut points + highlight frames)** — for each clip, up to N ranked editing suggestions (default 3, configurable): **A-roll uses the text model over the transcript**, **B-roll uses Qwen3-VL over sampled frames**. Each suggestion carries in/out timecodes, a representative frame, and a one-line rationale. Suggestions can auto-queue after a scan (a Settings toggle, **off by default** since it's the most expensive step) or be generated on demand in the inspector; gallery cards show a "has suggestions" badge.
+- **Keyframe suggestions (cut points + highlight frames)** — for each clip, up to N ranked editing suggestions (default 3, configurable): **A-roll uses the text model over the transcript**, **B-roll uses Qwen4 over sampled frames**. Each suggestion carries in/out timecodes, a representative frame, and a one-line rationale. Suggestions can auto-queue after a scan (a Settings toggle, **off by default** since it's the most expensive step) or be generated on demand in the inspector; gallery cards show a "has suggestions" badge.
 - **Subtitle export for finished cuts** — pick any edited video → re-transcribe with the configured speech engine (vocals isolated first to strip BGM) → export Final Cut Pro-native **iTT + SRT** into a folder you choose (source video stays read-only, subtitle language follows the AI output language, transcribe-only — no translation). With the Qwen engine, timestamps come from real forced alignment so cues stay accurate on long clips. The export shows a **live progress bar synced to the real backend progress** (vocal separation → transcription → AI line-breaking), and keeps running if you switch tabs.
 - **Rough-cut director — conversational shot list (beta)** — describe the cut you want in chat (date range, target length, aspect ratio, style/rhythm) and a local Qwen text model drafts a precise, in/out-level **shot list** from your cataloged footage: chaptered **by shooting date**, ordered along the real shooting timeline within each day, with an A-roll narration spine (transcript-driven) plus B-roll cutaways. The screen has **three columns**: conversations on the left, the chat thread in the middle, and the live/finished date-chaptered shot list on the right (click a thumbnail to play the clip; right-click to jump to it in the library). Each row shows the clip's date and file so you can find the source fast; copy the whole plan as Markdown into your editor. Scoping (dates / length / aspect) is parsed straight from your message, and generation runs **a scoped tool loop per shooting date** (the model deep-dives transcripts and peeks at B-roll frames only as needed) for reliability on local models, showing **live progress and rendering finished dates while the rest generate** (the finished progress trace collapses to a one-line "generation steps" summary you can expand). **If your request is ambiguous** — no date range across a multi-date library, or no target duration — the director asks a quick clarifying question as clickable chips instead of guessing; picking one resumes generation exactly where that day's tool loop paused. Follow-up edits like "add a day" or "redo 5/3" **merge into** the existing shot list instead of replacing it, and an optional **critic review pass** (off by default) re-checks subjective quality and redoes the dates it flags. The **director prompt** and these generation options live in the **导演设置** sheet. Read-only over the catalog — it never renders or exports an edit project. **Still in beta and actively being improved.**
 - **Capture-date display** — both thumbnail cards and the inspector show each clip's capture time (embedded capture time preferred, falling back to file creation time).
@@ -251,7 +251,7 @@ macos/CutFinder/
 | Pull dates / length / aspect out of free text | `cutplan/request_parse.py::parse_request_fields` (plain Python; merged over remembered params on follow-up turns) |
 | Ask before guessing (missing date range / duration) | `cutplan/preflight.py::check_preflight` → `PendingClarification`. `CutDirector.resume_day` continues from the paused day |
 | Per-shooting-day generation | `cutplan/director.py::CutDirector.generate`. `mode="agent"`: a bounded tool loop per day (`search_footage`, `get_clip_detail`, `inspect_broll` with a vision budget, `emit_plan`). Falls back to `staged` (one prompt per day with the full context in a token budget). Python does all timeline math, clamping and the round cap. `cut_timeline_order` = strict shooting order or free |
-| Footage tools for the agent (read-only) | `adapters/sqlite_footage.py::CatalogFootageRetriever`, `adapters/broll_inspector.py::CatalogBrollInspector` (live Qwen3-VL look at B-roll frames) |
+| Footage tools for the agent (read-only) | `adapters/sqlite_footage.py::CatalogFootageRetriever`, `adapters/broll_inspector.py::CatalogBrollInspector` (live Qwen4 look at B-roll frames) |
 | LLM calls with tools | `adapters/openai_agent.py::OpenAIAgentClient` (`run`, `complete`, `count_tokens`) |
 | Follow-up edits merge into the existing plan; optional critic pass | `CutDirector._seed_merged`, `_apply_critic` / `_critique` (`cut_critic_enabled`, off by default) |
 | Markdown shot list | `cutplan/format.py::to_shotlist_markdown` |
@@ -286,14 +286,14 @@ macos/CutFinder/
 
 | Purpose | Model | How it runs |
 |---|---|---|
-| A-roll summary/tags (text) | `Qwen3.6-35B-A3B` | Local OpenAI-compatible server (`/chat/completions`) |
-| B-roll visual recognition (vision) | `Qwen3-VL-8B` | Same server, frames sent as base64 |
-| Photo description + tags (vision) | `Qwen3-VL-8B` | Same server, a JPEG preview of the photo sent as base64 |
+| A-roll summary/tags (text) | `Qwen4-35B-A3B` | Local OpenAI-compatible server (`/chat/completions`) |
+| B-roll visual recognition (vision) | `Qwen4-35B-A3B` | Same server, frames sent as base64 |
+| Photo description + tags (vision) | `Qwen4-35B-A3B` | Same server, a JPEG preview of the photo sent as base64 |
 | A-roll speech transcription | **Speech engine, selectable in Settings:** `mlx-whisper` (default `mlx-community/whisper-large-v3-mlx`) **or** Qwen3-ASR + ForcedAligner (`mlx-community/Qwen3-ASR-1.7B-8bit` + `Qwen3-ForcedAligner-0.6B-8bit`) | Separate local process (the server does not serve audio) |
 | A/B speech detection | Silero VAD | Local |
 | Vocal separation (strip BGM before transcribing) | Demucs (`htdemucs`, ~80 MB) | Local (torch/MPS); isolates vocals, then transcribes |
 
-Text and vision models are **both served by a local OpenAI-compatible server** — any server that exposes the standard `/chat/completions` API works. [OMLX](https://github.com/jundot/omlx) is the reference implementation this project was built against (Apple-Silicon inference server, menu-bar app); LM Studio, Ollama's OpenAI-compat endpoint, and vLLM are also fine. Models are switched via the `model` name on the same endpoint — the server handles load/unload and memory (LRU eviction, model pinning, per-model TTL) so both models can coexist.
+Text and vision are served by a local OpenAI-compatible server — any server that exposes the standard `/chat/completions` API works. [OMLX](https://github.com/jundot/omlx) is the reference implementation this project was built against (Apple-Silicon inference server, menu-bar app); LM Studio, Ollama's OpenAI-compat endpoint, and vLLM are also fine. **One multimodal model — `Qwen4-35B-A3B` by default — now serves both text and vision.** The `text_model` / `vision_model` settings stay separate (both default to the same model) in case you ever want to point them at different models. The server handles load/unload and memory (LRU eviction, model pinning, per-model TTL).
 
 **Speech engine (Settings → Speech engine).** One choice governs *all* A-roll speech work — catalog transcription, keyframe reasoning, and subtitle export:
 - **Whisper** — `mlx-whisper` large-v3. Solid for English.
@@ -301,7 +301,7 @@ Text and vision models are **both served by a local OpenAI-compatible server** �
 
 Background music mixed into footage gets transcribed as garbage or triggers Whisper hallucinations. Before transcribing, [Demucs](https://github.com/adefossez/demucs) isolates the vocal stem and drops the accompaniment. **Subtitle export (finished cuts) always separates**; the **A-roll ingest pipeline has a `vocal_separation` toggle, off by default** (raw footage usually has no added music). On separation failure it falls back to the raw audio so transcription never breaks.
 
-> ⚠️ The model names must match exactly the ids your server has loaded. The default vision model is `Qwen3-VL-8B`; if your server exposes a suffixed id, change `vision_model` / `text_model` in Settings or in `<library>/.cutfinder/config.json`.
+> ⚠️ The model names must match exactly the ids your server has loaded. The default text and vision model is `Qwen4-35B-A3B`; if your server exposes a suffixed id, change `text_model` / `vision_model` in Settings or in `<library>/.cutfinder/config.json`.
 
 ---
 
@@ -312,7 +312,7 @@ Background music mixed into footage gets transcribed as garbage or triggers Whis
 | Dependency | Notes |
 |------|------|
 | **macOS + Apple Silicon** | AI inference needs the Metal GPU — cannot run in Docker / x86 macOS |
-| A local **OpenAI-compatible model server** | Exposes `/chat/completions`; [OMLX](https://github.com/jundot/omlx) ≥ 0.1 is the reference implementation (Apple-Silicon menu-bar app), LM Studio / Ollama / vLLM also work — preload `Qwen3.6-35B-A3B` (text) and `Qwen3-VL-8B` (vision) |
+| A local **OpenAI-compatible model server** | Exposes `/chat/completions`; [OMLX](https://github.com/jundot/omlx) ≥ 0.1 is the reference implementation (Apple-Silicon menu-bar app), LM Studio / Ollama / vLLM also work — preload `Qwen4-35B-A3B` (one multimodal model for text + vision) |
 | [uv](https://docs.astral.sh/uv/) | Python dependency management (`pip install uv`) |
 | **Python ≥ 3.12** | uv provisions a 3.12 venv per `mise.toml` |
 | **Xcode** (Swift 6) + [XcodeGen](https://github.com/yonaskolb/XcodeGen) | Only to build the app from source (`brew install xcodegen`) |
@@ -416,7 +416,7 @@ The native UI tests (`macos/CutFinderUITests/`) launch the Debug app against a t
 
 ### Known leftovers (don't affect running)
 
-- In real integration runs, **visual/text tag text may mix Chinese and English** (a model/prompt characteristic of Qwen3-VL-8B / the text model, not an adapter bug); the structured result (description/summary + tags) is always valid.
+- In real integration runs, **visual/text tag text may mix Chinese and English** (a model/prompt characteristic of Qwen4-35B-A3B, not an adapter bug); the structured result (description/summary + tags) is always valid.
 - **AI summaries are non-deterministic** — calls to the OpenAI-compatible server use `temperature=0.7` (and the strict `json_schema` that made quantized models loop was dropped in favor of lenient parsing). Stable on clear footage; on edge clips with noisy/vague audio a summary may not be produced — the clip is still filed (status `partial`) and can be re-analyzed by hand.
 
 ---

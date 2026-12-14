@@ -50,9 +50,9 @@
                                     │ VisionTagger(OpenAI兼容)│
                                     │ VocalSeparator(Demucs) │
                                     │ BrollInspector(OpenAI兼容/│
-                                    │    Qwen3-VL)           │
+                                    │    Qwen4)              │
                                     │ CutPlanDirector(OpenAI兼容/│
-                                    │    Qwen3.6)            │
+                                    │    Qwen4)              │
                                     └────────────────────┘
                                           │ 真实实现
                       ffmpeg/ffprobe · Silero · mlx-whisper/Qwen3-ASR+ForcedAligner · OpenAI兼容服务端
@@ -90,8 +90,8 @@ cutfinder/
 │   │   │   ├── mlx_whisper.py   # Transcriber → mlx-whisper large-v3
 │   │   │   ├── qwen_transcriber.py  # Transcriber → Qwen3-ASR + ForcedAligner
 │   │   │   ├── demucs_separator.py  # VocalSeparator → Demucs htdemucs (torch/MPS)
-│   │   │   ├── openai_text.py   # OpenAI client → text model (Qwen3.6) via OpenAI-compatible server
-│   │   │   ├── openai_vision.py # OpenAI client → vision model (Qwen3-VL) via OpenAI-compatible server
+│   │   │   ├── openai_text.py   # OpenAI client → text model (Qwen4) via OpenAI-compatible server
+│   │   │   ├── openai_vision.py # OpenAI client → vision model (Qwen4) via OpenAI-compatible server
 │   │   │   ├── openai_agent.py  # 初剪 Agent client: 工具调用/健康检查
 │   │   │   ├── openai_check.py  # 服务端就绪时检查(make check-openai)
 │   │   │   ├── broll_inspector.py # B-roll 视觉勘察(初剪用，复用 vision)
@@ -212,7 +212,7 @@ cutfinder/
       def summarize(self, transcript_text: str) -> SummaryResult: ...
   ```
   `SummaryResult`：`summary: str`（中文简介）、`tags: list[str]`。
-- **真实实现**：OpenAI 客户端指向本地 OpenAI 兼容服务端（`base_url=OPENAI_BASE_URL`、`api_key=OPENAI_API_KEY`，来自全局配置 / OS env；`model=text_model` 默认 `Qwen3.6-35B-A3B`）。用**结构化输出**（JSON）约束返回 `{summary, tags}`。
+- **真实实现**：OpenAI 客户端指向本地 OpenAI 兼容服务端（`base_url=OPENAI_BASE_URL`、`api_key=OPENAI_API_KEY`，来自全局配置 / OS env；`model=text_model` 默认 `Qwen4-35B-A3B`）。用**结构化输出**（JSON）约束返回 `{summary, tags}`。
 - **独立测**：fake 返回固定 `SummaryResult`；适配器集成测试需本机 OpenAI 兼容服务端（如 OMLX），打 `integration` 标记。
 
 ### 3.7 VisionTagger（B-roll 画面识别，适配器→OpenAI 兼容服务端）
@@ -223,7 +223,7 @@ cutfinder/
       def describe(self, frame_paths: list[Path]) -> VisionResult: ...
   ```
   `VisionResult`：`description: str`（中文画面描述）、`tags: list[str]`。
-- **真实实现**：把抽帧读成 **base64**，按 OpenAI 视觉消息格式（`image_url` data URI）发给本地 OpenAI 兼容服务端（同样用全局配置 / OS env 的 `OPENAI_BASE_URL`/`OPENAI_API_KEY`，`model=vision_model` 默认 `Qwen3-VL-8B`），一次请求带多帧；结构化输出 `{description, tags}`。
+- **真实实现**：把抽帧读成 **base64**，按 OpenAI 视觉消息格式（`image_url` data URI）发给本地 OpenAI 兼容服务端（同样用全局配置 / OS env 的 `OPENAI_BASE_URL`/`OPENAI_API_KEY`，`model=vision_model` 默认 `Qwen4-35B-A3B`），一次请求带多帧；结构化输出 `{description, tags}`。
 - **独立测**：fake 返回固定结果；适配器集成测试需本机 OpenAI 兼容服务端（如 OMLX）。
 
 ### 3.8 LibraryWriter（库文件组织，适配器）
@@ -348,7 +348,7 @@ cutfinder/
       def search_footage(self, date_from, date_to, roll=None, tags=None, query=None) -> list[ClipBrief]: ...
       def get_clip_detail(self, clip_id: int) -> ClipDetail: ...   # transcript segments + 关键帧
   class BrollInspector(Protocol):
-      def inspect_broll(self, clip_id: int) -> VisionResult: ...   # 现场抽帧调 Qwen3-VL
+      def inspect_broll(self, clip_id: int) -> VisionResult: ...   # 现场抽帧调 Qwen4
   class LLMAgentClient(Protocol):
       def run_tools(self, messages, tools) -> AgentStep: ...        # tool_calls 或 final content
       def complete(self, messages) -> str: ...                       # 纯补全（staged 模式）
@@ -361,7 +361,7 @@ cutfinder/
 - **会话持久化**：新表 `cut_sessions`/`cut_messages`/`cut_plans`（见 §5），可重开、可删除。
 - **Worker**：新增 job kind `cutplan`，经 SSE 推工具活动 + 助手 token + plan ready 事件。
 - **硬约束**：全程只读编目与副本，不碰源文件、不渲染、不联网；素材须先入库。
-- **首要风险**：Qwen3.6 本地 function-calling 不收敛——已退化为「分阶段受限调用」并设为默认：检索由 Director 用代码完成，再把紧凑素材清单交给模型结构化补全分镜表 JSON。
+- **首要风险**：本地模型 function-calling 不收敛（Qwen3.6 上实测）——已退化为「分阶段受限调用」并设为默认：检索由 Director 用代码完成，再把紧凑素材清单交给模型结构化补全分镜表 JSON。
 - **按天 mini-agent**：每个拍摄日期跑一个 scoped 工具调用环——只给 `get_clip_detail`/`inspect_broll`/`emit_plan`，不给 `search_footage`（当天素材已确定性检索好喂进上下文）。开关 `cut_director_mode`（agent/staged，默认 agent）；含每日去重护栏 + round-cap 半程催收。
 - **实时进度**：Director 把逐天/逐片段进度串与已完成日期的部分 plan 写进 store，原生 App 的 `CutplanModel` 轮询增量读取——已完成日期分镜先渲染。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
@@ -565,8 +565,8 @@ CREATE TABLE cut_plans (
 | `extensions` | JSON | `.mov .mp4 .m4v` | 扫描白名单扩展名（空格分隔）|
 | `OPENAI_BASE_URL` | OS env / 全局配置 | `http://localhost:8000/v1` | OpenAI 兼容服务端 API 端点（必填）|
 | `OPENAI_API_KEY` | OS env / 全局配置 | （无） | OpenAI 兼容服务端 API 密钥（必填，不进 git）|
-| `text_model` | JSON | `Qwen3.6-35B-A3B` | A-roll 简介/标签用文本模型名（OpenAI 兼容服务端）|
-| `vision_model` | JSON | `Qwen3-VL-8B` | B-roll 画面识别用视觉模型名（OpenAI 兼容服务端）|
+| `text_model` | JSON | `Qwen4-35B-A3B` | A-roll 简介/标签用文本模型名（OpenAI 兼容服务端；与 `vision_model` 默认同一模型）|
+| `vision_model` | JSON | `Qwen4-35B-A3B` | B-roll 画面识别用视觉模型名（OpenAI 兼容服务端）|
 | `whisper_model` | JSON | `large-v3` | mlx-whisper 模型名（仅 whisper 引擎时生效）|
 | `transcription_engine` | JSON | `whisper` | 语音转写引擎：`whisper`(mlx-whisper) / `qwen`(Qwen3-ASR+ForcedAligner)|
 | `broll_frame_count` | JSON | `3` | B-roll 均匀抽帧数（默认每段 3 张）|

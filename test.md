@@ -116,7 +116,7 @@ A-roll → Demucs 人声分离(可选)
            └─ Qwen3-ForcedAligner(本地 mlx-audio) → 逐字时间戳（偏移回整段时间轴）
        → 标点回贴 + 归并成字幕 cue → Transcript(segments)
           ├─ ① subtitle_exporter → SRT / iTT
-          └─ ② 全文 → Qwen3.6 → 摘要 + 标签
+          └─ ② 全文 → Qwen4 → 摘要 + 标签
 ```
 
 要点：
