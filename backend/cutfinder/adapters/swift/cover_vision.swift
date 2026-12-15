@@ -1,7 +1,7 @@
 // Vision helper for the cover generator.
 //   cover_vision ocr <img>...             one JSON line per image: {"t": [[text, y, height], ...]}
 //   cover_vision mask <out_dir> <img>...  one JSON line per image:
-//                                         {"people": [{"mask", "area", "top", "bottom", "x"}, ...]}
+//                                         {"people": [{"mask", "area", "top", "bottom", "x", "face"}, ...]}
 // Coordinates are normalised with the origin at the bottom-left.
 import CoreImage
 import Foundation
@@ -58,7 +58,8 @@ func mask(_ path: String, into out: String, context: CIContext) throws {
     let handler = VNImageRequestHandler(url: url)
     let personRequest = VNGeneratePersonInstanceMaskRequest()
     let foregroundRequest = VNGenerateForegroundInstanceMaskRequest()
-    try handler.perform([personRequest, foregroundRequest])
+    let faceRequest = VNDetectFaceRectanglesRequest()
+    try handler.perform([personRequest, foregroundRequest, faceRequest])
     guard let people = personRequest.results?.first, !people.allInstances.isEmpty else {
         return emit(["people": []])
     }
@@ -106,6 +107,13 @@ func mask(_ path: String, into out: String, context: CIContext) throws {
         }
     }
 
+    // Whose mask each face sits on; someone seen from behind has none.
+    let faced = Set((faceRequest.results ?? []).map { face -> UInt8 in
+        let x = min(width - 1, max(0, Int(face.boundingBox.midX * CGFloat(width))))
+        let y = min(height - 1, max(0, Int((1 - face.boundingBox.midY) * CGFloat(height))))
+        return owner[y * width + x]
+    })
+
     let stem = url.deletingPathExtension().lastPathComponent
     var rows: [[String: Any]] = []
     for label in labels {
@@ -130,7 +138,7 @@ func mask(_ path: String, into out: String, context: CIContext) throws {
         rows.append([
             "mask": target, "area": Double(count) / Double(owner.count),
             "top": topPixels >= 200, "bottom": bottomPixels >= 200,
-            "x": Double(sumX) / Double(count) / Double(width),
+            "x": Double(sumX) / Double(count) / Double(width), "face": faced.contains(label),
         ])
     }
     emit(["people": rows])

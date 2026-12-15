@@ -17,6 +17,7 @@ from cutfinder.domain.models import (
     TextBox,
     Transcript,
 )
+from cutfinder.pipeline import cover_generator
 from cutfinder.pipeline.cover_generator import (
     CoverGenerator,
     export_covers,
@@ -58,8 +59,8 @@ def test_spread_takes_sharpest_of_each_bucket() -> None:
     assert spread([0, 1], stats, 3) == [0, 1]
 
 
-def _mask(name: str, area: float = 0.3, x: float = 0.5, top: bool = False) -> SubjectMask:
-    return SubjectMask(mask_path=name, area=area, x=x, top=top, bottom=True)
+def _mask(name: str, area: float = 0.3, x: float = 0.5, top: bool = False, face: bool = True) -> SubjectMask:
+    return SubjectMask(mask_path=name, area=area, x=x, top=top, bottom=True, face=face)
 
 
 @pytest.mark.parametrize(
@@ -77,6 +78,7 @@ def test_select_people_keeps_the_three_largest_left_to_right() -> None:
     assert [m.mask_path for m in select_people(masks)] == ["a", "b", "c"]
     assert select_people([]) == []
     assert select_people([_mask("a"), _mask("b", top=True)]) == []  # never a clipped head
+    assert select_people([_mask("a"), _mask("b", face=False)]) == []  # nobody seen from behind
 
 
 def test_plan_variants_differ_and_never_repeat_a_frame_within_a_cover() -> None:
@@ -222,7 +224,7 @@ def test_generate_writes_titles_from_transcript(tmp_path: Path) -> None:
     fractions = [f for f, _ in progress]
     assert fractions == sorted(fractions) and fractions[-1] == pytest.approx(1.0)
     assert list(dict.fromkeys(s for _, s in progress)) == [
-        "sample", "ocr", "vision", "transcribe", "titles", "cutout", "compose",
+        "sample", "ocr", "cutout", "vision", "transcribe", "titles", "compose",
     ]
     job_dir = renderer.calls[0]["out_dir"]
     assert not (job_dir / "frames").exists()  # temp frames are removed
@@ -267,6 +269,17 @@ def test_generate_cuts_out_everyone_and_prefers_frames_with_more_people(tmp_path
     assert int(frame.stem.split("_")[1]) - 1 >= 100
     assert masks == [Path("left"), Path("right")]
     assert result.covers[0].has_cutout
+
+
+def test_generate_always_rates_some_of_the_group_frames(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cover_generator, "MAX_SCORED", 4)
+    pair = [_mask("a", x=0.2), _mask("b", x=0.8)]
+    # Only one frame has two people, and a plain spread of four would miss it.
+    gen, _, renderer = _generator(tmp_path, analyzer=_Analyzer(people=lambda f: pair if f == 35 else pair[:1]))
+
+    gen.generate(CoverRequest(video_path="v.mp4", count=1, title="主", subtitle="副"))
+
+    assert len(renderer.calls[0]["cutout"][1]) == 2
 
 
 def test_generate_falls_back_to_a_scenic_cover_without_people(tmp_path: Path) -> None:

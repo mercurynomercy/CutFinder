@@ -36,10 +36,12 @@ SAMPLE_INTERVAL_S = 1.0
 INSET_COUNT = 3
 # Frames sent to the vision model (spread over the whole video).
 MAX_SCORED = 60
+# How many of those are reserved for frames with several people, which a spread alone rarely hits.
+MAX_SCORED_GROUPS = 20
 # Most people cut out of one frame.
 MAX_PEOPLE = 3
 # People covering this much of a frame spoil it as a background (they compete with the cutout).
-_BUSY_AREA = 0.05
+_BUSY_AREA = 0.02
 # Cached jobs kept on disk (older renders are pruned).
 KEEP_JOBS = 5
 
@@ -104,13 +106,14 @@ def select_people(masks: list[SubjectMask]) -> list[SubjectMask]:
     """The people to cut out of a frame, left to right; empty when it makes a bad cutout.
 
     Passers-by and faces on posters (under a quarter of the largest person) are
-    ignored. Together they need a sensible size, with every head inside the frame.
+    ignored. Together they need a sensible size, with every head inside the frame
+    and every face turned towards the camera.
     """
     if not masks:
         return []
     largest = max(m.area for m in masks)
     people = sorted((m for m in masks if m.area >= largest / 4), key=lambda m: -m.area)[:MAX_PEOPLE]
-    if any(m.top for m in people) or not 0.08 <= sum(m.area for m in people) <= 0.8:
+    if any(m.top or not m.face for m in people) or not 0.08 <= sum(m.area for m in people) <= 0.8:
         return []
     return sorted(people, key=lambda m: m.x)
 
@@ -283,22 +286,28 @@ class CoverGenerator:
             if not clean:
                 raise self._error("no_frames")
 
-            report = stage("vision", 0.35, vision_end)
-            picked = spread(clean, stats, MAX_SCORED)
+            stage("cutout", 0.35, 0.4)
+            found = self._analyzer.subject_masks([frames[i] for i in clean], job_dir / "masks")
+            masks = dict(zip(clean, found))
+            people = {i: chosen for i in clean if (chosen := select_people(masks[i]))}
+
+            report = stage("vision", 0.4, vision_end)
+            groups = spread([i for i in people if len(people[i]) > 1], stats, MAX_SCORED_GROUPS)
+            others = [i for i in clean if i not in groups]
+            picked = sorted(groups + spread(others, stats, MAX_SCORED - len(groups)))
             scores = self._model.score_frames([(i, frames[i]) for i in picked], progress=report)
             if not scores:
                 raise self._error("no_scores")
 
             titles = self._titles(req, video, scores, stage, vision_end)
 
-            stage("cutout", 0.85, 0.9)
-            rated = [s.frame for s in sorted(scores, key=lambda s: -s.subject)]
-            masks = dict(zip(rated, self._analyzer.subject_masks([frames[i] for i in rated], job_dir / "masks")))
             busy = frozenset(i for i, m in masks.items() if sum(p.area for p in m) >= _BUSY_AREA)
-            wanted = {s.frame for s in scores if s.subject >= 5}
-            people = {i: chosen for i in rated if i in wanted and (chosen := select_people(masks[i]))}
+            rated = [s.frame for s in sorted(scores, key=lambda s: -s.subject) if s.subject >= 5]
             # Frames with more people first, then those reaching the bottom edge, then the model's order.
-            cutouts = sorted(people, key=lambda i: (-len(people[i]), not all(m.bottom for m in people[i])))
+            cutouts = sorted(
+                (i for i in rated if i in people),
+                key=lambda i: (-len(people[i]), not all(m.bottom for m in people[i])),
+            )
 
             report = stage("compose", 0.9, 1.0)
             covers: list[CoverItem] = []

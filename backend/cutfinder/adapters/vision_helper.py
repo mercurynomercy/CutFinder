@@ -79,7 +79,7 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
             raise RuntimeError("the Vision helper returned an incomplete mask result")
         return [
             [
-                SubjectMask(mask_path=p["mask"], area=p["area"], top=p["top"], bottom=p["bottom"], x=p["x"])
+                SubjectMask(mask_path=p["mask"], area=p["area"], top=p["top"], bottom=p["bottom"], x=p["x"], face=p["face"])
                 for p in r["people"]
             ]
             for r in rows

@@ -169,6 +169,7 @@ class SubjectMask(BaseModel, frozen=True):
     top: bool = False      # subject runs into the top edge (head cut off)
     bottom: bool = False   # subject reaches the bottom edge
     x: float = 0.5         # horizontal centre of the mask, 0 = left
+    face: bool = True      # a face was found on this person (not seen from behind)
 
 
 class FrameScore(BaseModel, frozen=True):
