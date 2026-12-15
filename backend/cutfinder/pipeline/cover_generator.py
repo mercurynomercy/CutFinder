@@ -2,7 +2,7 @@
 
 Pipeline: sample frames -> sharpness/brightness pre-filter -> drop frames with
 burned-in subtitles or date watermarks -> vision model rates the rest -> titles
-(typed, or written from the transcript) -> subject cutout -> compose.
+(typed, or written from the transcript) -> cut out the people -> compose.
 
 The source video is only ever read; frames and renders live in the cache.
 """
@@ -36,8 +36,10 @@ SAMPLE_INTERVAL_S = 1.0
 INSET_COUNT = 3
 # Frames sent to the vision model (spread over the whole video).
 MAX_SCORED = 60
-# Cutout candidates tried against the foreground mask.
-MAX_MASKED = 16
+# Most people cut out of one frame.
+MAX_PEOPLE = 3
+# People covering this much of a frame spoil it as a background (they compete with the cutout).
+_BUSY_AREA = 0.05
 # Cached jobs kept on disk (older renders are pruned).
 KEEP_JOBS = 5
 
@@ -98,9 +100,19 @@ def spread(indexes: list[int], stats: list[tuple[float, float]], limit: int) -> 
     return out
 
 
-def usable_mask(mask: SubjectMask | None) -> bool:
-    """A cutout needs a subject of sensible size whose head is inside the frame."""
-    return mask is not None and not mask.top and 0.08 <= mask.area <= 0.75
+def select_people(masks: list[SubjectMask]) -> list[SubjectMask]:
+    """The people to cut out of a frame, left to right; empty when it makes a bad cutout.
+
+    Passers-by and faces on posters (under a quarter of the largest person) are
+    ignored. Together they need a sensible size, with every head inside the frame.
+    """
+    if not masks:
+        return []
+    largest = max(m.area for m in masks)
+    people = sorted((m for m in masks if m.area >= largest / 4), key=lambda m: -m.area)[:MAX_PEOPLE]
+    if any(m.top for m in people) or not 0.08 <= sum(m.area for m in people) <= 0.8:
+        return []
+    return sorted(people, key=lambda m: m.x)
 
 
 def _near(frame: int, others: list[int], gap: int) -> bool:
@@ -123,13 +135,14 @@ def _pick(
 
 
 def plan_variants(
-    scores: list[FrameScore], cutouts: list[int], count: int,
+    scores: list[FrameScore], cutouts: list[int], count: int, busy: frozenset[int] = frozenset(),
 ) -> list[tuple[FrameScore, int | None, list[FrameScore]]]:
     """``(background, cutout_frame, insets)`` for each variant, different where possible.
 
-    *cutouts* are frame indexes with a usable mask, best first.
+    *cutouts* are frame indexes with people to cut out, best first. *busy* frames
+    have someone large in them, so they are the last choice for a background.
     """
-    by_scenic = sorted(scores, key=lambda s: -s.scenic)
+    by_scenic = sorted(scores, key=lambda s: (s.frame in busy, -s.scenic))
     by_highlight = sorted(scores, key=lambda s: -s.highlight)
     # Different moments first, so neighbouring variants don't show the same shot.
     distinct: list[int] = []
@@ -279,19 +292,22 @@ class CoverGenerator:
             titles = self._titles(req, video, scores, stage, vision_end)
 
             stage("cutout", 0.85, 0.9)
-            candidates = [s.frame for s in sorted(scores, key=lambda s: -s.subject) if s.subject >= 5][:MAX_MASKED]
-            masks = self._analyzer.subject_masks([frames[i] for i in candidates], job_dir / "masks")
-            by_frame = {i: m for i, m in zip(candidates, masks) if m is not None and usable_mask(m)}
-            # Keep the model's order, but prefer subjects that reach the bottom edge.
-            cutouts = sorted(by_frame, key=lambda i: not by_frame[i].bottom)
+            rated = [s.frame for s in sorted(scores, key=lambda s: -s.subject)]
+            masks = dict(zip(rated, self._analyzer.subject_masks([frames[i] for i in rated], job_dir / "masks")))
+            busy = frozenset(i for i, m in masks.items() if sum(p.area for p in m) >= _BUSY_AREA)
+            wanted = {s.frame for s in scores if s.subject >= 5}
+            people = {i: chosen for i in rated if i in wanted and (chosen := select_people(masks[i]))}
+            # Frames with more people first, then those reaching the bottom edge, then the model's order.
+            cutouts = sorted(people, key=lambda i: (-len(people[i]), not all(m.bottom for m in people[i])))
 
             report = stage("compose", 0.9, 1.0)
             covers: list[CoverItem] = []
-            for v, (background, cut, insets) in enumerate(plan_variants(scores, cutouts, req.count)):
+            for v, (background, cut, insets) in enumerate(plan_variants(scores, cutouts, req.count, busy)):
                 title = titles[v % len(titles)]
+                logger.info("Cover %d: cutout frame %s, %d people", v + 1, cut, len(people[cut]) if cut is not None else 0)
                 files = self._renderer.render(
                     background=frames[background.frame],
-                    cutout=(frames[cut], Path(by_frame[cut].mask_path)) if cut is not None else None,
+                    cutout=(frames[cut], [Path(m.mask_path) for m in people[cut]]) if cut is not None else None,
                     insets=[(frames[s.frame], s.focus_x) for s in insets],
                     title=title,
                     out_dir=job_dir,

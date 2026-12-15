@@ -1,6 +1,7 @@
 // Vision helper for the cover generator.
 //   cover_vision ocr <img>...             one JSON line per image: {"t": [[text, y, height], ...]}
-//   cover_vision mask <out_dir> <img>...  one JSON line per image: {"mask", "area", "top", "bottom"} or {}
+//   cover_vision mask <out_dir> <img>...  one JSON line per image:
+//                                         {"people": [{"mask", "area", "top", "bottom", "x"}, ...]}
 // Coordinates are normalised with the origin at the bottom-left.
 import CoreImage
 import Foundation
@@ -33,47 +34,106 @@ func recognise(_ path: String) {
     emit(["t": items])
 }
 
-/// Foreground instances at least a quarter the size of the largest one.
+/// A single-channel float mask as a plain array (row 0 is the top of the image).
+func floats(_ buffer: CVPixelBuffer) -> [Float] {
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+    let stride = CVPixelBufferGetBytesPerRow(buffer)
+    let base = CVPixelBufferGetBaseAddress(buffer)!
+    var out = [Float](repeating: 0, count: width * height)
+    for y in 0..<height {
+        let row = base.advanced(by: y * stride).assumingMemoryBound(to: Float32.self)
+        for x in 0..<width { out[y * width + x] = row[x] }
+    }
+    return out
+}
+
+/// One mask per person. The foreground mask has crisp edges but merges people who touch;
+/// the person masks tell them apart but are soft. So each foreground pixel goes to the
+/// most likely person, and pixels no person claims (a held cup, a hand) join the
+/// neighbouring person they are attached to.
 func mask(_ path: String, into out: String, context: CIContext) throws {
     let url = URL(fileURLWithPath: path)
     let handler = VNImageRequestHandler(url: url)
-    let request = VNGenerateForegroundInstanceMaskRequest()
-    try handler.perform([request])
-    guard let result = request.results?.first else { return emit([:]) }
+    let personRequest = VNGeneratePersonInstanceMaskRequest()
+    let foregroundRequest = VNGenerateForegroundInstanceMaskRequest()
+    try handler.perform([personRequest, foregroundRequest])
+    guard let people = personRequest.results?.first, !people.allInstances.isEmpty else {
+        return emit(["people": []])
+    }
 
-    // Pixel count, plus whether the mask touches the top / bottom rows.
-    func measure(_ buffer: CVPixelBuffer) -> (count: Int, top: Bool, bottom: Bool, total: Int) {
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
-        let stride = CVPixelBufferGetBytesPerRow(buffer)
-        let base = CVPixelBufferGetBaseAddress(buffer)!
-        var count = 0, topPixels = 0, bottomPixels = 0
-        for y in 0..<height {
-            let row = base.advanced(by: y * stride).assumingMemoryBound(to: Float32.self)
-            for x in 0..<width where row[x] > 0.5 {
-                count += 1
-                if y < 6 { topPixels += 1 }
-                if y >= height - 6 { bottomPixels += 1 }
-            }
+    var width = 0, height = 0
+    var likely: [Float] = []
+    var owner: [UInt8] = []
+    var union: [Float] = []
+    var labels: [UInt8] = []
+    for instance in people.allInstances {
+        let buffer = try people.generateScaledMaskForImage(forInstances: IndexSet(integer: instance), from: handler)
+        let values = floats(buffer)
+        if likely.isEmpty {
+            width = CVPixelBufferGetWidth(buffer)
+            height = CVPixelBufferGetHeight(buffer)
+            likely = [Float](repeating: 0.5, count: values.count)
+            owner = [UInt8](repeating: 0, count: values.count)
+            union = [Float](repeating: 0, count: values.count)
         }
-        return (count, topPixels >= 200, bottomPixels >= 200, width * height)
+        labels.append(UInt8(instance))
+        for i in 0..<values.count {
+            union[i] = max(union[i], values[i])
+            if values[i] > likely[i] { likely[i] = values[i]; owner[i] = UInt8(instance) }
+        }
+    }
+    var foreground = union
+    if let result = foregroundRequest.results?.first {
+        foreground = floats(try result.generateScaledMaskForImage(forInstances: result.allInstances, from: handler))
     }
 
-    var areas: [(Int, Int)] = []
-    for instance in result.allInstances {
-        let buffer = try result.generateScaledMaskForImage(forInstances: IndexSet(integer: instance), from: handler)
-        areas.append((instance, measure(buffer).count))
+    // Grow each person into the unclaimed foreground next to them.
+    var queue: [Int] = []
+    for i in 0..<owner.count {
+        if foreground[i] <= 0.05 { owner[i] = 0 } else if owner[i] != 0 { queue.append(i) }
     }
-    guard let largest = areas.map({ $0.1 }).max() else { return emit([:]) }
-    let keep = IndexSet(areas.filter { $0.1 * 4 >= largest }.map { $0.0 })
-    let buffer = try result.generateScaledMaskForImage(forInstances: keep, from: handler)
-    let stats = measure(buffer)
-    let target = "\(out)/\(url.deletingPathExtension().lastPathComponent)_mask.png"
-    try context.writePNGRepresentation(
-        of: CIImage(cvPixelBuffer: buffer), to: URL(fileURLWithPath: target),
-        format: .L8, colorSpace: CGColorSpace(name: CGColorSpace.linearGray)!)
-    emit(["mask": target, "area": Double(stats.count) / Double(stats.total), "top": stats.top, "bottom": stats.bottom])
+    var head = 0
+    while head < queue.count {
+        let i = queue[head]
+        head += 1
+        let x = i % width
+        for next in [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]
+        where next >= 0 && next < owner.count && owner[next] == 0 && foreground[next] > 0.05 {
+            owner[next] = owner[i]
+            queue.append(next)
+        }
+    }
+
+    let stem = url.deletingPathExtension().lastPathComponent
+    var rows: [[String: Any]] = []
+    for label in labels {
+        var pixels = [UInt8](repeating: 0, count: owner.count)
+        var count = 0, sumX = 0, topPixels = 0, bottomPixels = 0
+        for i in 0..<owner.count where owner[i] == label {
+            pixels[i] = UInt8(min(1, max(0, foreground[i])) * 255)
+            if foreground[i] <= 0.5 { continue }
+            count += 1
+            sumX += i % width
+            if i / width < 6 { topPixels += 1 }
+            if i / width >= height - 6 { bottomPixels += 1 }
+        }
+        if count == 0 { continue }
+        let target = "\(out)/\(stem)_person\(label).png"
+        let image = CIImage(
+            bitmapData: Data(pixels), bytesPerRow: width, size: CGSize(width: width, height: height),
+            format: .L8, colorSpace: CGColorSpace(name: CGColorSpace.linearGray)!)
+        try context.writePNGRepresentation(
+            of: image, to: URL(fileURLWithPath: target),
+            format: .L8, colorSpace: CGColorSpace(name: CGColorSpace.linearGray)!)
+        rows.append([
+            "mask": target, "area": Double(count) / Double(owner.count),
+            "top": topPixels >= 200, "bottom": bottomPixels >= 200,
+            "x": Double(sumX) / Double(count) / Double(width),
+        ])
+    }
+    emit(["people": rows])
 }
 
 var arguments = Array(CommandLine.arguments.dropFirst())
@@ -85,7 +145,7 @@ case "mask" where arguments.count >= 2:
     let out = arguments[1]
     for path in arguments.dropFirst(2) {
         autoreleasepool {
-            do { try mask(path, into: out, context: context) } catch { emit([:]) }
+            do { try mask(path, into: out, context: context) } catch { emit(["people": []]) }
         }
     }
 default:

@@ -24,8 +24,8 @@ from cutfinder.pipeline.cover_generator import (
     plan_variants,
     prefilter,
     safe_name,
+    select_people,
     spread,
-    usable_mask,
 )
 
 
@@ -58,11 +58,25 @@ def test_spread_takes_sharpest_of_each_bucket() -> None:
     assert spread([0, 1], stats, 3) == [0, 1]
 
 
+def _mask(name: str, area: float = 0.3, x: float = 0.5, top: bool = False) -> SubjectMask:
+    return SubjectMask(mask_path=name, area=area, x=x, top=top, bottom=True)
+
+
 @pytest.mark.parametrize(
     ("area", "top", "ok"), [(0.3, False, True), (0.3, True, False), (0.02, False, False), (0.9, False, False)],
 )
-def test_usable_mask(area: float, top: bool, ok: bool) -> None:
-    assert usable_mask(SubjectMask(mask_path="m", area=area, top=top)) is ok
+def test_select_people_needs_a_sensible_size_and_the_head_inside(area: float, top: bool, ok: bool) -> None:
+    assert bool(select_people([_mask("m", area, top=top)])) is ok
+
+
+def test_select_people_keeps_the_three_largest_left_to_right() -> None:
+    masks = [
+        _mask("d", 0.1, x=0.9), _mask("a", 0.2, x=0.1), _mask("c", 0.15, x=0.7),
+        _mask("b", 0.25, x=0.4), _mask("passerby", 0.05, x=0.0, top=True),
+    ]
+    assert [m.mask_path for m in select_people(masks)] == ["a", "b", "c"]
+    assert select_people([]) == []
+    assert select_people([_mask("a"), _mask("b", top=True)]) == []  # never a clipped head
 
 
 def test_plan_variants_differ_and_never_repeat_a_frame_within_a_cover() -> None:
@@ -89,6 +103,11 @@ def test_plan_variants_with_tiny_pool_still_returns_every_variant() -> None:
     plans = plan_variants([FrameScore(frame=0), FrameScore(frame=1)], [], 4)
     assert len(plans) == 4
     assert all(cut is None and len(insets) <= 1 for _, cut, insets in plans)
+
+
+def test_plan_variants_keeps_large_people_out_of_the_background() -> None:
+    scores = [FrameScore(frame=0, scenic=9), FrameScore(frame=100, scenic=4)]
+    assert plan_variants(scores, [], 1, frozenset({0}))[0][0].frame == 100
 
 
 def test_safe_name() -> None:
@@ -133,8 +152,10 @@ class _Sampler:
 
 
 class _Analyzer:
-    def __init__(self, burned: bool = False) -> None:
+    def __init__(self, burned: bool = False, people: Any = None) -> None:
         self._burned = burned
+        # Frame number -> masks; by default everyone is alone.
+        self._people = people or (lambda frame: [_mask("mask.png")])
 
     def text_boxes(self, paths: list[Path], *, progress: Any = None) -> list[list[TextBox]]:
         return [
@@ -142,8 +163,8 @@ class _Analyzer:
             for i in range(len(paths))
         ]
 
-    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[SubjectMask | None]:
-        return [SubjectMask(mask_path="mask.png", area=0.3, bottom=True) for _ in paths]
+    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
+        return [self._people(int(p.stem.split("_")[1]) - 1) for p in paths]
 
 
 class _Model:
@@ -234,6 +255,27 @@ def test_generate_fails_cleanly_when_every_frame_has_text(tmp_path: Path) -> Non
         gen.generate(CoverRequest(video_path="v.mp4"))
 
     assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_generate_cuts_out_everyone_and_prefers_frames_with_more_people(tmp_path: Path) -> None:
+    group = [_mask("right", x=0.8), _mask("left", x=0.2)]
+    gen, _, renderer = _generator(tmp_path, analyzer=_Analyzer(people=lambda f: group if f >= 100 else group[:1]))
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=1, title="主", subtitle="副"))
+
+    frame, masks = renderer.calls[0]["cutout"]
+    assert int(frame.stem.split("_")[1]) - 1 >= 100
+    assert masks == [Path("left"), Path("right")]
+    assert result.covers[0].has_cutout
+
+
+def test_generate_falls_back_to_a_scenic_cover_without_people(tmp_path: Path) -> None:
+    gen, _, renderer = _generator(tmp_path, analyzer=_Analyzer(people=lambda f: []))
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=2, title="主", subtitle="副"))
+
+    assert [c.has_cutout for c in result.covers] == [False, False]
+    assert all(call["cutout"] is None and call["insets"] for call in renderer.calls)
 
 
 @pytest.mark.parametrize("count", [0, 11])

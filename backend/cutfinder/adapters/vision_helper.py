@@ -1,4 +1,4 @@
-"""SwiftVisionAnalyzer — OCR and foreground masks via a small macOS Vision helper.
+"""SwiftVisionAnalyzer — OCR and per-person masks via a small macOS Vision helper.
 
 The Swift source ships next to this module and is compiled once with ``swiftc``
 into the cache (recompiled when the source changes).
@@ -70,7 +70,7 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
             raise RuntimeError("the Vision helper returned an incomplete OCR result")
         return out
 
-    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[SubjectMask | None]:
+    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
         if not paths:
             return []
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -78,7 +78,9 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
         if len(rows) != len(paths):
             raise RuntimeError("the Vision helper returned an incomplete mask result")
         return [
-            SubjectMask(mask_path=r["mask"], area=r["area"], top=r["top"], bottom=r["bottom"])
-            if "mask" in r else None
+            [
+                SubjectMask(mask_path=p["mask"], area=p["area"], top=p["top"], bottom=p["bottom"], x=p["x"])
+                for p in r["people"]
+            ]
             for r in rows
         ]

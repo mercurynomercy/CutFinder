@@ -162,12 +162,13 @@ class TextBox(BaseModel, frozen=True):
 
 
 class SubjectMask(BaseModel, frozen=True):
-    """Foreground mask of a frame plus the geometry used to judge it."""
+    """Mask of one person in a frame plus the geometry used to judge it."""
 
     mask_path: str
     area: float            # fraction of the frame covered
     top: bool = False      # subject runs into the top edge (head cut off)
     bottom: bool = False   # subject reaches the bottom edge
+    x: float = 0.5         # horizontal centre of the mask, 0 = left
 
 
 class FrameScore(BaseModel, frozen=True):

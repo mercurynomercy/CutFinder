@@ -1,6 +1,7 @@
 """PillowCoverRenderer — the collage layout.
 
-Background, cut-out subject bottom-left (thin white outline, original colour),
+Background, cut-out people bottom-left (each with a thin white outline, original
+colour),
 tilted polaroid insets on the right, a large title rotated ~6° with a smaller
 subtitle beneath it. Composed at 2560x1440 and downscaled to 1280x720.
 """
@@ -30,6 +31,9 @@ _INSET_SLOTS = [(2175, 355, 620, 5), (1850, 1065, 540, -5), (2275, 1060, 510, 6)
 _TITLE_MAX_W = 1450
 _CUTOUT_H = 890
 _CUTOUT_MAX_W = 1600
+# Neighbouring people overlap at least this much, so a wide shot doesn't spread them out.
+_PEOPLE_OVERLAP = 40
+_OUTLINE = 9
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont:
@@ -82,35 +86,63 @@ def _title_scrim() -> Image.Image:
     return scrim
 
 
-def _cutout_layer(frame: Path, mask_path: Path) -> Image.Image:
-    """The subject in its original colour with a feathered edge and white outline."""
-    im = _open(frame)
+def _person(im: Image.Image, mask_path: Path) -> tuple[Image.Image, int] | None:
+    """One person cropped from the frame with a feathered edge, and where they stood."""
     with Image.open(mask_path) as m:
         mask = m.convert("L").resize(im.size)
     # Pull the edge in 2px (removes the background halo), then feather.
     mask = mask.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.5))
     box = mask.point(lambda v: 255 if v > 20 else 0).getbbox()
     if box is None:
-        return Image.new("RGBA", (W, H))
-    im.putalpha(mask)
-    subject = im.crop(box)
-    subject = subject.crop((0, 0, subject.width, max(1, subject.height - 8)))  # no outline along the bottom
-    scale = min(_CUTOUT_H / subject.height, _CUTOUT_MAX_W / subject.width)
-    subject = subject.resize(
-        (max(1, round(subject.width * scale)), max(1, round(subject.height * scale))), Image.Resampling.LANCZOS,
-    )
+        return None
+    person = im.copy()
+    person.putalpha(mask)
+    person = person.crop(box)
+    person = person.crop((0, 0, person.width, max(1, person.height - 8)))  # no outline along the bottom
+    return person, box[0]
 
-    radius = 9
-    pad = radius * 3
-    big = Image.new("RGBA", (subject.width + 2 * pad, subject.height + 2 * pad))
-    big.paste(subject, (pad, pad))
-    grown = big.getchannel("A").filter(ImageFilter.GaussianBlur(radius))
+
+def _outlined(person: Image.Image) -> Image.Image:
+    """*person* with a white outline, padded by ``3 * _OUTLINE`` on every side."""
+    pad = _OUTLINE * 3
+    big = Image.new("RGBA", (person.width + 2 * pad, person.height + 2 * pad))
+    big.paste(person, (pad, pad))
+    grown = big.getchannel("A").filter(ImageFilter.GaussianBlur(_OUTLINE))
     white = Image.new("RGBA", big.size, (255, 255, 255, 255))
     white.putalpha(grown.point(lambda v: max(0, min(255, (v - 8) * 24))))
-    outlined = Image.alpha_composite(white, big)
+    return Image.alpha_composite(white, big)
 
+
+def _cutout_layer(frame: Path, mask_paths: Sequence[Path]) -> Image.Image:
+    """The people in their original colour, side by side as they stood in the frame.
+
+    *mask_paths* run left to right. Relative sizes are kept and gaps are closed;
+    everyone stands on the bottom edge, and larger (nearer) people are on top.
+    """
+    im = _open(frame)
+    people = [p for p in (_person(im, path) for path in mask_paths) if p is not None]
     layer = Image.new("RGBA", (W, H))
-    layer.paste(outlined, (-30 - pad, H - subject.height - pad))
+    if not people:
+        return layer
+    xs: list[int] = []
+    right = 0
+    for person, x in people:
+        if xs:
+            x = min(x, right - _PEOPLE_OVERLAP) - people[0][1]
+        else:
+            x = 0
+        xs.append(max(x, 0))
+        right = people[0][1] + xs[-1] + person.width
+    width = max(x + p.width for x, (p, _) in zip(xs, people))
+    scale = min(_CUTOUT_H / max(p.height for p, _ in people), _CUTOUT_MAX_W / width)
+
+    pad = _OUTLINE * 3
+    for (person, _), x in sorted(zip(people, xs), key=lambda item: item[0][0].width * item[0][0].height):
+        size = (max(1, round(person.width * scale)), max(1, round(person.height * scale)))
+        person = person.resize(size, Image.Resampling.LANCZOS)
+        piece = Image.new("RGBA", (W, H))
+        piece.paste(_outlined(person), (-30 - pad + round(x * scale), H - person.height - pad))
+        layer.alpha_composite(piece)
     return layer
 
 
@@ -170,7 +202,7 @@ def save_png(im: Image.Image, path: Path, limit: int = MAX_BYTES) -> None:
 
 def compose(
     background: Path,
-    cutout: tuple[Path, Path] | None,
+    cutout: tuple[Path, Sequence[Path]] | None,
     insets: Sequence[tuple[Path, float]],
     title: CoverTitle,
 ) -> Image.Image:
@@ -198,7 +230,7 @@ class PillowCoverRenderer(CoverRenderer):
         self,
         *,
         background: Path,
-        cutout: tuple[Path, Path] | None,
+        cutout: tuple[Path, list[Path]] | None,
         insets: list[tuple[Path, float]],
         title: CoverTitle,
         out_dir: Path,

@@ -20,13 +20,13 @@ class FrameSampler(Protocol):
 
 
 class ImageAnalyzer(Protocol):
-    """On-device image analysis (text recognition and foreground masks)."""
+    """On-device image analysis (text recognition and person masks)."""
 
     def text_boxes(self, paths: list[Path], *, progress: Progress | None = None) -> list[list[TextBox]]:
         """Recognised text for each image, in the order of *paths*."""
 
-    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[SubjectMask | None]:
-        """Foreground mask for each image (``None`` when no subject is found)."""
+    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
+        """One mask per person in each image (empty when there is nobody)."""
 
 
 class CoverModel(Protocol):
@@ -48,7 +48,7 @@ class CoverRenderer(Protocol):
         self,
         *,
         background: Path,
-        cutout: tuple[Path, Path] | None,
+        cutout: tuple[Path, list[Path]] | None,
         insets: list[tuple[Path, float]],
         title: CoverTitle,
         out_dir: Path,
@@ -56,5 +56,5 @@ class CoverRenderer(Protocol):
     ) -> dict[str, Path]:
         """Return ``"<size>.<ext>"`` -> written file.
 
-        *cutout* is ``(frame, mask)``; *insets* are ``(frame, focus_x)``.
+        *cutout* is ``(frame, one mask per person, left to right)``; *insets* are ``(frame, focus_x)``.
         """

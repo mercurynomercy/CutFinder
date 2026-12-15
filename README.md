@@ -242,14 +242,14 @@ macos/CutFinder/
 
 #### Cover generator (finished cuts)
 
-Pick a finished video (read-only), optionally type a title and subtitle, and get 1–10 collage covers: scenic background, cut-out subject with a white outline, three polaroid insets and a tilted Chinese title, as 1280×720 and 2560×1440 PNG + JPG (each under 2 MB; 2560×1440 is upscaled from 1080p footage). Missing titles are written by the text model from a transcription of the video. Needs `swiftc` (Xcode Command Line Tools): the Vision helper is compiled on first use into `~/Library/Caches/CutFinder/`, where the last few renders also live.
+Pick a finished video (read-only), optionally type a title and subtitle, and get 1–10 collage covers: scenic background, everyone in the chosen shot cut out (up to 3 people, each with a white outline), three polaroid insets and a tilted Chinese title, as 1280×720 and 2560×1440 PNG + JPG (each under 2 MB; 2560×1440 is upscaled from 1080p footage). Missing titles are written by the text model from a transcription of the video. Needs `swiftc` (Xcode Command Line Tools): the Vision helper is compiled on first use into `~/Library/Caches/CutFinder/`, where the last few renders also live.
 
 | Feature | Where |
 |---|---|
 | UI, progress, preview, export | `Views/Covers/CoversView.swift` → `POST /api/covers`, `GET /api/covers/{job_id}`, `/export` |
 | Job | `WorkerQueue` (`kind="cover"`; stages: sample → ocr → vision → transcribe → titles → cutout → compose) |
 | Orchestration, frame filtering, naming | `pipeline/cover_generator.py::CoverGenerator` over `ports/cover.py` |
-| OCR + subject mask (macOS Vision) | `adapters/vision_helper.py`, `adapters/swift/cover_vision.swift` |
+| OCR + per-person masks (macOS Vision) | `adapters/vision_helper.py`, `adapters/swift/cover_vision.swift` |
 | Frame rating + titles / collage layout | `adapters/openai_cover.py` / `adapters/pillow_cover.py` |
 
 #### Rough-cut director (beta)
