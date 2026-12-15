@@ -52,7 +52,8 @@ func floats(_ buffer: CVPixelBuffer) -> [Float] {
 /// One mask per person. The foreground mask has crisp edges but merges people who touch;
 /// the person masks tell them apart but are soft. So each foreground pixel goes to the
 /// most likely person, and pixels no person claims (a held cup, a hand) join the
-/// neighbouring person they are attached to.
+/// neighbouring person they are attached to, up to a short reach, so that a stall or a
+/// table they happen to touch stays out.
 func mask(_ path: String, into out: String, context: CIContext) throws {
     let url = URL(fileURLWithPath: path)
     let handler = VNImageRequestHandler(url: url)
@@ -95,16 +96,17 @@ func mask(_ path: String, into out: String, context: CIContext) throws {
     for i in 0..<owner.count {
         if foreground[i] <= 0.05 { owner[i] = 0 } else if owner[i] != 0 { queue.append(i) }
     }
-    var head = 0
-    while head < queue.count {
-        let i = queue[head]
-        head += 1
-        let x = i % width
-        for next in [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]
-        where next >= 0 && next < owner.count && owner[next] == 0 && foreground[next] > 0.05 {
-            owner[next] = owner[i]
-            queue.append(next)
+    for _ in 0..<(width / 32) where !queue.isEmpty {
+        var grown: [Int] = []
+        for i in queue {
+            let x = i % width
+            for next in [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]
+            where next >= 0 && next < owner.count && owner[next] == 0 && foreground[next] > 0.05 {
+                owner[next] = owner[i]
+                grown.append(next)
+            }
         }
+        queue = grown
     }
 
     // Whose mask each face sits on; someone seen from behind has none.
