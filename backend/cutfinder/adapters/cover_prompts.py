@@ -5,7 +5,8 @@ from __future__ import annotations
 SCORE_PROMPT_ZH = """你在为一支旅行/生活 Vlog 做拼贴风视频封面选图。下面按顺序给出 {n} 张画面。
 请给每张打分（0-10）：
 - scenic：适合做整张封面的背景（开阔的风景/场景远景，画面通透，没有大脸特写）
-- subject：适合抠出来当封面主角（清晰的人物正面、表情生动、头顶完整、胸部以上、离镜头近）
+- subject：适合抠出来当封面主角（清晰的人物正面、表情生动、头顶完整、胸部以上、离镜头近；
+  同行的几个人都在画面里、挨得近、每张脸都清楚完整时分数更高；任何一人闭眼、嘴巴大张或表情扭曲时不超过 4 分）
 - highlight：适合做右侧的小拍立得（美食特写、有代表性的瞬间、细节清楚）
 - x：画面主体的水平中心位置，0 是最左，1 是最右
 - desc：不超过 15 字的画面描述
@@ -17,7 +18,8 @@ SCORE_PROMPT_ZH = """你在为一支旅行/生活 Vlog 做拼贴风视频封面�
 SCORE_PROMPT_EN = """You are picking stills for a collage-style thumbnail of a travel / lifestyle vlog. {n} frames follow in order.
 Rate each one (0-10):
 - scenic: works as the full background (wide, open scenery or place; no big face close-up)
-- subject: works as the cut-out hero (sharp, person facing the camera, lively expression, head fully visible, chest-up, close)
+- subject: works as the cut-out hero (sharp, person facing the camera, lively expression, head fully visible, chest-up, close;
+  higher when the people travelling together are all in shot, close together, every face clear and whole; at most 4 if anyone has closed eyes, a gaping mouth or a distorted face)
 - highlight: works as a small polaroid inset (food close-up, a representative moment, clear detail)
 - x: horizontal centre of the main subject, 0 = left, 1 = right
 - desc: description of at most 8 words
