@@ -13,14 +13,22 @@ func emit(_ object: [String: Any]) {
 }
 
 func recognise(_ path: String) {
-    let request = VNRecognizeTextRequest()
-    request.recognitionLanguages = ["zh-Hans", "en-US"]
-    request.recognitionLevel = .accurate
-    try? VNImageRequestHandler(url: URL(fileURLWithPath: path)).perform([request])
-    let items: [[Any]] = (request.results ?? []).compactMap { observation in
-        guard let candidate = observation.topCandidates(1).first else { return nil }
-        let box = observation.boundingBox
-        return [candidate.string, box.minY, box.height]
+    // A whole-frame pass misses subtitle lines, so the bottom strip is read again on its own.
+    let requests = [1.0, 0.25].map { height -> VNRecognizeTextRequest in
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.recognitionLevel = .accurate
+        request.regionOfInterest = CGRect(x: 0, y: 0, width: 1, height: height)
+        return request
+    }
+    try? VNImageRequestHandler(url: URL(fileURLWithPath: path)).perform(requests)
+    let items: [[Any]] = requests.flatMap { request in
+        (request.results ?? []).compactMap { observation -> [Any]? in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            // Boxes are relative to the region of interest.
+            let box = observation.boundingBox, scale = request.regionOfInterest.height
+            return [candidate.string, box.minY * scale, box.height * scale]
+        }
     }
     emit(["t": items])
 }
