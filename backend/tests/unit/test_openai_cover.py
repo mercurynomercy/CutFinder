@@ -12,6 +12,15 @@ from PIL import Image
 
 from cutfinder.adapters.openai_cover import OpenAICoverModel
 from cutfinder.config import AppConfig, EnvSettings, Prefs
+from cutfinder.domain.models import CoverScene, FrameNote
+
+_SCENES = [
+    CoverScene(
+        background=FrameNote(time_s=75, desc="悉尼歌剧院远景", speech="我们到了海边"),
+        insets=[FrameNote(time_s=130, desc="咖啡拉花"), FrameNote(time_s=200, desc="书店")],
+    ),
+    CoverScene(background=FrameNote(time_s=300, desc="沙滩")),
+]
 
 
 def _model(monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> tuple[OpenAICoverModel, list[dict[str, Any]]]:
@@ -31,11 +40,14 @@ def _model(monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> tuple[OpenAIC
 def test_both_titles_are_generated(monkeypatch: pytest.MonkeyPatch) -> None:
     model, calls = _model(monkeypatch, [{"titles": [{"title": "看海", "subtitle": "A&B&C"}] * 3}])
 
-    titles = model.write_titles("口播内容", "", "", 2)
+    titles = model.write_titles(_SCENES, "", "")
 
     assert [(t.title, t.subtitle) for t in titles] == [("看海", "A&B&C")] * 2
     prompt = calls[0]["messages"][0]["content"]
-    assert "口播内容" in prompt and "亮点A&亮点B&亮点C" in prompt
+    assert "亮点A&亮点B&亮点C" in prompt
+    # Every frame of every cover reaches the model with its time and the nearby speech.
+    assert "背景 [1:15] 悉尼歌剧院远景 | 我们到了海边" in prompt
+    assert "小图1 [2:10] 咖啡拉花" in prompt and "小图2 [3:20] 书店" in prompt and "沙滩" in prompt
     assert "已由作者定为" not in prompt
 
 
@@ -45,7 +57,7 @@ def test_typed_half_is_fixed_in_prompt_and_output(
 ) -> None:
     model, calls = _model(monkeypatch, [{"titles": [{"title": "改写了", "subtitle": "改写了"}]}])
 
-    [result] = model.write_titles("内容", title, subtitle, 1)
+    [result] = model.write_titles(_SCENES[:1], title, subtitle)
 
     assert result.title == (title or "改写了")
     assert result.subtitle == (subtitle or "改写了")
@@ -55,7 +67,7 @@ def test_typed_half_is_fixed_in_prompt_and_output(
 def test_titles_retry_then_fail(monkeypatch: pytest.MonkeyPatch) -> None:
     model, calls = _model(monkeypatch, [{"nope": 1}] * 3)
     with pytest.raises(RuntimeError):
-        model.write_titles("内容", "", "", 1)
+        model.write_titles(_SCENES[:1], "", "")
     assert len(calls) == 3
 
 
@@ -71,3 +83,24 @@ def test_score_frames_maps_batch_positions_to_frame_indexes(
 
     assert (score.frame, score.scenic, score.focus_x) == (20, 7.0, 1.0)
     assert calls[0]["model"] == "Qwen4-35B-A3B"
+
+
+def test_short_title_answer_is_cycled_over_every_cover(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, _ = _model(monkeypatch, [{"titles": [{"title": "唯一", "subtitle": "A&B&C"}]}])
+    assert [t.title for t in model.write_titles(_SCENES, "", "")] == ["唯一", "唯一"]
+
+
+def test_match_frames_keeps_only_known_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, calls = _model(monkeypatch, [{"frames": [12, 99, "40", "x"]}])
+
+    frames = model.match_frames("逛书店", "纸笔", [(12, "书店"), (40, "文具"), (50, "海")])
+
+    assert frames == [12, 40]
+    prompt = calls[0]["messages"][0]["content"]
+    assert "「逛书店」" in prompt and "12: 书店" in prompt
+
+
+@pytest.mark.parametrize("reply", [{"frames": []}, {"nope": 1}])
+def test_match_frames_gives_no_preference_on_empty_or_bad_reply(monkeypatch: pytest.MonkeyPatch, reply: Any) -> None:
+    model, _ = _model(monkeypatch, [reply])
+    assert model.match_frames("主", "副", [(1, "海")]) == []

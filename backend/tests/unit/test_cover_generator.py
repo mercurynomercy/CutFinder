@@ -11,8 +11,10 @@ from PIL import Image, ImageDraw
 from cutfinder.domain.models import (
     CoverItem,
     CoverRequest,
+    CoverScene,
     CoverTitle,
     FrameScore,
+    Segment,
     SubjectMask,
     TextBox,
     Transcript,
@@ -171,14 +173,20 @@ class _Analyzer:
 
 class _Model:
     def __init__(self) -> None:
-        self.title_calls: list[tuple[str, str, str, int]] = []
+        self.title_calls: list[tuple[list[CoverScene], str, str]] = []
+        self.match_calls: list[tuple[str, str, list[tuple[int, str]]]] = []
+        self.matched: list[int] = []
 
     def score_frames(self, frames: list[tuple[int, Path]], *, progress: Any = None) -> list[FrameScore]:
         return [FrameScore(frame=i, scenic=5, subject=8, highlight=6, desc=f"画面{i}") for i, _ in frames]
 
-    def write_titles(self, material: str, title: str, subtitle: str, count: int) -> list[CoverTitle]:
-        self.title_calls.append((material, title, subtitle, count))
-        return [CoverTitle(title=title or f"标题{n}", subtitle=subtitle or "A&B&C") for n in range(count)]
+    def write_titles(self, scenes: list[CoverScene], title: str, subtitle: str) -> list[CoverTitle]:
+        self.title_calls.append((scenes, title, subtitle))
+        return [CoverTitle(title=title or f"标题{n}", subtitle=subtitle or "A&B&C") for n in range(len(scenes))]
+
+    def match_frames(self, title: str, subtitle: str, candidates: list[tuple[int, str]]) -> list[int]:
+        self.match_calls.append((title, subtitle, candidates))
+        return self.matched
 
 
 class _Renderer:
@@ -198,7 +206,7 @@ class _Transcriber:
     def transcribe(self, path: Path, *, language: str | None = None, progress: Any = None) -> Transcript:
         self.calls += 1
         progress(0.5, "segment")
-        return Transcript(full_text=self.text, segments=[])
+        return Transcript(full_text=self.text, segments=[Segment(start_s=0, end_s=500, text=self.text)] if self.text else [])
 
     def is_model_ready(self) -> bool:
         return True
@@ -220,7 +228,7 @@ def test_generate_writes_titles_from_transcript(tmp_path: Path) -> None:
 
     assert [c.title for c in result.covers] == ["标题0", "标题1"]
     assert result.source_height == 108
-    assert model.title_calls == [("今天去看海", "", "", 2)]
+    assert [(t, s) for _, t, s in model.title_calls] == [("", "")] and len(model.title_calls[0][0]) == 2
     fractions = [f for f, _ in progress]
     assert fractions == sorted(fractions) and fractions[-1] == pytest.approx(1.0)
     assert list(dict.fromkeys(s for _, s in progress)) == [
@@ -245,9 +253,78 @@ def test_generate_passes_the_typed_half_to_the_model(tmp_path: Path) -> None:
 
     gen.generate(CoverRequest(video_path="v.mp4", count=1, title="主"))
 
-    material, title, subtitle, count = model.title_calls[0]
-    assert (title, subtitle, count) == ("主", "", 1)
-    assert material.startswith("画面")  # silent video: frame descriptions instead
+    scenes, title, subtitle = model.title_calls[0]
+    assert (title, subtitle, len(scenes)) == ("主", "", 1)
+    assert scenes[0].background.desc.startswith("画面") and scenes[0].background.speech == ""  # silent video
+
+
+def test_titles_are_written_from_the_frames_each_cover_uses(tmp_path: Path) -> None:
+    gen, model, renderer = _generator(tmp_path)
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=3))
+
+    [(scenes, _, _)] = model.title_calls
+    assert len(scenes) == len(result.covers) == 3
+    for v, scene in enumerate(scenes):
+        call = renderer.calls[v]
+        # Frames are one second apart, so a frame's number is its time; the scene describes the rendered files.
+        frame_no = lambda p: int(p.stem.split("_")[1]) - 1  # noqa: E731
+        assert scene.background.time_s == frame_no(call["background"])
+        assert scene.background.desc == f"画面{frame_no(call['background'])}"
+        assert [n.time_s for n in scene.insets] == [frame_no(p) for p, _ in call["insets"]]
+        assert scene.cutout is not None and scene.cutout.time_s == frame_no(call["cutout"][0])
+        assert scene.background.speech == "今天去看海"  # transcript text around the frame
+
+
+def test_titles_follow_the_variant_not_a_shared_pool(tmp_path: Path) -> None:
+    gen, _, _ = _generator(tmp_path)
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=3))
+
+    assert [c.title for c in result.covers] == ["标题0", "标题1", "标题2"]
+
+
+def test_typed_titles_steer_the_imagery_but_are_never_rewritten(tmp_path: Path) -> None:
+    gen, model, renderer = _generator(tmp_path)
+    model.matched = [77]
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=1, title="主", subtitle="副"))
+
+    assert model.match_calls[0][:2] == ("主", "副") and model.title_calls == []
+    assert (result.covers[0].title, result.covers[0].subtitle) == ("主", "副")
+    assert int(renderer.calls[0]["background"].stem.split("_")[1]) - 1 == 77
+
+
+def test_typed_titles_without_a_match_leave_the_imagery_alone(tmp_path: Path) -> None:
+    plain, _, plain_renderer = _generator(tmp_path / "a")
+    plain.generate(CoverRequest(video_path="v.mp4", count=2, title="主", subtitle="副"))
+    gen, model, renderer = _generator(tmp_path / "b")
+    model.matched = []  # nothing fits
+
+    gen.generate(CoverRequest(video_path="v.mp4", count=2, title="主", subtitle="副"))
+
+    assert [c["background"].name for c in renderer.calls] == [c["background"].name for c in plain_renderer.calls]
+
+
+def test_a_failing_matcher_does_not_break_typed_covers(tmp_path: Path) -> None:
+    gen, model, _ = _generator(tmp_path)
+
+    def boom(*_: Any) -> list[int]:
+        raise RuntimeError("server down")
+
+    model.match_frames = boom  # type: ignore[method-assign]
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=1, title="主", subtitle="副"))
+
+    assert result.covers[0].title == "主"
+
+
+def test_plan_variants_puts_preferred_frames_first() -> None:
+    scores = [FrameScore(frame=f, scenic=9 - f / 100, highlight=9 - f / 100) for f in (0, 100, 200, 300, 400)]
+
+    [(background, _, insets)] = plan_variants(scores, [], 1, preferred=frozenset({300, 400}))
+
+    assert background.frame in (300, 400) and {s.frame for s in insets} >= {300, 400} - {background.frame}
 
 
 def test_generate_fails_cleanly_when_every_frame_has_text(tmp_path: Path) -> None:

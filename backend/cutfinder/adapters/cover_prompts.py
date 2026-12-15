@@ -28,31 +28,41 @@ If a frame has subtitles, a date stamp or a lot of text, give 0 for all three.
 Output JSON only:
 {{"frames": [{{"i": 1, "scenic": 0, "subject": 0, "highlight": 0, "x": 0.5, "desc": ""}}]}}"""
 
-TITLE_PROMPT_ZH = """根据下面这支 Vlog 的口播/内容，写视频封面标题，要 {count} 组，彼此侧重点不同。
+TITLE_PROMPT_ZH = """下面是 {count} 张 Vlog 封面各自用的画面（时间、画面描述、该时刻前后的口播）。
+请为每张封面各写一组标题，标题必须描述这张封面画面里真实呈现的内容，不要写画面里没有的事。
 要求：
-- title（主标题）：5-10 个汉字，口语化、有画面感，不标题党
-- subtitle（副标题）：三个亮点用 & 连接，格式“亮点A&亮点B&亮点C”，每个 2-6 个字，必须是视频里真实出现的内容
+- title（主标题）：5-10 个汉字，口语化、有画面感，不标题党；概括该封面背景和小图共同的主题或地点
+- subtitle（副标题）：三个亮点用 & 连接，格式“亮点A&亮点B&亮点C”，每个 2-6 个字；三个亮点分别取自该封面三张小图（不足三张就用背景和人物补足），不能出现该封面画面里没有的内容
+- 不同封面的标题侧重点不同
 {fixed}
-只输出 JSON，不要其他内容：
+只输出 JSON，按封面顺序给出 {count} 组，不要其他内容：
 {{"titles": [{{"title": "", "subtitle": ""}}]}}
 
-视频内容：
-\"\"\"
-{material}
-\"\"\""""
+{scenes}"""
 
-TITLE_PROMPT_EN = """Write thumbnail titles for the vlog below: {count} options, each with a different angle.
+TITLE_PROMPT_EN = """Below are the {count} thumbnails of a vlog, each with the frames it uses (time, description, what was said around then).
+Write one title pair per thumbnail. Each must describe what that thumbnail actually shows; never mention anything not in its frames.
 Rules:
-- title: 2-5 words, conversational and vivid, no clickbait
-- subtitle: three highlights joined with &, like "Highlight A&Highlight B&Highlight C", all really in the video
+- title: 2-5 words, conversational and vivid, no clickbait; sums up the theme or place shared by its background and insets
+- subtitle: three highlights joined with &, like "Highlight A&Highlight B&Highlight C"; take one from each of its three insets (use the background and the person to fill in if fewer), nothing that is not in its frames
+- different thumbnails take different angles
 {fixed}
-Output JSON only:
+Output JSON only, {count} pairs in thumbnail order:
 {{"titles": [{{"title": "", "subtitle": ""}}]}}
 
-Video content:
-\"\"\"
-{material}
-\"\"\""""
+{scenes}"""
+
+MATCH_PROMPT_ZH = """作者给 Vlog 封面定了标题：主标题「{title}」，副标题「{subtitle}」。
+下面是候选画面（编号：描述）。挑出最能对应这个标题内容的画面，按贴合度从高到低最多 {limit} 个。
+都不贴合就返回空列表。只输出 JSON：{{"frames": [编号]}}
+
+{candidates}"""
+
+MATCH_PROMPT_EN = """The author fixed the vlog cover's title as "{title}" and subtitle as "{subtitle}".
+Candidate frames follow (number: description). Pick the ones that best match what the titles talk about, best first, at most {limit}.
+Return an empty list if none fit. Output JSON only: {{"frames": [numbers]}}
+
+{candidates}"""
 
 # The half the user typed is fixed; the model writes the other in the same voice.
 FIXED_TITLE_ZH = "- 主标题已由作者定为「{value}」，title 原样使用它，副标题要和它语气一致、互相呼应"

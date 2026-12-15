@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Protocol
 
-from ..domain.models import CoverTitle, FrameScore, SubjectMask, TextBox
+from ..domain.models import CoverScene, CoverTitle, FrameScore, SubjectMask, TextBox
 
 Progress = Callable[[float], None]
 
@@ -37,8 +37,14 @@ class CoverModel(Protocol):
     ) -> list[FrameScore]:
         """Rate ``(frame_index, path)`` pairs."""
 
-    def write_titles(self, material: str, title: str, subtitle: str, count: int) -> list[CoverTitle]:
-        """Return *count* title pairs; a non-empty *title* / *subtitle* is kept verbatim."""
+    def write_titles(self, scenes: list[CoverScene], title: str, subtitle: str) -> list[CoverTitle]:
+        """One title pair per scene, describing that scene's imagery.
+
+        A non-empty *title* / *subtitle* is kept verbatim.
+        """
+
+    def match_frames(self, title: str, subtitle: str, candidates: list[tuple[int, str]]) -> list[int]:
+        """Frame indexes among ``(frame, description)`` *candidates* that fit the typed titles; may be empty."""
 
 
 class CoverRenderer(Protocol):

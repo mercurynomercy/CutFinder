@@ -1,8 +1,9 @@
 """CoverGenerator — collage-style 16:9 covers from a finished vlog.
 
 Pipeline: sample frames -> sharpness/brightness pre-filter -> drop frames with
-burned-in subtitles or date watermarks -> vision model rates the rest -> titles
-(typed, or written from the transcript) -> cut out the people -> compose.
+burned-in subtitles or date watermarks -> cut out the people -> vision model rates the
+rest -> pick background / cutout / insets -> titles (typed, or written from the frames
+just picked and the speech around them, so words and imagery agree) -> compose.
 
 The source video is only ever read; frames and renders live in the cache.
 """
@@ -22,10 +23,13 @@ from ..domain.models import (
     CoverItem,
     CoverRequest,
     CoverResult,
+    CoverScene,
     CoverTitle,
+    FrameNote,
     FrameScore,
     SubjectMask,
     TextBox,
+    Transcript,
 )
 from ..ports.cover import CoverModel, CoverRenderer, FrameSampler, ImageAnalyzer
 from ..ports.speech import Transcriber
@@ -42,6 +46,11 @@ MAX_SCORED_GROUPS = 20
 MAX_PEOPLE = 3
 # People covering this much of a frame spoil it as a background (they compete with the cutout).
 _BUSY_AREA = 0.02
+# Speech around a chosen frame that is shown to the title writer, in seconds either side.
+_SPEECH_WINDOW_S = 6.0
+_SPEECH_MAX_CHARS = 80
+# Frames offered to the title matcher, per kind of slot.
+_MATCH_POOL = 15
 # Cached jobs kept on disk (older renders are pruned).
 KEEP_JOBS = 5
 
@@ -138,15 +147,21 @@ def _pick(
 
 
 def plan_variants(
-    scores: list[FrameScore], cutouts: list[int], count: int, busy: frozenset[int] = frozenset(),
+    scores: list[FrameScore],
+    cutouts: list[int],
+    count: int,
+    busy: frozenset[int] = frozenset(),
+    preferred: frozenset[int] = frozenset(),
 ) -> list[tuple[FrameScore, int | None, list[FrameScore]]]:
     """``(background, cutout_frame, insets)`` for each variant, different where possible.
 
     *cutouts* are frame indexes with people to cut out, best first. *busy* frames
     have someone large in them, so they are the last choice for a background.
+    *preferred* frames (those matching titles the user typed) lead the background
+    and inset rankings.
     """
-    by_scenic = sorted(scores, key=lambda s: (s.frame in busy, -s.scenic))
-    by_highlight = sorted(scores, key=lambda s: -s.highlight)
+    by_scenic = sorted(scores, key=lambda s: (s.frame in busy, s.frame not in preferred, -s.scenic))
+    by_highlight = sorted(scores, key=lambda s: (s.frame not in preferred, -s.highlight))
     # Different moments first, so neighbouring variants don't show the same shot.
     distinct: list[int] = []
     for frame in cutouts:
@@ -299,8 +314,6 @@ class CoverGenerator:
             if not scores:
                 raise self._error("no_scores")
 
-            titles = self._titles(req, video, scores, stage, vision_end)
-
             busy = frozenset(i for i, m in masks.items() if sum(p.area for p in m) >= _BUSY_AREA)
             rated = [s.frame for s in sorted(scores, key=lambda s: -s.subject) if s.subject >= 5]
             # Frames with more people first, then those reaching the bottom edge, then the model's order.
@@ -309,10 +322,16 @@ class CoverGenerator:
                 key=lambda i: (-len(people[i]), not all(m.bottom for m in people[i])),
             )
 
+            transcript = self._transcribe(video, stage, vision_end) if need_titles else None
+            typed = bool(req.title.strip() and req.subtitle.strip())
+            preferred = frozenset(self._match_typed(req, scores, busy)) if typed else frozenset()
+            plans = plan_variants(scores, cutouts, req.count, busy, preferred)
+            titles = self._titles(req, scores, plans, transcript, stage)
+
             report = stage("compose", 0.9, 1.0)
             covers: list[CoverItem] = []
-            for v, (background, cut, insets) in enumerate(plan_variants(scores, cutouts, req.count, busy)):
-                title = titles[v % len(titles)]
+            for v, (background, cut, insets) in enumerate(plans):
+                title = titles[v]
                 logger.info("Cover %d: cutout frame %s, %d people", v + 1, cut, len(people[cut]) if cut is not None else 0)
                 files = self._renderer.render(
                     background=frames[background.frame],
@@ -340,25 +359,70 @@ class CoverGenerator:
             shutil.rmtree(frames_dir, ignore_errors=True)
             shutil.rmtree(job_dir / "masks", ignore_errors=True)
 
+    def _transcribe(
+        self, video: Path, stage: Callable[[str, float, float], Callable[[float], None]], start: float,
+    ) -> Transcript:
+        report = stage("transcribe", start, 0.82)
+        return self._transcriber.transcribe(
+            video, language=self._language, progress=lambda f, *_: report(f),
+        )
+
+    def _match_typed(self, req: CoverRequest, scores: list[FrameScore], busy: frozenset[int]) -> list[int]:
+        """Frames that fit the titles the user typed; empty (silently) when none do."""
+        pool = {
+            s.frame: s.desc
+            for ranked in (
+                sorted((s for s in scores if s.frame not in busy), key=lambda s: -s.scenic),
+                sorted(scores, key=lambda s: -s.highlight),
+            )
+            for s in ranked[:_MATCH_POOL]
+            if s.desc
+        }
+        if not pool:
+            return []
+        try:
+            return self._model.match_frames(req.title.strip(), req.subtitle.strip(), list(pool.items()))
+        except Exception:  # noqa: BLE001 — the typed titles stand regardless of the imagery
+            logger.warning("Cover: matching imagery to the typed titles failed", exc_info=True)
+            return []
+
     def _titles(
         self,
         req: CoverRequest,
-        video: Path,
         scores: list[FrameScore],
+        plans: list[tuple[FrameScore, int | None, list[FrameScore]]],
+        transcript: Transcript | None,
         stage: Callable[[str, float, float], Callable[[float], None]],
-        start: float,
     ) -> list[CoverTitle]:
+        """One title pair per planned cover, written from the frames that cover shows."""
         title, subtitle = req.title.strip(), req.subtitle.strip()
         if title and subtitle:
-            return [CoverTitle(title=title, subtitle=subtitle)]
+            # Typed by hand: never rewritten.
+            return [CoverTitle(title=title, subtitle=subtitle)] * len(plans)
 
-        report = stage("transcribe", start, 0.82)
-        transcript = self._transcriber.transcribe(
-            video, language=self._language, progress=lambda f, *_: report(f),
-        )
-        material = transcript.full_text.strip()
-        if not material:
-            # No narration: describe the footage instead.
-            material = "\n".join(s.desc for s in sorted(scores, key=lambda s: s.frame) if s.desc)
+        def note(frame: int, desc: str) -> FrameNote:
+            t = frame * SAMPLE_INTERVAL_S
+            return FrameNote(time_s=t, desc=desc, speech=_speech_near(transcript, t))
+
+        desc = {s.frame: s.desc for s in scores}
+        scenes = [
+            CoverScene(
+                background=note(bg.frame, bg.desc),
+                cutout=note(cut, desc.get(cut, "")) if cut is not None else None,
+                insets=[note(s.frame, s.desc) for s in insets],
+            )
+            for bg, cut, insets in plans
+        ]
         stage("titles", 0.82, 0.85)
-        return self._model.write_titles(material, title, subtitle, req.count)
+        return self._model.write_titles(scenes, title, subtitle)
+
+
+def _speech_near(transcript: Transcript | None, t: float) -> str:
+    """What was said within a few seconds of *t* (trimmed)."""
+    if transcript is None:
+        return ""
+    text = "".join(
+        seg.text.strip() for seg in transcript.segments
+        if seg.end_s >= t - _SPEECH_WINDOW_S and seg.start_s <= t + _SPEECH_WINDOW_S
+    )
+    return text[:_SPEECH_MAX_CHARS]

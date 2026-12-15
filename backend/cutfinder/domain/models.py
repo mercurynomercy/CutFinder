@@ -183,6 +183,22 @@ class FrameScore(BaseModel, frozen=True):
     desc: str = ""
 
 
+class FrameNote(BaseModel, frozen=True):
+    """What one chosen frame shows: its time, the model's description and what was said nearby."""
+
+    time_s: float
+    desc: str = ""
+    speech: str = ""
+
+
+class CoverScene(BaseModel, frozen=True):
+    """The imagery picked for one cover; its titles are written to describe exactly this."""
+
+    background: FrameNote
+    cutout: FrameNote | None = None
+    insets: list[FrameNote] = []
+
+
 class CoverItem(BaseModel, frozen=True):
     """One rendered cover variant."""
 
