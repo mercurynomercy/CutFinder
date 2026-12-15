@@ -37,7 +37,9 @@ class CoverModel(Protocol):
     ) -> list[FrameScore]:
         """Rate ``(frame_index, path)`` pairs."""
 
-    def write_titles(self, scenes: list[CoverScene], title: str, subtitle: str) -> list[CoverTitle]:
+    def write_titles(
+        self, scenes: list[CoverScene], title: str, subtitle: str, *, tokens_per_cover: int = 2000,
+    ) -> list[CoverTitle]:
         """One title pair per scene, describing that scene's imagery.
 
         A non-empty *title* / *subtitle* is kept verbatim.

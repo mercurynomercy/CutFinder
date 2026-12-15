@@ -144,6 +144,9 @@ class CoverRequest(BaseModel, frozen=True):
     count: int = Field(default=3, ge=1, le=10)
     title: str = ""
     subtitle: str = ""
+    # Answer-token budget per cover for the title writer: the model's reasoning ahead
+    # of the JSON eats into it, and a truncated reply makes title writing fail.
+    title_tokens: int = Field(default=2000, ge=200, le=4000)
 
 
 class CoverTitle(BaseModel, frozen=True):

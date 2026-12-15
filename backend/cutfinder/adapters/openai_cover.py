@@ -62,7 +62,9 @@ class OpenAICoverModel(CoverModel):
         self._vision_model = config.env.VISION_MODEL.strip() or config.prefs.vision_model
         self._text_model = config.env.TEXT_MODEL.strip() or config.prefs.text_model
 
-    def _complete(self, model: str, content: Any, temperature: float) -> dict[str, Any] | None:
+    def _complete(
+        self, model: str, content: Any, temperature: float, max_tokens: int = _MAX_TOKENS,
+    ) -> dict[str, Any] | None:
         """One chat completion parsed as a JSON object; ``None`` if unusable."""
         from openai import APIConnectionError, OpenAI
 
@@ -75,7 +77,7 @@ class OpenAICoverModel(CoverModel):
             response = client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": content}],
-                max_tokens=_MAX_TOKENS,
+                max_tokens=max_tokens,
                 temperature=temperature,
                 extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             )
@@ -84,7 +86,14 @@ class OpenAICoverModel(CoverModel):
         except Exception as e:  # noqa: BLE001 — retried by the caller
             logger.warning("Cover model request failed: %s", e)
             return None
-        return parse_json_object(response.choices[0].message.content)
+        choice = response.choices[0]
+        data = parse_json_object(choice.message.content)
+        if data is None:
+            logger.warning(
+                "Cover model reply was not usable JSON (finish_reason=%s, max_tokens=%d): %.200r",
+                choice.finish_reason, max_tokens, choice.message.content,
+            )
+        return data
 
     def score_frames(
         self, frames: list[tuple[int, Path]], *, progress: Progress | None = None,
@@ -142,7 +151,9 @@ class OpenAICoverModel(CoverModel):
         lines += ["  " + self._describe(f"{names[2]}{k}", note) for k, note in enumerate(scene.insets, start=1)]
         return "\n".join(lines)
 
-    def write_titles(self, scenes: list[CoverScene], title: str, subtitle: str) -> list[CoverTitle]:
+    def write_titles(
+        self, scenes: list[CoverScene], title: str, subtitle: str, *, tokens_per_cover: int = 2000,
+    ) -> list[CoverTitle]:
         en = self._config.prefs.output_language == "en"
         fixed = []
         if title:
@@ -155,7 +166,9 @@ class OpenAICoverModel(CoverModel):
             scenes="\n\n".join(self._scene_text(n, s, en) for n, s in enumerate(scenes, start=1)),
         )
         for _ in range(_ATTEMPTS):
-            data = self._complete(self._text_model, prompt, 0.7)
+            data = self._complete(
+                self._text_model, prompt, 0.7, _MAX_TOKENS + tokens_per_cover * len(scenes),
+            )
             rows = data.get("titles") if data else None
             if not isinstance(rows, list):
                 continue

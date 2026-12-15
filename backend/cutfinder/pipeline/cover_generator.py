@@ -414,7 +414,7 @@ class CoverGenerator:
             for bg, cut, insets in plans
         ]
         stage("titles", 0.82, 0.85)
-        return self._model.write_titles(scenes, title, subtitle)
+        return self._model.write_titles(scenes, title, subtitle, tokens_per_cover=req.title_tokens)
 
 
 def _speech_near(transcript: Transcript | None, t: float) -> str:

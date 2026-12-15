@@ -20,6 +20,12 @@ final class CoversModel {
     }
     var title = ""
     var subtitle = ""
+    var titleTokens = 2000 {
+        didSet {
+            let t = min(4000, max(200, titleTokens))
+            if t != titleTokens { titleTokens = t }
+        }
+    }
     var phase: Phase = .idle
     var progress: Double = 0
     var stage: String?
@@ -48,7 +54,7 @@ final class CoversModel {
         guard canGenerate, let videoPath else { return }
         phase = .running; progress = 0; stage = nil; errorText = nil; covers = []; exported = []; jobID = nil
         do {
-            let ref = try await api.generateCovers(video: videoPath, count: count, title: title, subtitle: subtitle)
+            let ref = try await api.generateCovers(video: videoPath, count: count, title: title, subtitle: subtitle, titleTokens: titleTokens)
             jobID = ref.job_id
             await follow(ref.job_id, api)
         } catch {
@@ -182,6 +188,13 @@ struct CoversView: View {
                 HStack(spacing: 8) {
                     Text("副标题").font(Theme.body).frame(width: 70, alignment: .leading)
                     TextField("可不填，例如：轮渡&看海步道&部队火锅", text: $m.subtitle).textFieldStyle(.roundedBorder)
+                }
+                HStack(spacing: 8) {
+                    Text("标题 token").font(Theme.body).frame(width: 70, alignment: .leading)
+                    TextField("", value: $m.titleTokens, format: .number)
+                        .textFieldStyle(.roundedBorder).frame(width: 72).labelsHidden()
+                    Stepper("", value: $m.titleTokens, in: 200...4000, step: 100).labelsHidden()
+                    Text("每张封面，默认 2000；标题总是生成失败时调大").font(Theme.caption).foregroundStyle(Theme.text3)
                 }
                 Text("没填的标题由 AI 根据视频语音来写（需要先转写，长视频要多等几分钟）；填了的原样使用。")
                     .font(Theme.caption).foregroundStyle(Theme.text3)
