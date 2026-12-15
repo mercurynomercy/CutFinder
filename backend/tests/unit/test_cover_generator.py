@@ -180,7 +180,9 @@ class _Model:
     def score_frames(self, frames: list[tuple[int, Path]], *, progress: Any = None) -> list[FrameScore]:
         return [FrameScore(frame=i, scenic=5, subject=8, highlight=6, desc=f"画面{i}") for i, _ in frames]
 
-    def write_titles(self, scenes: list[CoverScene], title: str, subtitle: str) -> list[CoverTitle]:
+    def write_titles(
+        self, scenes: list[CoverScene], title: str, subtitle: str, *, tokens_per_cover: int = 2000,
+    ) -> list[CoverTitle]:
         self.title_calls.append((scenes, title, subtitle))
         return [CoverTitle(title=title or f"标题{n}", subtitle=subtitle or "A&B&C") for n in range(len(scenes))]
 
