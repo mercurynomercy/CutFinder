@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -479,3 +481,25 @@ def test_insets_beside_a_cutout_avoid_frames_with_people() -> None:
     [(_, _, insets)] = plan_variants(scores, [500], 1, busy)
 
     assert not {s.frame for s in insets[:2]} & busy
+
+
+def test_cache_unused_for_a_day_is_dropped(tmp_path: Path) -> None:
+    gen, _, _ = _generator(tmp_path)
+    gen.generate(CoverRequest(video_path="v.mp4", count=1))
+    cache = tmp_path / "cache"
+
+    def age(hours: int) -> None:
+        then = time.time() - hours * 3600
+        for d in cache.iterdir():
+            os.utime(d, (then, then))
+
+    age(23)
+    _generator(tmp_path)  # an app start
+    assert len(list(cache.iterdir())) == 2
+
+    age(25)
+    assert not gen.generate(CoverRequest(video_path="v.mp4", count=1)).reused
+
+    age(25)
+    _generator(tmp_path)
+    assert list(cache.iterdir()) == []

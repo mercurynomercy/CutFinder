@@ -17,6 +17,7 @@ import hashlib
 import logging
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import Callable, Mapping
@@ -56,9 +57,10 @@ _SPEECH_WINDOW_S = 6.0
 _SPEECH_MAX_CHARS = 80
 # Frames offered to the title matcher, per kind of slot.
 _MATCH_POOL = 15
-# Cached jobs and video analyses kept on disk (older ones are pruned).
+# Cached renders and video analyses: at most this many of each, and none unused for longer.
 KEEP_JOBS = 5
 KEEP_ANALYSES = 5
+CACHE_TTL_S = 24 * 3600
 
 # Export size -> (platforms that take it, file-name label).
 EXPORT_SIZES = {
@@ -290,8 +292,16 @@ def _prune(cache_dir: Path, pattern: str, keep: int) -> None:
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
-    for old in dirs[keep:]:
-        shutil.rmtree(old, ignore_errors=True)
+    cutoff = time.time() - CACHE_TTL_S
+    for n, old in enumerate(dirs):
+        if n >= keep or old.stat().st_mtime < cutoff:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def prune_cache(cache_dir: Path) -> None:
+    """Drop expired and surplus renders and analyses."""
+    _prune(cache_dir, "job-*", KEEP_JOBS)
+    _prune(cache_dir, "video-*", KEEP_ANALYSES)
 
 
 class CoverGenerator:
@@ -320,6 +330,7 @@ class CoverGenerator:
         self._cache_dir = cache_dir
         self._language = language
         self._ui_language = ui_language
+        prune_cache(cache_dir)  # also expires when the app starts, not only on the next run
 
     def _error(self, code: str) -> RuntimeError:
         zh, en = _ERRORS[code]
@@ -341,6 +352,7 @@ class CoverGenerator:
         typed = bool(req.title.strip() and req.subtitle.strip())
 
         self._cache_dir.mkdir(parents=True, exist_ok=True)
+        prune_cache(self._cache_dir)
         video_dir = self._cache_dir / f"video-{_video_key(video)}"
         store = video_dir / "analysis.json"
         previous = _load_analysis(store)
