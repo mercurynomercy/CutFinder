@@ -5,21 +5,26 @@ burned-in subtitles or date watermarks -> cut out the people -> vision model rat
 rest -> pick background / cutout / insets -> titles (typed, or written from the frames
 just picked and the speech around them, so words and imagery agree) -> compose.
 
+Everything up to the ratings (and the transcript) depends only on the video, so it is
+cached; a later run re-picks frames it has used least, rewrites titles and composes.
+
 The source video is only ever read; frames and renders live in the cache.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import shutil
 import uuid
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 from PIL import Image, ImageFilter, ImageStat
 
 from ..domain.models import (
+    CoverAnalysis,
     CoverItem,
     CoverRequest,
     CoverResult,
@@ -51,8 +56,17 @@ _SPEECH_WINDOW_S = 6.0
 _SPEECH_MAX_CHARS = 80
 # Frames offered to the title matcher, per kind of slot.
 _MATCH_POOL = 15
-# Cached jobs kept on disk (older renders are pruned).
+# Cached jobs and video analyses kept on disk (older ones are pruned).
 KEEP_JOBS = 5
+KEEP_ANALYSES = 5
+
+# Export size -> (platforms that take it, file-name label).
+EXPORT_SIZES = {
+    "1280x720": (("youtube", "bilibili"), ""),
+    "2560x1440": (("youtube", "bilibili"), ""),
+    "1440x1080": (("bilibili",), "B站-"),
+    "1242x1660": (("xiaohongshu",), "小红书-"),
+}
 
 # Anything whose baseline sits in the bottom strip is treated as a subtitle.
 _SUBTITLE_ZONE = 0.22
@@ -152,22 +166,31 @@ def plan_variants(
     count: int,
     busy: frozenset[int] = frozenset(),
     preferred: frozenset[int] = frozenset(),
+    uses: Mapping[int, int] | None = None,
 ) -> list[tuple[FrameScore, int | None, list[FrameScore]]]:
     """``(background, cutout_frame, insets)`` for each variant, different where possible.
 
     *cutouts* are frame indexes with people to cut out, best first. *busy* frames
     have someone large in them, so they are the last choice for a background.
     *preferred* frames (those matching titles the user typed) lead the background
-    and inset rankings.
+    and inset rankings. *uses* counts how often earlier runs showed a frame; the
+    least used come first, so regenerating gives different covers. Next to a
+    cut-out, the first two insets (all a portrait cover shows) avoid *busy* frames,
+    so the same people aren't shown twice.
     """
-    by_scenic = sorted(scores, key=lambda s: (s.frame in busy, s.frame not in preferred, -s.scenic))
-    by_highlight = sorted(scores, key=lambda s: (s.frame not in preferred, -s.highlight))
+    uses = uses or {}
+    by_scenic = sorted(
+        scores, key=lambda s: (s.frame in busy, uses.get(s.frame, 0), s.frame not in preferred, -s.scenic),
+    )
+    by_highlight = sorted(scores, key=lambda s: (uses.get(s.frame, 0), s.frame not in preferred, -s.highlight))
+    unpeopled = sorted(by_highlight, key=lambda s: (uses.get(s.frame, 0), s.frame in busy))
     # Different moments first, so neighbouring variants don't show the same shot.
     distinct: list[int] = []
     for frame in cutouts:
         if not _near(frame, distinct, 30):
             distinct.append(frame)
     ordered = distinct + [f for f in cutouts if f not in distinct]
+    ordered.sort(key=lambda f: uses.get(f, 0))
 
     plans = []
     backgrounds: list[int] = []
@@ -183,8 +206,8 @@ def plan_variants(
         backgrounds.append(background.frame)
         used.append(background.frame)
         insets: list[FrameScore] = []
-        for _ in range(INSET_COUNT):
-            pick = _pick(by_highlight, used, shown, 20)
+        for k in range(INSET_COUNT):
+            pick = _pick(unpeopled if cut is not None and k < 2 else by_highlight, used, shown, 20)
             if pick is None:
                 break
             used.append(pick.frame)
@@ -194,17 +217,26 @@ def plan_variants(
     return plans
 
 
+def portrait_wording(title: CoverTitle, lines: list[str], trim: bool) -> CoverTitle:
+    """The title in *lines*; *trim* keeps only the highlights of the two insets shown."""
+    subtitle = title.subtitle
+    if trim:
+        subtitle = "&".join(re.split("[&＆]", subtitle)[:2])
+    return CoverTitle(title=title.title, subtitle=subtitle, lines=lines)
+
+
 def safe_name(title: str) -> str:
     """Title made safe for a file name."""
     cleaned = re.sub(r'[/\\:*?"<>|\x00-\x1f]+', " ", title)
     return " ".join(cleaned.split()).strip(". ")[:60] or "cover"
 
 
-def export_covers(items: list[CoverItem], out_dir: Path) -> list[Path]:
-    """Copy each cover's files into *out_dir* as ``封面-<title>-<size>.<ext>``.
+def export_covers(items: list[CoverItem], out_dir: Path, platforms: list[str] | None = None) -> list[Path]:
+    """Copy each cover's files into *out_dir* as ``封面-<title>-[<platform>-]<size>.<ext>``.
 
-    Nothing is overwritten: a cover whose names are taken gets `` (n)`` on all
-    of its files, so the four files of one cover stay matched.
+    Only sizes one of *platforms* takes are written (``None`` = all). Nothing is
+    overwritten: a cover whose names are taken gets `` (n)`` on all of its
+    files, so the files of one cover stay matched.
     """
     written: list[Path] = []
     for item in items:
@@ -215,7 +247,9 @@ def export_covers(items: list[CoverItem], out_dir: Path) -> list[Path]:
             targets = {}
             for key, cached in item.files.items():
                 size, ext = key.rsplit(".", 1)
-                targets[out_dir / f"{base}-{size}{suffix}.{ext}"] = Path(cached)
+                takers, label = EXPORT_SIZES[size]
+                if platforms is None or set(platforms) & set(takers):
+                    targets[out_dir / f"{base}-{label}{size}{suffix}.{ext}"] = Path(cached)
             if not any(t.exists() for t in targets):
                 break
             n += 1
@@ -225,13 +259,38 @@ def export_covers(items: list[CoverItem], out_dir: Path) -> list[Path]:
     return written
 
 
-def _prune_old_jobs(cache_dir: Path, keep: int) -> None:
-    jobs = sorted(
-        (p for p in cache_dir.glob("job-*") if p.is_dir()),
+def _video_key(video: Path) -> str:
+    """Changes whenever the video is re-exported, even under the same name."""
+    stat = video.stat()
+    raw = f"{video.resolve()}|{stat.st_size}|{stat.st_mtime_ns}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _load_analysis(path: Path) -> CoverAnalysis | None:
+    try:
+        return CoverAnalysis.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _save_analysis(path: Path, analysis: CoverAnalysis) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(analysis.model_dump_json(), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _complete(analysis: CoverAnalysis) -> bool:
+    """False when macOS (or the user) has cleared some of the cached images."""
+    return all(Path(p).is_file() for p in analysis.frames.values())
+
+
+def _prune(cache_dir: Path, pattern: str, keep: int) -> None:
+    dirs = sorted(
+        (p for p in cache_dir.glob(pattern) if p.is_dir()),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
-    for old in jobs[keep:]:
+    for old in dirs[keep:]:
         shutil.rmtree(old, ignore_errors=True)
 
 
@@ -279,18 +338,98 @@ class CoverGenerator:
             report(0.0)
             return report
 
-        need_titles = not (req.title.strip() and req.subtitle.strip())
-        # Transcription dominates when titles are needed; give it its share of the bar.
-        vision_end = 0.65 if need_titles else 0.85
+        typed = bool(req.title.strip() and req.subtitle.strip())
 
         self._cache_dir.mkdir(parents=True, exist_ok=True)
-        _prune_old_jobs(self._cache_dir, KEEP_JOBS - 1)
+        video_dir = self._cache_dir / f"video-{_video_key(video)}"
+        store = video_dir / "analysis.json"
+        previous = _load_analysis(store)
+        analysis = None if req.fresh or previous is None or not _complete(previous) else previous
+        reused = analysis is not None
+        # Transcription dominates when titles are needed; give it its share of the bar.
+        need_speech = not typed and (analysis is None or analysis.transcript is None)
+        vision_end = 0.65 if need_speech else 0.85
+
+        _prune(self._cache_dir, "job-*", KEEP_JOBS - 1)
         job_dir = self._cache_dir / f"job-{uuid.uuid4().hex[:12]}"
-        frames_dir = job_dir / "frames"
-        frames_dir.mkdir(parents=True)
+        job_dir.mkdir()
+        try:
+            if analysis is None:
+                analysis = self._analyze(video, video_dir, previous, stage, vision_end)
+                _save_analysis(store, analysis)
+                for stale in video_dir.glob("run-*"):
+                    if stale != Path(next(iter(analysis.frames.values()))).parent.parent:
+                        shutil.rmtree(stale, ignore_errors=True)
+            video_dir.touch()
+            _prune(self._cache_dir, "video-*", KEEP_ANALYSES)
+
+            if need_speech:
+                transcript = self._transcribe(video, stage, vision_end if not reused else 0.0)
+                analysis = analysis.model_copy(update={"transcript": transcript})
+                _save_analysis(store, analysis)
+
+            frames = {i: Path(p) for i, p in analysis.frames.items()}
+            busy = frozenset(analysis.busy)
+            preferred = frozenset(self._match_typed(req, analysis.scores, busy)) if typed else frozenset()
+            plans = plan_variants(analysis.scores, analysis.cutouts, req.count, busy, preferred, analysis.uses)
+            titles = self._titles(req, analysis.scores, plans, None if typed else analysis.transcript, stage)
+
+            line_breaks = self._model.split_titles([t.title for t in titles])
+            report = stage("compose", 0.9, 1.0)
+            covers: list[CoverItem] = []
+            uses = dict(analysis.uses)
+            for v, (background, cut, insets) in enumerate(plans):
+                title = titles[v]
+                people = analysis.people[cut] if cut is not None else []
+                logger.info("Cover %d: cutout frame %s, %d people", v + 1, cut, len(people))
+                files = self._renderer.render(
+                    background=frames[background.frame],
+                    background_focus=background.focus_x,
+                    cutout=(frames[cut], [Path(m.mask_path) for m in people]) if cut is not None else None,
+                    insets=[(frames[s.frame], s.focus_x) for s in insets],
+                    title=title,
+                    # A subtitle the user typed is never cut.
+                    portrait_title=portrait_wording(
+                        title, line_breaks[v], cut is not None and not req.subtitle.strip(),
+                    ),
+                    out_dir=job_dir,
+                    variant=v,
+                )
+                covers.append(CoverItem(
+                    index=v, title=title.title, subtitle=title.subtitle,
+                    preview_path=str(files["1280x720.jpg"]),
+                    files={k: str(p) for k, p in files.items()},
+                    has_cutout=cut is not None,
+                ))
+                for frame in [background.frame, *([cut] if cut is not None else []), *[s.frame for s in insets]]:
+                    uses[frame] = uses.get(frame, 0) + 1
+                report((v + 1) / req.count)
+
+            _save_analysis(store, analysis.model_copy(update={"uses": uses}))
+            return CoverResult(covers=covers, source_height=analysis.height, reused=reused)
+        except BaseException:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise
+
+    def _analyze(
+        self,
+        video: Path,
+        video_dir: Path,
+        previous: CoverAnalysis | None,
+        stage: Callable[[str, float, float], Callable[[float], None]],
+        vision_end: float,
+    ) -> CoverAnalysis:
+        """Sample, filter, cut out and rate. Only the rated frames stay on disk.
+
+        A redo of an already analysed video rates frames it has not seen, if
+        enough are left, and keeps the transcript out so it is redone too.
+        """
+        run_dir = video_dir / f"run-{uuid.uuid4().hex[:8]}"
+        sampled_dir, frames_dir, masks_dir = run_dir / "sampled", run_dir / "frames", run_dir / "masks"
+        sampled_dir.mkdir(parents=True)
         try:
             report = stage("sample", 0.0, 0.15)
-            frames = self._sampler.sample(video, frames_dir, SAMPLE_INTERVAL_S, progress=report)
+            frames = self._sampler.sample(video, sampled_dir, SAMPLE_INTERVAL_S, progress=report)
             stats = [frame_stats(p) for p in frames]
             sharp = prefilter(stats)
 
@@ -301,63 +440,56 @@ class CoverGenerator:
             if not clean:
                 raise self._error("no_frames")
 
+            seen = set(previous.scored) if previous is not None else set()
+            unseen = [i for i in clean if i not in seen]
+            pool = unseen if len(unseen) >= MAX_SCORED // 2 else clean
+
             stage("cutout", 0.35, 0.4)
-            found = self._analyzer.subject_masks([frames[i] for i in clean], job_dir / "masks")
-            masks = dict(zip(clean, found))
-            people = {i: chosen for i in clean if (chosen := select_people(masks[i]))}
+            found = self._analyzer.subject_masks([frames[i] for i in pool], masks_dir)
+            masks = dict(zip(pool, found))
+            people = {i: chosen for i in pool if (chosen := select_people(masks[i]))}
 
             report = stage("vision", 0.4, vision_end)
             groups = spread([i for i in people if len(people[i]) > 1], stats, MAX_SCORED_GROUPS)
-            others = [i for i in clean if i not in groups]
+            others = [i for i in pool if i not in groups]
             picked = sorted(groups + spread(others, stats, MAX_SCORED - len(groups)))
             scores = self._model.score_frames([(i, frames[i]) for i in picked], progress=report)
             if not scores:
                 raise self._error("no_scores")
 
-            busy = frozenset(i for i, m in masks.items() if sum(p.area for p in m) >= _BUSY_AREA)
             rated = [s.frame for s in sorted(scores, key=lambda s: -s.subject) if s.subject >= 5]
             # Frames with more people first, then those reaching the bottom edge, then the model's order.
             cutouts = sorted(
                 (i for i in rated if i in people),
                 key=lambda i: (-len(people[i]), not all(m.bottom for m in people[i])),
             )
-
-            transcript = self._transcribe(video, stage, vision_end) if need_titles else None
-            typed = bool(req.title.strip() and req.subtitle.strip())
-            preferred = frozenset(self._match_typed(req, scores, busy)) if typed else frozenset()
-            plans = plan_variants(scores, cutouts, req.count, busy, preferred)
-            titles = self._titles(req, scores, plans, transcript, stage)
-
-            report = stage("compose", 0.9, 1.0)
-            covers: list[CoverItem] = []
-            for v, (background, cut, insets) in enumerate(plans):
-                title = titles[v]
-                logger.info("Cover %d: cutout frame %s, %d people", v + 1, cut, len(people[cut]) if cut is not None else 0)
-                files = self._renderer.render(
-                    background=frames[background.frame],
-                    cutout=(frames[cut], [Path(m.mask_path) for m in people[cut]]) if cut is not None else None,
-                    insets=[(frames[s.frame], s.focus_x) for s in insets],
-                    title=title,
-                    out_dir=job_dir,
-                    variant=v,
-                )
-                covers.append(CoverItem(
-                    index=v, title=title.title, subtitle=title.subtitle,
-                    preview_path=str(files["1280x720.jpg"]),
-                    files={k: str(p) for k, p in files.items()},
-                    has_cutout=cut is not None,
-                ))
-                report((v + 1) / req.count)
-
             with Image.open(frames[0]) as first:
                 height = first.height
-            return CoverResult(covers=covers, source_height=height)
+
+            frames_dir.mkdir()
+            kept = {s.frame: frames[s.frame].rename(frames_dir / frames[s.frame].name) for s in scores}
+            used_masks = {m.mask_path for i in cutouts for m in people[i]}
+            for mask in (m for found_in in masks.values() for m in found_in):
+                if mask.mask_path not in used_masks and Path(mask.mask_path).parent == masks_dir:
+                    Path(mask.mask_path).unlink(missing_ok=True)
+
+            return CoverAnalysis(
+                frames={i: str(p) for i, p in kept.items()},
+                scores=scores,
+                people={i: people[i] for i in cutouts},
+                cutouts=cutouts,
+                busy=[s.frame for s in scores if sum(p.area for p in masks[s.frame]) >= _BUSY_AREA],
+                height=height,
+                uses=previous.uses if previous is not None else {},
+                scored=sorted(seen | set(kept)),
+            )
         except BaseException:
-            shutil.rmtree(job_dir, ignore_errors=True)
+            shutil.rmtree(run_dir, ignore_errors=True)
+            if not (video_dir / "analysis.json").exists():
+                shutil.rmtree(video_dir, ignore_errors=True)
             raise
         finally:
-            shutil.rmtree(frames_dir, ignore_errors=True)
-            shutil.rmtree(job_dir / "masks", ignore_errors=True)
+            shutil.rmtree(sampled_dir, ignore_errors=True)
 
     def _transcribe(
         self, video: Path, stage: Callable[[str, float, float], Callable[[float], None]], start: float,

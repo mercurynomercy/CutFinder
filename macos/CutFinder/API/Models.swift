@@ -353,6 +353,7 @@ nonisolated struct CoverItem: Codable, Identifiable, Sendable {
     var subtitle: String
     var preview_path: String
     var has_cutout: Bool
+    var files: [String: String]
     var id: Int { index }
 }
 
@@ -360,6 +361,7 @@ nonisolated struct CoverResult: Codable, Sendable {
     var job_id: Int
     var status: String
     var source_height: Int
+    var reused: Bool
     var covers: [CoverItem]
 }
 

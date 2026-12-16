@@ -140,6 +140,12 @@ def test_export_names_and_never_overwrites(tmp_path: Path) -> None:
 # ── orchestration ────────────────────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def _video(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "v.mp4").write_bytes(b"video")
+    monkeypatch.chdir(tmp_path)
+
+
 class _Sampler:
     def sample(self, path: Path, out_dir: Path, interval_s: float, *, progress: Any = None) -> list[Path]:
         frames = []
@@ -185,6 +191,9 @@ class _Model:
     ) -> list[CoverTitle]:
         self.title_calls.append((scenes, title, subtitle))
         return [CoverTitle(title=title or f"标题{n}", subtitle=subtitle or "A&B&C") for n in range(len(scenes))]
+
+    def split_titles(self, titles: list[str]) -> list[list[str]]:
+        return [[t[:1], t[1:]] for t in titles]
 
     def match_frames(self, title: str, subtitle: str, candidates: list[tuple[int, str]]) -> list[int]:
         self.match_calls.append((title, subtitle, candidates))
@@ -374,3 +383,99 @@ def test_generate_falls_back_to_a_scenic_cover_without_people(tmp_path: Path) ->
 def test_count_is_bounded(count: int) -> None:
     with pytest.raises(ValueError):
         CoverRequest(video_path="v.mp4", count=count)
+
+
+def test_regenerating_reuses_the_analysis_and_shows_other_frames(tmp_path: Path) -> None:
+    transcriber = _Transcriber()
+    gen, model, renderer = _generator(tmp_path, transcriber=transcriber)
+    first = gen.generate(CoverRequest(video_path="v.mp4", count=1))
+    model.score_frames = None  # type: ignore[assignment]  # must not be needed again
+    stages: list[str] = []
+
+    second = gen.generate(CoverRequest(video_path="v.mp4", count=1), lambda f, s: stages.append(s))
+
+    assert (first.reused, second.reused) == (False, True)
+    assert list(dict.fromkeys(stages)) == ["titles", "compose"] and transcriber.calls == 1
+    a, b = renderer.calls
+    assert a["background"] != b["background"]
+    assert not {p for p, _ in a["insets"]} & {p for p, _ in b["insets"]}
+    assert b["background"].is_file()
+
+
+def test_fresh_redoes_the_analysis_on_frames_not_rated_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cover_generator, "MAX_SCORED", 8)
+    transcriber = _Transcriber()
+    gen, model, _ = _generator(tmp_path, transcriber=transcriber)
+    rated: list[set[int]] = []
+    score = model.score_frames
+    model.score_frames = lambda f, **kw: rated.append({i for i, _ in f}) or score(f, **kw)  # type: ignore[method-assign]
+    gen.generate(CoverRequest(video_path="v.mp4", count=1))
+
+    result = gen.generate(CoverRequest(video_path="v.mp4", count=1, fresh=True))
+
+    assert not result.reused and transcriber.calls == 2
+    assert len(rated) == 2 and not rated[0] & rated[1]
+    assert len(list((tmp_path / "cache").glob("video-*/run-*"))) == 1
+
+
+def test_a_changed_video_or_a_cleared_cache_is_analysed_again(tmp_path: Path) -> None:
+    gen, _, _ = _generator(tmp_path)
+    gen.generate(CoverRequest(video_path="v.mp4", count=1))
+    for frame in (tmp_path / "cache").glob("video-*/run-*/frames/*.jpg"):
+        frame.unlink()
+    assert not gen.generate(CoverRequest(video_path="v.mp4", count=1)).reused
+
+    (tmp_path / "v.mp4").write_bytes(b"re-exported")
+
+    assert not gen.generate(CoverRequest(video_path="v.mp4", count=1)).reused
+
+
+def test_a_title_failure_keeps_the_analysis(tmp_path: Path) -> None:
+    gen, model, _ = _generator(tmp_path)
+    write = model.write_titles
+    model.write_titles = None  # type: ignore[assignment]
+    with pytest.raises(TypeError):
+        gen.generate(CoverRequest(video_path="v.mp4", count=1))
+    model.write_titles = write  # type: ignore[method-assign]
+
+    assert gen.generate(CoverRequest(video_path="v.mp4", count=1)).reused
+
+
+def test_export_only_writes_the_chosen_platforms(tmp_path: Path) -> None:
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"x")
+    files = {f"{s}.jpg": str(src) for s in ("1280x720", "2560x1440", "1440x1080", "1242x1660")}
+    item = CoverItem(index=0, title="周末", preview_path=str(src), files=files)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    names = [p.name for p in export_covers([item], out, ["xiaohongshu"])]
+    assert names == ["封面-周末-小红书-1242x1660.jpg"]
+    names = [p.name for p in export_covers([item], out, ["bilibili"])]
+    assert names == ["封面-周末-1280x720.jpg", "封面-周末-2560x1440.jpg", "封面-周末-B站-1440x1080.jpg"]
+
+
+def test_portrait_wording_names_only_the_two_insets_it_shows(tmp_path: Path) -> None:
+    gen, _, renderer = _generator(tmp_path / "a")
+    gen.generate(CoverRequest(video_path="v.mp4", count=1))
+    typed, _, typed_renderer = _generator(tmp_path / "b")
+    typed.generate(CoverRequest(video_path="v.mp4", count=1, subtitle="X&Y&Z"))
+    alone, _, alone_renderer = _generator(tmp_path / "c", analyzer=_Analyzer(people=lambda f: []))
+    alone.generate(CoverRequest(video_path="v.mp4", count=1))
+
+    [call] = renderer.calls
+    assert (call["title"].subtitle, call["portrait_title"].subtitle) == ("A&B&C", "A&B")
+    assert call["portrait_title"].lines == ["标", "题0"]
+    assert typed_renderer.calls[0]["portrait_title"].subtitle == "X&Y&Z"  # typed: never cut
+    assert alone_renderer.calls[0]["portrait_title"].subtitle == "A&B&C"  # three insets shown
+
+
+def test_insets_beside_a_cutout_avoid_frames_with_people() -> None:
+    scores = [FrameScore(frame=f * 100, highlight=9 - f) for f in range(6)]
+    busy = frozenset({0, 100})
+
+    [(_, _, insets)] = plan_variants(scores, [500], 1, busy)
+
+    assert not {s.frame for s in insets[:2]} & busy

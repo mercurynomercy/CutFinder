@@ -9,6 +9,45 @@ import UniformTypeIdentifiers
 final class CoversModel {
     enum Phase { case idle, running, done, error }
 
+    /// Preview shapes; `size` is the rendered file each one shows.
+    enum Shape: String, CaseIterable, Identifiable {
+        case landscape, classic, portrait
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .landscape: String(localized: "YouTube / B站 16:9")
+            case .classic: String(localized: "B站首页 4:3")
+            case .portrait: String(localized: "小红书 3:4")
+            }
+        }
+        var size: String {
+            switch self {
+            case .landscape: "1280x720"
+            case .classic: "1440x1080"
+            case .portrait: "1242x1660"
+            }
+        }
+        var ratio: CGFloat {
+            switch self {
+            case .landscape: 16.0 / 9.0
+            case .classic: 4.0 / 3.0
+            case .portrait: 1242.0 / 1660.0
+            }
+        }
+    }
+
+    enum Platform: String, CaseIterable, Identifiable {
+        case youtube, bilibili, xiaohongshu
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .youtube: "YouTube"
+            case .bilibili: String(localized: "B站")
+            case .xiaohongshu: String(localized: "小红书")
+            }
+        }
+    }
+
     static let maxCount = 10
 
     var videoPath: String?
@@ -33,6 +72,9 @@ final class CoversModel {
     var jobID: Int?
     var covers: [CoverItem] = []
     var sourceHeight = 0
+    var reused = false
+    var shape = Shape.landscape
+    var platforms = Set(Platform.allCases)
     var exported: [String] = []
 
     var canGenerate: Bool { videoPath != nil && phase != .running }
@@ -50,11 +92,12 @@ final class CoversModel {
         }
     }
 
-    func generate(_ api: APIClient) async {
+    /// `fresh` redoes the whole analysis; otherwise a video seen before only gets new picks and titles.
+    func generate(_ api: APIClient, fresh: Bool = false) async {
         guard canGenerate, let videoPath else { return }
         phase = .running; progress = 0; stage = nil; errorText = nil; covers = []; exported = []; jobID = nil
         do {
-            let ref = try await api.generateCovers(video: videoPath, count: count, title: title, subtitle: subtitle, titleTokens: titleTokens)
+            let ref = try await api.generateCovers(video: videoPath, count: count, title: title, subtitle: subtitle, titleTokens: titleTokens, fresh: fresh)
             jobID = ref.job_id
             await follow(ref.job_id, api)
         } catch {
@@ -71,7 +114,7 @@ final class CoversModel {
                 stage = j.stage
                 guard j.isTerminal else { continue }
                 if j.status == "done", let r = try? await api.coverResult(id), !r.covers.isEmpty {
-                    covers = r.covers; sourceHeight = r.source_height; phase = .done
+                    covers = r.covers; sourceHeight = r.source_height; reused = r.reused; phase = .done
                 } else {
                     fail(j.error ?? (j.status == "cancelled" ? String(localized: "任务已取消") : nil))
                 }
@@ -95,9 +138,10 @@ final class CoversModel {
     }
 
     func export(_ api: APIClient, to dir: String, indexes: [Int]?) async {
-        guard let jobID else { return }
+        guard let jobID, !platforms.isEmpty else { return }
         do {
-            exported = try await api.exportCovers(jobID, outDir: dir, indexes: indexes)
+            exported = try await api.exportCovers(jobID, outDir: dir, indexes: indexes,
+                                                  platforms: platforms.map(\.rawValue).sorted())
             errorText = nil
         } catch let e as APIError where e.status == 404 || e.status == 410 {
             errorText = String(localized: "这批封面已失效（服务重启或缓存已清理），请重新生成。")
@@ -122,7 +166,7 @@ struct CoversView: View {
             Rectangle().fill(Theme.divider).frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("选择剪好的成片，CutFinder 会在本地抽帧、挑图、抠图并拼出 16:9 封面（1280×720 与 2560×1440，PNG + JPG）。原视频只读，不会被修改。")
+                    Text("选择剪好的成片，CutFinder 会在本地抽帧、挑图、抠图，并为 YouTube、B站、小红书各排一版封面（PNG + JPG）。原视频只读，不会被修改。")
                         .font(Theme.body).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                     videoCard(m)
@@ -140,7 +184,9 @@ struct CoversView: View {
         .background(Theme.mainBG)
         .sheet(item: $preview) { item in
             VStack(alignment: .trailing, spacing: 12) {
-                LocalImage(path: item.preview_path, contentMode: .fit).frame(width: 960, height: 540)
+                LocalImage(path: path(item, m.shape), contentMode: .fit)
+                    .frame(width: m.shape == .portrait ? 449 : m.shape == .classic ? 800 : 960,
+                           height: m.shape == .landscape ? 540 : 600)
                 Button("关闭") { preview = nil }.buttonStyle(.ghost).keyboardShortcut(.cancelAction)
             }
             .padding(16)
@@ -225,23 +271,47 @@ struct CoversView: View {
         }
     }
 
+    private func path(_ item: CoverItem, _ shape: CoversModel.Shape) -> String {
+        item.files["\(shape.size).jpg"] ?? item.preview_path
+    }
+
     private func results(_ m: CoversModel) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        @Bindable var m = m
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SectionTitle(title: String(localized: "生成结果"), icon: "photo")
                 Spacer()
-                Button("全部导出…") { Task { await m.export(app.api, indexes: nil) } }.buttonStyle(.ghost)
+                Button("全部导出…") { Task { await m.export(app.api, indexes: nil) } }
+                    .buttonStyle(.ghost).disabled(m.platforms.isEmpty)
+            }
+            Picker("预览尺寸", selection: $m.shape) {
+                ForEach(CoversModel.Shape.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            HStack(spacing: 12) {
+                Text("导出平台").font(Theme.body)
+                ForEach(CoversModel.Platform.allCases) { platform in
+                    Toggle(platform.label, isOn: Binding(
+                        get: { m.platforms.contains(platform) },
+                        set: { on in
+                            if on { m.platforms.insert(platform) } else { m.platforms.remove(platform) }
+                        }))
+                }
+            }
+            if m.reused {
+                Label("复用了上次的画面分析，只换了选图和标题。一直不满意可以点「完全重跑」。", systemImage: "bolt.fill")
+                    .font(Theme.caption).foregroundStyle(Theme.text3)
             }
             if m.sourceHeight > 0 && m.sourceHeight < 1440 {
                 Label("2560×1440 由 \(String(m.sourceHeight))p 画面放大得到，清晰度有限。", systemImage: "info.circle")
                     .font(Theme.caption).foregroundStyle(Theme.warning)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: m.shape == .portrait ? 220 : 320), spacing: 12)], spacing: 12) {
                 ForEach(m.covers) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         Button { preview = item } label: {
-                            LocalImage(path: item.preview_path, contentMode: .fit)
-                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            LocalImage(path: path(item, m.shape), contentMode: .fit)
+                                .aspectRatio(m.shape.ratio, contentMode: .fit)
                                 .clipShape(RoundedRectangle(cornerRadius: Theme.rSmall))
                         }
                         .buttonStyle(.plain)
@@ -253,7 +323,8 @@ struct CoversView: View {
                                 Text("未找到合适的人物抠图").font(Theme.caption).foregroundStyle(Theme.warning)
                             }
                             Spacer()
-                            Button("导出…") { Task { await m.export(app.api, indexes: [item.index]) } }.buttonStyle(.ghost)
+                            Button("导出…") { Task { await m.export(app.api, indexes: [item.index]) } }
+                                .buttonStyle(.ghost).disabled(m.platforms.isEmpty)
                         }
                     }
                     .padding(10)
@@ -273,7 +344,12 @@ struct CoversView: View {
                 Text("请先在「素材库」中选择素材库文件夹。").font(Theme.caption).foregroundStyle(Theme.warning)
             }
             Spacer()
-            Button(m.phase == .running ? "生成中…" : "生成封面") { Task { await m.generate(app.api) } }
+            Button("完全重跑") { Task { await m.generate(app.api, fresh: true) } }
+                .buttonStyle(.ghost).disabled(!m.canGenerate || app.libraryPath == "")
+                .help("重新抽帧、评分和转写；默认会复用这个视频上次的分析结果")
+            Button(m.phase == .running ? "生成中…" : m.phase == .done ? "换一批" : "生成封面") {
+                Task { await m.generate(app.api) }
+            }
                 .buttonStyle(.primary).disabled(!m.canGenerate || app.libraryPath == "")
         }
         .padding(.horizontal, 24).frame(height: 56)

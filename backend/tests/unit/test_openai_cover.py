@@ -104,3 +104,12 @@ def test_match_frames_keeps_only_known_candidates(monkeypatch: pytest.MonkeyPatc
 def test_match_frames_gives_no_preference_on_empty_or_bad_reply(monkeypatch: pytest.MonkeyPatch, reply: Any) -> None:
     model, _ = _model(monkeypatch, [reply])
     assert model.match_frames("主", "副", [(1, "海")]) == []
+
+
+def test_split_titles_uses_the_model_break_and_halves_a_mangled_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, calls = _model(monkeypatch, [{"titles": ["爬完光明顶|吃烤串", "改了字|的标题"]}])
+
+    lines = model.split_titles(["爬完光明顶吃烤串", "看海", "开车去纽约吃大餐"])
+
+    assert lines == [["爬完光明顶", "吃烤串"], ["看海"], ["开车去纽", "约吃大餐"]]
+    assert "看海" not in calls[0]["messages"][0]["content"]  # short titles stay whole

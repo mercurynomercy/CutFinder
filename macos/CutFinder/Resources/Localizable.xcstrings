@@ -3631,16 +3631,6 @@
         }
       }
     },
-    "选择剪好的成片，CutFinder 会在本地抽帧、挑图、抠图并拼出 16:9 封面（1280×720 与 2560×1440，PNG + JPG）。原视频只读，不会被修改。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a finished video. CutFinder samples frames, picks shots, cuts out the subject and composes 16:9 covers on this Mac (1280×720 and 2560×1440, PNG + JPG). The video is only read, never modified."
-          }
-        }
-      }
-    },
     "选择封面导出文件夹": {
       "localizations": {
         "en": {
@@ -3657,6 +3647,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose the finished video for the covers"
+          }
+        }
+      }
+    },
+    "选择剪好的成片，CutFinder 会在本地抽帧、挑图、抠图，并为 YouTube、B站、小红书各排一版封面（PNG + JPG）。原视频只读，不会被修改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a finished video. CutFinder samples frames, picks shots, cuts out the subject and lays out covers for YouTube, Bilibili and Xiaohongshu on this Mac (PNG + JPG). The video is only read, never modified."
+          }
+        }
+      }
+    },
+    "YouTube / B站 16:9": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube / Bilibili 16:9"
+          }
+        }
+      }
+    },
+    "B站首页 4:3": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilibili feed 4:3"
+          }
+        }
+      }
+    },
+    "小红书 3:4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xiaohongshu 3:4"
+          }
+        }
+      }
+    },
+    "B站": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilibili"
+          }
+        }
+      }
+    },
+    "小红书": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xiaohongshu"
+          }
+        }
+      }
+    },
+    "预览尺寸": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview size"
+          }
+        }
+      }
+    },
+    "导出平台": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export for"
+          }
+        }
+      }
+    },
+    "复用了上次的画面分析，只换了选图和标题。一直不满意可以点「完全重跑」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reused the last frame analysis; only the shots and titles changed. Still not happy? Use “Start over”."
+          }
+        }
+      }
+    },
+    "完全重跑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start over"
+          }
+        }
+      }
+    },
+    "重新抽帧、评分和转写；默认会复用这个视频上次的分析结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample, rate and transcribe again; by default the last analysis of this video is reused"
+          }
+        }
+      }
+    },
+    "换一批": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New set"
           }
         }
       }

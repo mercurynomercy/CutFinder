@@ -9,7 +9,7 @@ defines schemas that need additional validation constraints (e.g.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Literal, Any, Optional
 
 from pydantic import BaseModel, Field
 
@@ -147,6 +147,7 @@ class CoverExportRequest(BaseModel):
 
     out_dir: str = Field(..., min_length=1)
     indexes: Optional[list[int]] = None  # None = every cover of the job
+    platforms: Optional[list[Literal["youtube", "bilibili", "xiaohongshu"]]] = None  # None = all
 
 
 class SubtitleExportResponse(BaseModel):

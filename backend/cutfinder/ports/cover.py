@@ -45,6 +45,9 @@ class CoverModel(Protocol):
         A non-empty *title* / *subtitle* is kept verbatim.
         """
 
+    def split_titles(self, titles: list[str]) -> list[list[str]]:
+        """Each title as one or two lines, broken where a reader would pause."""
+
     def match_frames(self, title: str, subtitle: str, candidates: list[tuple[int, str]]) -> list[int]:
         """Frame indexes among ``(frame, description)`` *candidates* that fit the typed titles; may be empty."""
 
@@ -56,13 +59,17 @@ class CoverRenderer(Protocol):
         self,
         *,
         background: Path,
+        background_focus: float,
         cutout: tuple[Path, list[Path]] | None,
         insets: list[tuple[Path, float]],
         title: CoverTitle,
+        portrait_title: CoverTitle,
         out_dir: Path,
         variant: int,
     ) -> dict[str, Path]:
         """Return ``"<size>.<ext>"`` -> written file.
 
         *cutout* is ``(frame, one mask per person, left to right)``; *insets* are ``(frame, focus_x)``.
+        *portrait_title* is the portrait cover's wording: with a cut-out it shows only
+        the first two insets. *background_focus* is where to crop around for the narrower sizes.
         """

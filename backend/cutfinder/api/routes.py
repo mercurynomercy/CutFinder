@@ -931,6 +931,7 @@ def _build_router(ctx: Any) -> Any:
             "job_id": job_id,
             "status": job.status,
             "source_height": result.source_height if result else 0,
+            "reused": result.reused if result else False,
             "covers": [c.model_dump() for c in result.covers] if result else [],
         }
 
@@ -945,7 +946,7 @@ def _build_router(ctx: Any) -> Any:
             raise HTTPException(status_code=422, detail="out_dir is not a directory")
         items = [c for c in result.covers if req.indexes is None or c.index in req.indexes]
         try:
-            written = export_covers(items, out_dir)
+            written = export_covers(items, out_dir, req.platforms)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=410, detail="Cached covers were removed — generate again") from exc
         return {"files": [str(p) for p in written]}

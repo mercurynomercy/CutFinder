@@ -7,7 +7,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from cutfinder.adapters.pillow_cover import MAX_BYTES, H, PillowCoverRenderer, _cutout_layer
+from cutfinder.adapters.pillow_cover import (
+    MAX_BYTES,
+    PORTRAIT_PEOPLE,
+    H,
+    PillowCoverRenderer,
+    _cutout_layer,
+    compose,
+)
 from cutfinder.domain.models import CoverTitle
 
 
@@ -21,11 +28,13 @@ def test_render_writes_four_files_under_2mb(tmp_path: Path) -> None:
     m.save(mask)
 
     files = PillowCoverRenderer().render(
-        background=frame, cutout=(frame, [mask]), insets=[(frame, 0.0), (frame, 1.0), (frame, 0.5)],
-        title=CoverTitle(title="很长很长很长很长很长很长的主标题", subtitle="A&B&C"), out_dir=tmp_path, variant=0,
+        background=frame, background_focus=0.9, cutout=(frame, [mask]), insets=[(frame, 0.0), (frame, 1.0), (frame, 0.5)],
+        title=CoverTitle(title="很长很长很长很长很长很长的主标题", subtitle="A&B&C"),
+        portrait_title=CoverTitle(title="很长的主标题", subtitle="A&B", lines=["很长的", "主标题"]), out_dir=tmp_path, variant=0,
     )
 
-    assert set(files) == {"1280x720.jpg", "1280x720.png", "2560x1440.jpg", "2560x1440.png"}
+    sizes = ("1280x720", "2560x1440", "1440x1080", "1242x1660")
+    assert set(files) == {f"{size}.{ext}" for size in sizes for ext in ("jpg", "png")}
     for key, path in files.items():
         assert path.stat().st_size < MAX_BYTES
         with Image.open(path) as im:
@@ -67,3 +76,16 @@ def test_far_apart_people_are_brought_side_by_side(tmp_path: Path) -> None:
     assert _runs(layer).strip(".") == "GWGW"  # no empty gap between them
     box = layer.getchannel("A").point(lambda v: 255 if v > 128 else 0).getbbox()
     assert box is not None and box[2] < 1600 and box[3] == H
+
+
+def test_people_stand_in_front_of_the_insets(tmp_path: Path) -> None:
+    person, masks = _masks(tmp_path, (0, 1919))  # as wide as the cut-out may get
+    inset = tmp_path / "red.png"
+    Image.new("RGB", (1920, 1080), (200, 0, 0)).save(inset)
+
+    im = compose(
+        inset, (person, masks), [(inset, 0.5), (inset, 0.5)], CoverTitle(title="t"), PORTRAIT_PEOPLE,
+    )
+
+    r, g, _ = im.getpixel((1060, 1900))  # where the lower card and the cut-out overlap
+    assert g > 100 > r

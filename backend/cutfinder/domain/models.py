@@ -147,6 +147,8 @@ class CoverRequest(BaseModel, frozen=True):
     # Answer-token budget per cover for the title writer: the model's reasoning ahead
     # of the JSON eats into it, and a truncated reply makes title writing fail.
     title_tokens: int = Field(default=2000, ge=200, le=4000)
+    # Redo the whole analysis instead of reusing what an earlier run of this video left.
+    fresh: bool = False
 
 
 class CoverTitle(BaseModel, frozen=True):
@@ -154,6 +156,7 @@ class CoverTitle(BaseModel, frozen=True):
 
     title: str
     subtitle: str = ""
+    lines: list[str] = []      # the title broken in two for the portrait cover
 
 
 class TextBox(BaseModel, frozen=True):
@@ -202,6 +205,20 @@ class CoverScene(BaseModel, frozen=True):
     insets: list[FrameNote] = []
 
 
+class CoverAnalysis(BaseModel, frozen=True):
+    """Cached per-video work a regeneration reuses, and what earlier runs showed."""
+
+    frames: dict[int, str]                        # rated frame index -> cached image
+    scores: list[FrameScore]
+    people: dict[int, list[SubjectMask]] = {}     # frames that can be cut out
+    cutouts: list[int] = []                       # the same frames, best first
+    busy: list[int] = []
+    height: int = 0
+    transcript: Transcript | None = None
+    uses: dict[int, int] = {}                     # frame -> times shown on a cover
+    scored: list[int] = []                        # every frame ever rated
+
+
 class CoverItem(BaseModel, frozen=True):
     """One rendered cover variant."""
 
@@ -216,6 +233,7 @@ class CoverItem(BaseModel, frozen=True):
 class CoverResult(BaseModel, frozen=True):
     covers: list[CoverItem] = []
     source_height: int = 0
+    reused: bool = False               # built from a cached analysis
 
 
 # ── SummaryResult (A-roll AI output) ─────────────────────────────

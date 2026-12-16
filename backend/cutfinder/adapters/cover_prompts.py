@@ -32,7 +32,7 @@ TITLE_PROMPT_ZH = """下面是 {count} 张 Vlog 封面各自用的画面（时�
 请为每张封面各写一组标题，标题必须描述这张封面画面里真实呈现的内容，不要写画面里没有的事。
 要求：
 - title（主标题）：5-10 个汉字，口语化、有画面感，不标题党；概括该封面背景和小图共同的主题或地点
-- subtitle（副标题）：三个亮点用 & 连接，格式“亮点A&亮点B&亮点C”，每个 2-6 个字；三个亮点分别取自该封面三张小图（不足三张就用背景和人物补足），不能出现该封面画面里没有的内容
+- subtitle（副标题）：三个亮点用 & 连接，格式“亮点A&亮点B&亮点C”，每个 2-6 个字；三个亮点按顺序分别取自该封面的小图1、小图2、小图3（不足三张就用背景和人物补足），不能出现该封面画面里没有的内容
 - 不同封面的标题侧重点不同
 {fixed}
 只输出 JSON，按封面顺序给出 {count} 组，不要其他内容：
@@ -44,7 +44,7 @@ TITLE_PROMPT_EN = """Below are the {count} thumbnails of a vlog, each with the f
 Write one title pair per thumbnail. Each must describe what that thumbnail actually shows; never mention anything not in its frames.
 Rules:
 - title: 2-5 words, conversational and vivid, no clickbait; sums up the theme or place shared by its background and insets
-- subtitle: three highlights joined with &, like "Highlight A&Highlight B&Highlight C"; take one from each of its three insets (use the background and the person to fill in if fewer), nothing that is not in its frames
+- subtitle: three highlights joined with &, like "Highlight A&Highlight B&Highlight C"; take them from Inset1, Inset2 and Inset3 in that order (use the background and the person to fill in if fewer), nothing that is not in its frames
 - different thumbnails take different angles
 {fixed}
 Output JSON only, {count} pairs in thumbnail order:
@@ -69,3 +69,9 @@ FIXED_TITLE_ZH = "- 主标题已由作者定为「{value}」，title 原样使�
 FIXED_SUBTITLE_ZH = "- 副标题已由作者定为「{value}」，subtitle 原样使用它，主标题要和它语气一致、互相呼应"
 FIXED_TITLE_EN = '- The author fixed the title as "{value}": use it unchanged and write subtitles in the same voice'
 FIXED_SUBTITLE_EN = '- The author fixed the subtitle as "{value}": use it unchanged and write titles in the same voice'
+
+SPLIT_PROMPT = """下面的视频封面标题要排成两行。在每个标题里读起来最自然的停顿处插入一个 | ，
+不能拆开词语、地名或专有名词，两行长度尽量接近。除了插入 | 之外一个字都不能改。
+只输出 JSON，按原顺序：{{"titles": ["前半|后半"]}}
+
+{titles}"""

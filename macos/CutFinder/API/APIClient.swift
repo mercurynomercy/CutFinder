@@ -92,12 +92,12 @@ nonisolated struct APIClient: Sendable {
 
     // MARK: Covers
 
-    func generateCovers(video: String, count: Int, title: String, subtitle: String, titleTokens: Int) async throws -> JobRef {
-        try await decode(send("POST", "covers", body: ["video_path": video, "count": count, "title": title, "subtitle": subtitle, "title_tokens": titleTokens]))
+    func generateCovers(video: String, count: Int, title: String, subtitle: String, titleTokens: Int, fresh: Bool) async throws -> JobRef {
+        try await decode(send("POST", "covers", body: ["video_path": video, "count": count, "title": title, "subtitle": subtitle, "title_tokens": titleTokens, "fresh": fresh]))
     }
     func coverResult(_ jobID: Int) async throws -> CoverResult { try await get("covers/\(jobID)") }
-    func exportCovers(_ jobID: Int, outDir: String, indexes: [Int]?) async throws -> [String] {
-        var body: [String: Any] = ["out_dir": outDir]
+    func exportCovers(_ jobID: Int, outDir: String, indexes: [Int]?, platforms: [String]) async throws -> [String] {
+        var body: [String: Any] = ["out_dir": outDir, "platforms": platforms]
         if let indexes { body["indexes"] = indexes }
         return (try await decode(send("POST", "covers/\(jobID)/export", body: body)) as CoverExport).files
     }
