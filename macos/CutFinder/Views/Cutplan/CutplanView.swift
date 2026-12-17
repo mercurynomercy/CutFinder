@@ -508,7 +508,7 @@ private struct ShotPanel: View {
 
     private func sectionHeader(_ section: ShotSection, _ plan: CutPlan) -> some View {
         let shots = section.shots.map(\.1)
-        let total = shots.reduce(0) { $0 + max(0, $1.out_s - $1.in_s) }
+        let total = shots.timelineSeconds
         let todo = plan.day_notes?.first { $0.date == section.day }?.todo.count ?? 0
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(section.title)

@@ -330,6 +330,13 @@ nonisolated struct CutShot: Codable, Hashable, Sendable {
     var cover_at_s: Double?     // cover only: A-roll source time where it starts
 }
 
+nonisolated extension [CutShot] {
+    /// Running time of these shots; covers lie over other shots and add none.
+    var timelineSeconds: Double {
+        filter { $0.placement != "cover" }.reduce(0) { $0 + Swift.max(0, $1.out_s - $1.in_s) }
+    }
+}
+
 nonisolated struct CutPlan: Codable, Hashable, Sendable {
     var shots: [CutShot]
     var total_s: Double
