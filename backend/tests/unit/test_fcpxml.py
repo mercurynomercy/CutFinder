@@ -176,3 +176,20 @@ def test_names_have_no_characters_final_cut_rejects() -> None:
     assert root.find(".//chapter-marker").get("value") == "07-30- 开场 上午 下午"  # type: ignore[union-attr]
     # The media URL still points at the real file.
     assert root.find(".//media-rep").get("src") == "file:///v/a%3Ab%0Ac.MP4"  # type: ignore[union-attr]
+
+
+def test_each_clip_declares_its_own_format_so_drop_frame_is_legal() -> None:
+    # Without ``format`` an asset-clip inherits the sequence's, and FCP rejects
+    # tcFormat="DF" against a 50p format.
+    root = _build([_shot("/dji", 0, 8), _shot("/uhd", 1.0, 3.0)], {"/dji": DJI, "/uhd": UHD})
+    formats = {f.get("id"): f for f in root.findall("resources/format")}
+    assets = {a.get("id"): a for a in root.findall("resources/asset")}
+    dji, uhd = root.findall("event/project/sequence/spine/asset-clip")
+    assert uhd.get("tcFormat") == "DF"
+    for clip, frame_duration in ((dji, "1/50s"), (uhd, "1001/30000s")):
+        fmt = clip.get("format")
+        assert fmt == assets[clip.get("ref")].get("format")
+        assert formats[fmt].get("frameDuration") == frame_duration
+    # In/out stay on the DF source's own frames: 1.0 s → frame 30, 2 s → 100 × 1/50.
+    assert _t(uhd.get("start", "")) == UHD.start + 30 * FD
+    assert _t(uhd.get("duration", "")) == 2

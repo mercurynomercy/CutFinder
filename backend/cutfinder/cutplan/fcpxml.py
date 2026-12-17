@@ -277,7 +277,10 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
         else:
             first, length = _frame_range(shot, info, seq_frame)
             start = info.start + first / info.rate
-            attrs |= {"start": _time(start), "duration": _time(length * seq_frame),
+            # Without its own ``format`` the clip inherits the sequence's, and
+            # FCP then rejects e.g. tcFormat="DF" inside a 50p project.
+            attrs |= {"format": formats[(info.width, info.height, info.rate, info.color_space)],
+                      "start": _time(start), "duration": _time(length * seq_frame),
                       "tcFormat": "DF" if info.drop_frame else "NDF"}
             element = ET.SubElement(spine, "asset-clip", attrs)
             if info.rate != seq_rate:
