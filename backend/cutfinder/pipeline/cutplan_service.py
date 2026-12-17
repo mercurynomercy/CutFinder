@@ -79,6 +79,9 @@ class CutPlanService:
         req = request if request is not None else self._request_from_text(
             session_id, user_text, has_plan=prior_plan is not None, answering=answered is not None,
         )
+        # The director must see the original request, not just the card answers.
+        director_text = f"{req.brief}\n{user_text}" if answered is not None and req.brief else user_text
+        req = req.model_copy(update={"brief": director_text})
         self._store.set_session_request(
             session_id, json.dumps(req.model_dump(), ensure_ascii=False),
         )
@@ -97,7 +100,7 @@ class CutPlanService:
 
         try:
             result = self._director.generate(
-                req, history, user_text,
+                req, history, director_text,
                 prior_plan=prior_plan,
                 on_progress=lambda text: self._store.set_session_progress(session_id, text),
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
@@ -119,6 +122,10 @@ class CutPlanService:
         # must not stick to the next, unrelated message.
         if not has_plan and not answering:
             stored = stored.model_copy(update={"date_from": None, "date_to": None, "dates": []})
+        # Switching type brings that type's default order. An order given before
+        # any type was chosen stays.
+        if stored.video_type and parsed.get("video_type", stored.video_type) != stored.video_type:
+            stored = stored.model_copy(update={"order": None, "type_description": ""})
         req = stored.model_copy(update=parsed)
 
         if self._llm is None or self._retriever is None:
@@ -129,7 +136,7 @@ class CutPlanService:
                 not has_plan and (req.target_min_s is not None or req.duration_unlimited)
             ),
         }
-        wanted = {f for f in fields_mentioned(user_text) if not settled[f]}
+        wanted = {f for f in fields_mentioned(user_text, has_plan=has_plan) if not settled[f]}
         if not wanted:
             return req
         self._store.set_session_progress(
@@ -169,7 +176,10 @@ class CutPlanService:
         self._store.clear_session_pending(session_id)
 
         if pending.kind.startswith("preflight"):
-            return self._turn(session, user_text, answered={f.key for f in pending.fields})
+            keys = {f.key for f in pending.fields}
+            if "type" in keys:
+                keys.discard("order")  # hidden until a type is picked
+            return self._turn(session, user_text, answered=keys)
 
         existing = self._store.get_messages(session_id)
         if not (existing and existing[-1].role == "user" and existing[-1].content == user_text):

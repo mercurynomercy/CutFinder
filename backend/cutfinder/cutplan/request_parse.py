@@ -33,6 +33,23 @@ _VLOG = re.compile(r"vlog", re.I)
 _SWITCH = r"(?:改成|改为|换成|做成|剪成|改剪|switch to|make it)[^，。,.]{0,6}?"
 _NEGATED = re.compile(r"(?:不要|不是|别|不用|不加|无需|no|without)\s*(?:剪|做|加|任何)?\s*$", re.I)
 _BROLL = re.compile(r"(?:加|插|配|穿插|带上?|include|add)[^，。,.]{0,6}?(?:b[ -]?roll|空镜)", re.I)
+# What the card sends for its free-text boxes and "其他".
+_OTHER = re.compile(r"(?:视频)?(?:类型|type)\s*[：:]\s*(?:其他|other\b)(?:\s*[（(]([^；;\n]*)[）)])?", re.I)
+_DUR_FIELD = re.compile(r"(?:时长|length)\s*[：:]\s*([^；;\n]+)", re.I)
+_CLOCK = re.compile(
+    r"(?:" + _NUM + r"\s*(?:分钟|分|min(?:ute)?s?))?\s*(?:" + _NUM + r"\s*(?:秒钟?|sec(?:ond)?s?|s))?", re.I,
+)
+# Shot order stated in words.
+_STRICT_ORDER = re.compile(
+    r"按照?(?:(?:拍摄)?时间(?:的)?(?:先后)?(?:顺序|线)|(?:拍摄)(?:时间|顺序|的?先后)|顺序)"
+    r"|shooting (?:time|order)|chronological|in order\b",
+    re.I,
+)
+_TOPIC_ORDER = re.compile(
+    r"按照?(?:话题|内容|主题)(?:\s*[（(]内容[）)])?(?:来)?(?:重新?)?(?:排|组织|调整)|打乱(?:时间)?(?:顺序)?"
+    r"|order\s*:\s*by topic|reorder(?:ed)? by topic",
+    re.I,
+)
 # Aspect ratio: 16:9, 9:16, 2.35:1 (full-width colon tolerated).
 _ASPECT = re.compile(r"(?<!\d)(\d{1,2}(?:\.\d+)?)\s*[:：]\s*(\d{1,2})(?!\d)")
 
@@ -47,6 +64,25 @@ def parse_request_fields(text: str, *, has_plan: bool = False) -> dict[str, Any]
         return {}
     out: dict[str, Any] = {}
 
+    # "其他（…）" first: the description is free text and must not be read as settings.
+    other = _OTHER.search(text)
+    if other:
+        out.update(video_type="other", type_description=(other.group(1) or "").strip())
+        text = text[: other.start()] + " " + text[other.end() :]
+
+    # A filled-in length box: a bare number means minutes, seconds are allowed.
+    box = _DUR_FIELD.search(text)
+    boxed = _parse_clock(box.group(1)) if box else None
+    if boxed is not None:
+        out.update(target_min_s=boxed, target_max_s=boxed, duration_unlimited=False)
+        text = text[: box.start()] + " " + text[box.end() :]  # type: ignore[union-attr]
+    elif box and box.group(1).strip().lower() in ("不限", "unlimited"):
+        out.update(target_min_s=None, target_max_s=None, duration_unlimited=True)
+
+    order = _parse_order(text)
+    if order is not None:
+        out["order"] = order
+
     # Drop durations first so "3-5分钟" isn't also read as March 5th.
     date_from, date_to, dates = _parse_dates(_DUR_SINGLE.sub(" ", _DUR_RANGE.sub(" ", text)))
     if date_from is not None:
@@ -58,7 +94,7 @@ def parse_request_fields(text: str, *, has_plan: bool = False) -> dict[str, Any]
     elif _UNLIMITED.search(text):
         out.update(target_min_s=None, target_max_s=None, duration_unlimited=True)
 
-    video_type = _parse_video_type(text, has_plan)
+    video_type = None if other else _parse_video_type(text, has_plan)
     if video_type is not None:
         out["video_type"] = video_type
 
@@ -116,6 +152,24 @@ def _parse_duration(text: str) -> tuple[float | None, float | None]:
     if hi <= 0:
         return None, None
     return lo * 60.0, hi * 60.0
+
+
+def _parse_clock(value: str) -> float | None:
+    """"2" / "90 秒" / "1分30秒" → seconds; None if it is something else."""
+    value = value.strip()
+    if re.fullmatch(_NUM, value):
+        return float(value) * 60.0 or None
+    m = _CLOCK.fullmatch(value)
+    if not m or not value:
+        return None
+    return float(m.group(1) or 0) * 60.0 + float(m.group(2) or 0) or None
+
+
+def _parse_order(text: str) -> str | None:
+    for name, other, pattern in (("topic", "strict", _TOPIC_ORDER), ("strict", "topic", _STRICT_ORDER)):
+        for m in pattern.finditer(text):
+            return other if _NEGATED.search(text[: m.start()]) else name
+    return None
 
 
 def _parse_video_type(text: str, has_plan: bool) -> str | None:

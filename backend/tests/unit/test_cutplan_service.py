@@ -344,7 +344,7 @@ def test_first_message_asks_everything_missing_on_one_card() -> None:
 
     assert director.calls == []  # never reached the (expensive) director
     assert llm.calls == []  # nothing to interpret, so nothing can be invented
-    assert _keys(result) == ["date", "duration"]  # "vlog" settled the type
+    assert _keys(result) == ["date", "duration"]  # "vlog" settled the type and its order
     session = store.get_session(sid)
     assert session.status == "waiting_for_input"
     assert session.pending == result.pending
@@ -355,15 +355,47 @@ def test_first_message_asks_everything_missing_on_one_card() -> None:
 
 def test_card_answer_reaches_director_with_all_fields() -> None:
     _, sid, director, svc = _card_service()
-    assert _keys(svc.handle(sid, "帮我剪一条片子")) == ["date", "duration", "type"]
+    assert _keys(svc.handle(sid, "帮我剪一条片子")) == ["date", "duration", "type", "order"]
 
-    result = svc.handle(sid, "2026-04-26、2026-04-25；5 分钟；口播")
+    result = svc.handle(sid, "2026-04-26、2026-04-25；5 分钟；口播；顺序：按话题重排")
 
     assert result.pending is None
     req = director.calls[0][0]
     assert req.dates == ["2026-04-25", "2026-04-26"]
     assert req.target_min_s == 300.0
     assert req.video_type == "talking"
+    # The original request reaches the director together with the answers.
+    assert director.calls[0][2] == "帮我剪一条片子\n2026-04-26、2026-04-25；5 分钟；口播；顺序：按话题重排"
+
+
+def test_order_stated_up_front_is_not_asked_again() -> None:
+    _, sid, director, svc = _card_service()
+    assert _keys(svc.handle(sid, "口播，按顺序")) == ["date", "duration"]
+    assert svc.handle(sid, "2026-04-25；5 分钟").pending is None
+    assert director.calls[0][0].order == "strict"
+    assert director.calls[0][2].startswith("口播，按顺序\n")
+
+
+def test_order_stated_before_the_type_is_kept() -> None:
+    _, sid, director, svc = _card_service()
+    assert "order" not in _keys(svc.handle(sid, "按顺序剪一条片子"))
+    assert svc.handle(sid, "2026-04-25；5 分钟；口播").pending is None
+    assert director.calls[0][0].order == "strict"
+
+
+def test_type_typed_on_the_card_then_shows_the_order_it_was_hiding() -> None:
+    _, sid, director, svc = _card_service()
+    svc.handle(sid, "帮我剪一条片子")
+
+    assert _keys(svc.handle(sid, "2026-04-25；5 分钟；口播")) == ["order"]
+    assert director.calls == []
+
+
+def test_order_only_card_is_asked_once() -> None:
+    _, sid, director, svc = _card_service()
+    assert _keys(svc.handle(sid, "2026-04-25 剪 5 分钟口播")) == ["order"]
+    assert svc.handle(sid, "随便").pending is None
+    assert director.calls[0][0].order is None  # the type's default applies
 
 
 def test_partial_answer_asks_only_the_rest_and_keeps_the_date() -> None:

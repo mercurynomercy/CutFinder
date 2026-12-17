@@ -44,12 +44,13 @@ Return only JSON:
   Words about pacing, order or a particular shot are not dates or lengths."""
 
 
-def fields_mentioned(text: str) -> set[str]:
+def fields_mentioned(text: str, *, has_plan: bool = False) -> set[str]:
     """Which of ``"date"`` / ``"duration"`` *text* seems to talk about."""
     found = set()
     if _DATE_CUE.search(text):
         found.add("date")
-    if _DURATION_CUE.search(text):
+    # "秒" counts only before a plan exists; later it is usually about one shot.
+    if _DURATION_CUE.search(text) or (not has_plan and "秒" in text):
         found.add("duration")
     return found
 

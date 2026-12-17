@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from cutfinder.cutplan.director import CutDirector
 from cutfinder.domain.models import (
     ClipBrief,
@@ -429,15 +431,16 @@ def test_generate_skips_failed_dates_but_keeps_good_ones() -> None:
     assert "2026-04-25" in result.assistant_text  # the skipped date is reported
 
 
-def test_generate_fills_clip_date_and_uses_custom_prompt(
+def test_generate_fills_clip_date_and_prompt_placeholders(
     tmp_path: Any, monkeypatch: Any,
 ) -> None:
     import cutfinder.config as cfg
 
     monkeypatch.setattr(cfg, "_GLOBAL_CONFIG_FILE", tmp_path / ".cutfinder" / "config.json")
-    from cutfinder.config import save_cut_director_prompt
-
-    save_cut_director_prompt("自定义 比例={aspect} 时长={target}风格={style}")
+    # A director prompt saved by an older version is left on disk and ignored.
+    saved = tmp_path / ".cutfinder" / "config.json"
+    saved.parent.mkdir(parents=True)
+    saved.write_text('{"cut_director_prompt": "旧的自定义提示词"}', encoding="utf-8")
 
     raw = '{"shots": [{"clip_id": 1, "roll": "a", "in_s": 0, "out_s": 12}]}'
     llm = FakeCompleteLLM(raw)
@@ -461,9 +464,9 @@ def test_generate_fills_clip_date_and_uses_custom_prompt(
     assert result.plan is not None
     assert result.plan.shots[0].clip_date == "2026-04-25"  # from capture_time
     system = llm.calls[0][0]["content"]
-    assert "自定义 比例=16:9" in system               # {aspect} substituted
-    assert "时长=目标时长 15–20 分钟。" in system       # {target} substituted
-    assert "风格=轻快" in system                        # {style} substituted
+    assert "旧的自定义提示词" not in system
+    assert "画面比例 16:9。目标时长 15–20 分钟。 风格/节奏：轻快" in system
+    assert saved.read_text(encoding="utf-8") == '{"cut_director_prompt": "旧的自定义提示词"}'
 
 
 # ── per-day mini-agent (mode="agent", task 26) ──────────────────
@@ -992,16 +995,15 @@ def test_build_context_english_markers() -> None:
     assert "[has transcript]" in out
 
 
-def test_default_prompt_is_english() -> None:
-    director = CutDirector(FakeCompleteLLM("{}"), FakeRetriever([], []), ui_language="en")
-    prompt = director._default_prompt()
-    assert "rough-cut editor" in prompt.lower() or "professional rough-cut" in prompt.lower()
-
-
-def test_default_prompt_is_chinese_by_default() -> None:
-    director = CutDirector(FakeCompleteLLM("{}"), FakeRetriever([], []))
-    prompt = director._default_prompt()
-    assert "初剪" in prompt or "粗剪" in prompt
+@pytest.mark.parametrize(("lang", "common", "style"), [
+    ("zh", "你是专业的视频初剪导演", "目标是把一件事讲清楚"),
+    ("en", "You are a professional rough-cut editor", "explain one thing clearly"),
+])
+def test_prompt_is_common_part_plus_type_part(lang: str, common: str, style: str) -> None:
+    director = CutDirector(FakeCompleteLLM("{}"), FakeRetriever([], []), ui_language=lang)
+    prompt = director._staged_system_prompt(RoughCutRequest(video_type="talking"))
+    assert prompt.startswith(common) and style in prompt
+    assert "{" not in prompt
 
 
 def test_resume_day_continues_paused_conversation_and_finishes() -> None:
@@ -1203,7 +1205,7 @@ def test_resume_day_runs_critic_when_enabled() -> None:
     assert len(critic_calls) == 1
 
 
-# ── timeline order (cut_timeline_order pref) ─────────────────────
+# ── shot order (comes with the request) ──────────────────────────
 
 def _order_fixture() -> tuple[list[ClipBrief], dict[int, ClipDetail], str]:
     # Two A-roll clips (10:00 and 11:00) + one B-roll; the model puts the
@@ -1239,11 +1241,11 @@ def test_strict_order_resorts_a_roll_by_capture_time_keeping_broll_attached() ->
     assert "严格按拍摄时间" in llm.calls[0][-1]["content"]
 
 
-def test_free_order_keeps_model_order() -> None:
+def test_topic_order_keeps_model_order() -> None:
     briefs, details, raw = _order_fixture()
     llm = FakeCompleteLLM(raw)
-    director = CutDirector(llm, FakeRetriever(briefs, details), mode="staged", timeline_order="free")
-    result = director.generate(RoughCutRequest(), [], "剪一条")
+    director = CutDirector(llm, FakeRetriever(briefs, details), mode="staged")
+    result = director.generate(RoughCutRequest(video_type="other", order="topic"), [], "剪一条")
     assert result.plan is not None
     order = [(s.clip_id, s.in_s) for s in result.plan.shots]
     assert order == [(2, 5), (3, 1), (1, 20), (1, 0), (2, 0)]

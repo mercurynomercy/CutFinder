@@ -32,14 +32,19 @@ from ..domain.models import (
 from ..localdate import local_day, local_stamp
 from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient
 from .prompts import (
+    CRITIC_STYLE_HEADER,
     CRITIC_SYSTEM_PROMPT_EN,
+    CRITIC_SYSTEM_PROMPT_OTHER_EN,
+    CRITIC_SYSTEM_PROMPT_OTHER_ZH,
     CRITIC_SYSTEM_PROMPT_TALKING_EN,
     CRITIC_SYSTEM_PROMPT_TALKING_ZH,
     CRITIC_SYSTEM_PROMPT_ZH,
     DAY_TOOLS,
-    DEFAULT_CUT_DIRECTOR_PROMPT_EN,
-    DEFAULT_CUT_DIRECTOR_PROMPT_ZH,
+    DIRECTOR_PROMPT_EN,
+    DIRECTOR_PROMPT_ZH,
     TOOLS,
+    TYPE_PROMPTS_EN,
+    TYPE_PROMPTS_ZH,
     message,
 )
 
@@ -73,7 +78,6 @@ class CutDirector:
         max_tool_rounds: int = 24,
         vision_budget: int = 6,
         critic_enabled: bool = False,
-        timeline_order: str = "strict",
         lean_token_budget: int = 50000,
         staged_token_budget: int = 40000,
         ui_language: str = "zh",
@@ -85,7 +89,6 @@ class CutDirector:
         self._max_tool_rounds = max(1, max_tool_rounds)
         self._vision_budget = max(0, vision_budget)
         self._critic_enabled = critic_enabled
-        self._timeline_order = timeline_order
         self._lean_token_budget = lean_token_budget
         self._staged_token_budget = staged_token_budget
         self._ui_language = ui_language
@@ -94,29 +97,21 @@ class CutDirector:
         """Look up a bilingual message for the current UI language."""
         return message(key, self._ui_language, **kw)
 
-    def _default_prompt(self) -> str:
-        """Return the default director prompt matching *ui_language*."""
-        return (DEFAULT_CUT_DIRECTOR_PROMPT_EN if self._ui_language == "en"
-                else DEFAULT_CUT_DIRECTOR_PROMPT_ZH)
+    def _type_prompt(self, request: RoughCutRequest) -> str:
+        """The cutting style for the request's video type."""
+        table = TYPE_PROMPTS_EN if self._ui_language == "en" else TYPE_PROMPTS_ZH
+        description = request.type_description.strip() or self._t("description_fallback")
+        return table[request.video_type or "vlog"].replace("{description}", description)
 
     def _critic_system_prompt(self, request: RoughCutRequest) -> str:
-        """Critic prompt matching *ui_language* and video type, plus the type rules."""
+        """Critic prompt for the video type, followed by that type's cutting style."""
         en = self._ui_language == "en"
-        if _is_talking(request):
-            base = CRITIC_SYSTEM_PROMPT_TALKING_EN if en else CRITIC_SYSTEM_PROMPT_TALKING_ZH
-        else:
-            base = CRITIC_SYSTEM_PROMPT_EN if en else CRITIC_SYSTEM_PROMPT_ZH
-        return f"{base}\n\n{self._type_rules(request)}"
-
-    def _type_rules(self, request: RoughCutRequest) -> str:
-        """The cutting rules for the video type; they override the director prompt."""
-        if not _is_talking(request):
-            key = "type_rules_vlog"
-        elif request.include_broll:
-            key = "type_rules_talking_broll"
-        else:
-            key = "type_rules_talking"
-        return self._t("type_rules_head") + self._t(key)
+        base = {
+            "talking": (CRITIC_SYSTEM_PROMPT_TALKING_ZH, CRITIC_SYSTEM_PROMPT_TALKING_EN),
+            "other": (CRITIC_SYSTEM_PROMPT_OTHER_ZH, CRITIC_SYSTEM_PROMPT_OTHER_EN),
+        }.get(request.video_type or "", (CRITIC_SYSTEM_PROMPT_ZH, CRITIC_SYSTEM_PROMPT_EN))[en]
+        header = CRITIC_STYLE_HEADER["en" if en else "zh"]
+        return f"{base}\n\n{header}{self._type_prompt(request)}"
 
     def _footage(self, request: RoughCutRequest) -> list[Any]:
         """The clips this request may cut from: date scope, then video type."""
@@ -452,7 +447,7 @@ class CutDirector:
                 else:
                     item["chapter"] = day
                 out.append(item)
-        if self._timeline_order == "strict":
+        if _order(request) == "strict":
             out = _sort_a_roll_by_capture(out, by_id)
         return out
 
@@ -681,7 +676,8 @@ class CutDirector:
                 roll = str(s.get("roll") or "")
                 content = str(s.get("content") or "").replace("\n", " ")[:40]
                 lines.append(f"  {i}. {roll}-roll {dur:.0f}s {content}")
-        lines.append(self._t("digest_footer_talking" if _is_talking(request) else "digest_footer"))
+        suffix = {"talking": "_talking", "other": "_other"}.get(request.video_type or "", "")
+        lines.append(self._t(f"digest_footer{suffix}"))
         return "\n".join(lines)
 
     def _day_messages(
@@ -957,7 +953,7 @@ class CutDirector:
         head = self._t(
             f"day_prompt_head{suffix}", user_text=user_text, day=day, budget=budget, context=context,
         )
-        if self._timeline_order == "free":
+        if _order(request) == "topic":
             head += self._t("order_free")
         else:
             head += self._t("order_strict_talking" if talking and not request.include_broll else "order_strict")
@@ -1025,24 +1021,22 @@ class CutDirector:
             used += len(line)
         return "\n".join(kept)
 
-    def _staged_system_prompt(self, request: RoughCutRequest) -> str:
-        from ..config import load_cut_director_prompt
+    def _target_text(self, request: RoughCutRequest) -> str:
+        if request.target_min_s is None or request.target_max_s is None:
+            return ""
+        lo, hi = (f"{round(s / 60, 1):g}" for s in (request.target_min_s, request.target_max_s))
+        return self._t("target_duration", span=lo if lo == hi else f"{lo}–{hi}")
 
-        template = load_cut_director_prompt() or self._default_prompt()
-        if request.target_min_s is not None and request.target_max_s is not None:
-            target = self._t("target_duration", lo=request.target_min_s / 60, hi=request.target_max_s / 60)
-        else:
-            target = ""
-        style_fallback = self._t("style_fallback")
-        # Plain replace (not str.format) so stray braces in a custom prompt can't
-        # raise; unknown placeholders are simply left as-is.
-        prompt = (
-            template
+    def _staged_system_prompt(self, request: RoughCutRequest) -> str:
+        common = DIRECTOR_PROMPT_EN if self._ui_language == "en" else DIRECTOR_PROMPT_ZH
+        # Plain replace (not str.format): the user's own text may contain braces.
+        common = (
+            common
             .replace("{aspect}", request.aspect_ratio)
-            .replace("{target}", target)
-            .replace("{style}", request.style_notes or style_fallback)
+            .replace("{target}", self._target_text(request))
+            .replace("{style}", request.style_notes or self._t("style_fallback"))
         )
-        return f"{prompt}\n\n{self._type_rules(request)}"
+        return f"{common}\n\n{self._type_prompt(request)}"
 
     # ── public entry (autonomous tool loop; advanced/experimental) ──
 
@@ -1282,9 +1276,7 @@ class CutDirector:
 
 
     def _system_prompt(self, request: RoughCutRequest) -> str:
-        target = ""
-        if request.target_min_s is not None and request.target_max_s is not None:
-            target = self._t("target_duration", lo=request.target_min_s / 60, hi=request.target_max_s / 60)
+        target = self._target_text(request)
         date_range = ""
         if request.date_from or request.date_to:
             unlimited = "不限" if self._ui_language == "zh" else "unlimited"
@@ -1305,6 +1297,13 @@ class CutDirector:
 
 def _is_talking(request: RoughCutRequest) -> bool:
     return request.video_type == "talking"
+
+
+def _order(request: RoughCutRequest) -> str:
+    """Effective shot order within a day; a vlog is always in shooting order."""
+    if request.video_type in (None, "vlog"):
+        return "strict"
+    return request.order or ("topic" if request.video_type == "talking" else "strict")
 
 
 def _as_int(value: Any) -> int | None:
@@ -1331,6 +1330,13 @@ def _sort_a_roll_by_capture(
     B-roll before the first A-roll stays at the head. Roll comes from the
     catalog, not the model's (possibly wrong) ``roll`` field.
     """
+    clips = [clips_by_id.get(_as_int(s.get("clip_id")) or 0) for s in shots]
+    if not any(c is not None and c.roll == "a" for c in clips):
+        times = [getattr(c, "capture_time", None) or "" for c in clips]
+        keyed = sorted(
+            zip(times, shots), key=lambda ts: (ts[0], _as_float(ts[1].get("in_s"), 0.0)),
+        )
+        return [shot for _, shot in keyed]
     head: list[dict[str, Any]] = []
     blocks: list[tuple[tuple[str, float], list[dict[str, Any]]]] = []
     for shot in shots:

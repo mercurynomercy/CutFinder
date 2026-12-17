@@ -272,7 +272,9 @@ class RoughCutRequestIn(BaseModel):
     target_max_s: Optional[float] = None
     aspect_ratio: Optional[str] = None
     style_notes: Optional[str] = None
-    video_type: Optional[Literal["vlog", "talking"]] = None
+    video_type: Optional[Literal["vlog", "talking", "other"]] = None
+    type_description: Optional[str] = None
+    order: Optional[Literal["strict", "topic"]] = None
 
 
 class SendCutMessageRequest(BaseModel):

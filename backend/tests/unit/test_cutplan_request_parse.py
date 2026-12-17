@@ -111,3 +111,33 @@ def test_broll_only_when_asked_for() -> None:
     assert parse_request_fields("口播，加一点空镜")["include_broll"] is True
     assert "include_broll" not in parse_request_fields("口播，不要加空镜")
     assert "include_broll" not in parse_request_fields("剪口播")
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("口播，按顺序", "strict"),
+    ("按拍摄时间剪", "strict"),
+    ("按照时间顺序", "strict"),
+    ("按话题重排", "topic"),
+    ("按内容来组织", "topic"),
+    ("可以打乱顺序", "topic"),
+    ("不要打乱顺序", "strict"),
+    ("不要按时间顺序", "topic"),
+    ("帮我剪一条口播", None),
+    ("按话题分章", None),
+])
+def test_order_stated_in_chat(text: str, expected: str | None) -> None:
+    assert parse_request_fields(text).get("order") == expected
+
+
+@pytest.mark.parametrize(("text", "seconds"), [
+    ("时长：2 分钟", 120), ("时长：90 秒", 90), ("时长：1分30秒", 90),
+    ("时长：2", 120), ("Length: 90 seconds", 90),
+])
+def test_length_box(text: str, seconds: int) -> None:
+    out = parse_request_fields(text)
+    assert (out["target_min_s"], out["target_max_s"]) == (seconds, seconds)
+
+
+def test_length_box_leaves_words_to_the_model_and_seconds_in_chat_alone() -> None:
+    assert "target_max_s" not in parse_request_fields("时长：两分钟")
+    assert "target_max_s" not in parse_request_fields("每个空镜 3 秒")

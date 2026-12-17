@@ -3,7 +3,8 @@
 Runs before the director's per-day generation loop starts. Three parameters
 have no safe default — footage dates (no range means "search the whole
 library"), target length (no target means no duration check) and video type
-(vlog and 口播 are cut differently). Every missing one is asked at once.
+(it picks the cutting style). Every missing one is asked at once, plus the shot
+order for the types where it is a choice (口播 and 其他).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from ..localdate import local_day
 from .prompts import message
 
 _DURATION_MINUTES = (3, 5, 10)
+_ORDER_DEFAULTS = {"talking": "topic", "other": "strict"}
 
 
 def check_preflight(
@@ -44,29 +46,70 @@ def check_preflight(
         and request.target_max_s is None
         and not request.duration_unlimited
     ):
-        options = [message("duration_opt", lang, n=n) for n in _DURATION_MINUTES]
-        options.append(message("duration_opt_unlimited", lang))
-        fields.append(QuestionField(
-            key="duration", title=message("field_duration", lang),
-            options=[QuestionOption(label=o, value=o) for o in options],
-        ))
+        fields.append(_duration_field(lang))
 
     if request.video_type is None:
-        fields.append(QuestionField(
-            key="type", title=message("field_type", lang),
-            options=[
-                QuestionOption(label=message(k, lang), value=message(k, lang))
-                for k in ("type_opt_vlog", "type_opt_talking")
-            ],
-        ))
+        fields.append(_type_field(lang))
+
+    # With the type still open the app shows the order only once one that has it is picked.
+    if request.order is None and request.video_type != "vlog":
+        fields.append(_order_field(lang, _ORDER_DEFAULTS.get(request.video_type or "", "")))
 
     if not fields:
         return None
     sep = ", " if lang == "en" else "、"
-    question = message("preflight_question", lang, missing=sep.join(f.title for f in fields))
+    hidden = {"order"} if request.video_type is None else set()
+    question = message(
+        "preflight_question", lang, missing=sep.join(f.title for f in fields if f.key not in hidden),
+    )
     if any(f.key == "date" for f in fields):
         question += (" " if lang == "en" else "") + message("preflight_date_hint", lang)
     return PendingClarification(kind="preflight", question=question, fields=fields)
+
+
+def _duration_field(lang: str) -> QuestionField:
+    values = [message("duration_opt", lang, n=n) for n in _DURATION_MINUTES]
+    values.append(message("duration_opt_unlimited", lang))
+    return QuestionField(
+        key="duration", title=message("field_duration", lang),
+        options=[QuestionOption(label=v, value=v) for v in values],
+        input_template=message("duration_template", lang),
+        input_hint=message("duration_hint", lang),
+    )
+
+
+def _type_field(lang: str) -> QuestionField:
+    vlog, talking = message("type_opt_vlog", lang), message("type_opt_talking", lang)
+    return QuestionField(
+        key="type", title=message("field_type", lang),
+        options=[
+            QuestionOption(label=vlog, value=vlog),
+            QuestionOption(label=talking, value=talking, order_default=_order_value("talking", lang)),
+            QuestionOption(
+                label=message("type_opt_other", lang), value=message("type_other_value", lang),
+                input_template=message("type_other_template", lang),
+                order_default=_order_value("other", lang),
+            ),
+        ],
+        input_hint=message("type_other_hint", lang),
+    )
+
+
+def _order_value(video_type: str, lang: str) -> str:
+    return message(f"order_opt_{_ORDER_DEFAULTS[video_type]}", lang)
+
+
+def _order_field(lang: str, default: str) -> QuestionField:
+    return QuestionField(
+        key="order", title=message("field_order", lang),
+        options=[
+            QuestionOption(
+                label=message(f"order_label_{k}", lang), value=message(f"order_opt_{k}", lang),
+            )
+            for k in ("strict", "topic")
+        ],
+        selected=message(f"order_opt_{default}", lang) if default else "",
+    )
 
 
 def shooting_days(retriever: object) -> list[tuple[str, int]]:
