@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from cutfinder.adapters.openai_agent import OpenAIAgentClient
+from cutfinder.ports.cutplan import TruncatedReply
 
 # What the SDK hands back when the server answers HTTP 200 with an error body
 # (OMLX does this for a long request whose tool call was cut off by max_tokens:
@@ -49,3 +50,30 @@ def test_complete_raises_server_error_when_response_has_no_choices(
     client, _calls = _client(monkeypatch, _ERROR_BODY)
     with pytest.raises(RuntimeError, match="incomplete_tool_call"):
         client.complete([{"role": "user", "content": "hi"}])
+
+
+# How OMLX reports a reply cut off by max_tokens: HTTP 200, no content, no tool
+# call — indistinguishable from an empty reply unless finish_reason is read.
+_CUT_OFF = SimpleNamespace(choices=[SimpleNamespace(
+    finish_reason="length", message=SimpleNamespace(content="", tool_calls=None),
+)])
+
+
+@pytest.mark.parametrize("method", ["run", "complete"])
+def test_a_truncated_reply_is_reported_as_truncation(
+    monkeypatch: pytest.MonkeyPatch, method: str,
+) -> None:
+    client, calls = _client(monkeypatch, _CUT_OFF)
+    args = ([{"role": "user", "content": "hi"}], [])[: 2 if method == "run" else 1]
+    with pytest.raises(TruncatedReply, match="32768"):
+        getattr(client, method)(*args)
+    assert calls[0]["max_tokens"] == 32768  # a 200-clip day's emit_plan must fit
+    assert len(calls) == 1
+
+
+def test_a_truncated_tool_call_error_body_is_truncation_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _calls = _client(monkeypatch, _ERROR_BODY)
+    with pytest.raises(TruncatedReply, match="incomplete_tool_call"):
+        client.run([{"role": "user", "content": "hi"}], [])

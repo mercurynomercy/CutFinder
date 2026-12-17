@@ -76,6 +76,10 @@ class BrollInspector(Protocol):
         """Describe a B-roll clip's actual frames, or ``None`` if unavailable."""
 
 
+class TruncatedReply(RuntimeError):
+    """The model's reply was cut off by the output-token limit."""
+
+
 class LLMAgentClient(Protocol):
     """Text-model access for the director (Qwen4 via an OpenAI-compatible server)."""
 
