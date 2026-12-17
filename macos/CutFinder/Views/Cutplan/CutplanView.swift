@@ -1,22 +1,45 @@
 import AppKit
 import SwiftUI
 
-/// Rough-cut director: conversations | chat with the director | shot list.
+/// Rough-cut director: conversations | chat with the director | shot list | notes.
+///
+/// Wide windows (full screen) show all four columns. At normal width the
+/// conversation list and the notes panel start hidden and open from their
+/// toggle buttons; the shot list then shows a todo banner and inline day notes.
 struct CutplanView: View {
     @Environment(AppState.self) private var app
+    /// Content width (window minus the icon rail) from which everything is shown.
+    static let wideWidth: CGFloat = 1500
+
     var body: some View {
         @Bindable var app = app
         let m = app.cut
-        HStack(spacing: 0) {
-            SessionList()
-                .frame(width: 220)
-                .background(Theme.panelBG)
-            Rectangle().fill(Theme.divider).frame(width: 1)
-            ChatPanel(showSettings: $app.showCutSettings)
-                .frame(width: 420)
-            Rectangle().fill(Theme.divider).frame(width: 1)
-            ShotPanel()
-                .frame(maxWidth: .infinity)
+        GeometryReader { geo in
+            let wide = geo.size.width >= Self.wideWidth
+            let sessions = m.showSessions ?? wide
+            let notes = (m.showNotes ?? wide) && m.plan != nil
+            HStack(spacing: 0) {
+                if sessions {
+                    SessionList()
+                        .frame(width: 220)
+                        .background(Theme.panelBG)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    Rectangle().fill(Theme.divider).frame(width: 1)
+                }
+                ChatPanel(showSettings: $app.showCutSettings, sessionsShown: sessions)
+                    .frame(width: wide ? 400 : 360)
+                Rectangle().fill(Theme.divider).frame(width: 1)
+                ShotPanel(notesShown: notes)
+                    .frame(minWidth: 420, maxWidth: .infinity)
+                if notes, let plan = m.plan {
+                    Rectangle().fill(Theme.divider).frame(width: 1)
+                    CutplanInspector(plan: plan) { withAnimation(Theme.animation) { m.showNotes = false } }
+                        .frame(width: Theme.inspectorWidth)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(Theme.animation, value: sessions)
+            .animation(Theme.animation, value: notes)
         }
         .task { await m.load(app.api) }
     }
@@ -36,6 +59,9 @@ private struct SessionList: View {
                 Spacer()
                 IconButton(icon: "square.and.pencil", help: String(localized: "新对话")) {
                     Task { await m.newSession(app.api) }
+                }
+                IconButton(icon: "sidebar.left", help: String(localized: "隐藏对话列表")) {
+                    withAnimation(Theme.animation) { m.showSessions = false }
                 }
             }
             .padding(.horizontal, 14).frame(height: 56)
@@ -92,33 +118,43 @@ private struct SessionList: View {
 private struct ChatPanel: View {
     @Environment(AppState.self) private var app
     @Binding var showSettings: Bool
+    let sessionsShown: Bool
     @State private var input = ""
     @FocusState private var inputFocused: Bool
 
     var body: some View {
         let m = app.cut
+        let items = timeline
         VStack(spacing: 0) {
+            header
+            Rectangle().fill(Theme.divider).frame(height: 1)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if m.messages.isEmpty && !showProgress {
+                        if items.isEmpty {
                             Text("描述你想要的初剪。素材日期、时长、视频类型没说的话，导演会先问你。")
                                 .font(Theme.body).foregroundStyle(Theme.text3)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: 300).frame(maxWidth: .infinity).padding(.top, 160)
                         }
-                        ForEach(Array(m.messages.enumerated()), id: \.offset) { i, msg in
-                            if showProgress && i == progressAnchor { ProgressCard() }
-                            Bubble(msg: msg)
+                        ForEach(items) { item in
+                            switch item {
+                            case .message(_, let msg, let isFinal):
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Bubble(msg: msg)
+                                    if isFinal { resultChips }
+                                }
+                            case .trace(let turn, let events, let running):
+                                GenerationTrace(turn: turn, events: events, running: running)
+                            }
                         }
-                        if showProgress && progressAnchor >= m.messages.count { ProgressCard() }
                         if let p = m.pending, !m.busy { pendingOptions(p) }
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(16)
                 }
                 .onChange(of: m.messages.count) { withAnimation { proxy.scrollTo("bottom") } }
-                .onChange(of: m.progressLog.count) { proxy.scrollTo("bottom") }
+                .onChange(of: m.events.count) { if m.busy { proxy.scrollTo("bottom") } }
             }
             Rectangle().fill(Theme.divider).frame(height: 1)
             composer
@@ -126,13 +162,71 @@ private struct ChatPanel: View {
         .background(Theme.mainBG)
     }
 
-    private var showProgress: Bool { app.cut.busy || !app.cut.progressLog.isEmpty }
-
-    /// While running the trajectory trails the request; once the reply lands it
-    /// sits between the request and that reply.
-    private var progressAnchor: Int {
+    private var header: some View {
         let m = app.cut
-        return !m.busy && m.messages.last?.role == "assistant" ? m.messages.count - 1 : m.messages.count
+        let title = m.sessions.first { $0.id == m.activeID }?.title ?? ""
+        return HStack(spacing: 8) {
+            if !sessionsShown {
+                IconButton(icon: "sidebar.left", help: String(localized: "显示对话列表")) {
+                    withAnimation(Theme.animation) { m.showSessions = true }
+                }
+                IconButton(icon: "square.and.pencil", help: String(localized: "新对话")) {
+                    Task { await m.newSession(app.api) }
+                }
+            }
+            Text(title.isEmpty ? String(localized: "新对话") : title)
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            Spacer()
+        }
+        .padding(.horizontal, 14).frame(height: 56)
+    }
+
+    /// Messages with each turn's trace slotted in: after the user message that
+    /// started the turn, before the director's reply.
+    private var timeline: [ChatItem] {
+        let m = app.cut
+        let byTurn = Dictionary(grouping: m.events, by: \.turn)
+        let lastAssistant = m.messages.lastIndex { $0.role == "assistant" }
+        var out: [ChatItem] = []
+        var turn = 0
+        var placed = Set<Int>()
+        for (i, msg) in m.messages.enumerated() {
+            if msg.role == "user" { turn += 1 }
+            if msg.role == "assistant", let ev = byTurn[turn], !placed.contains(turn) {
+                out.append(.trace(turn: turn, events: ev, running: false))
+                placed.insert(turn)
+            }
+            out.append(.message(index: i, msg: msg, isFinal: !m.busy && i == lastAssistant && m.plan != nil))
+        }
+        for t in byTurn.keys.sorted() where !placed.contains(t) {
+            out.append(.trace(turn: t, events: byTurn[t] ?? [], running: m.busy && t == turn))
+        }
+        if m.busy && byTurn[turn] == nil {
+            out.append(.trace(turn: turn, events: [], running: true))
+        }
+        return out
+    }
+
+    /// Shot count, length and open todos under the director's latest reply.
+    @ViewBuilder private var resultChips: some View {
+        if let p = app.cut.plan, !p.shots.isEmpty {
+            HStack(spacing: 6) {
+                TagChip(name: String(localized: "\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s))"))
+                let n = p.todoItems.count
+                if n > 0 {
+                    Button {
+                        withAnimation(Theme.animation) { app.cut.showNotes = true }
+                    } label: {
+                        Label("\(n) 项需要你处理", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warning)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.warning.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("打开导演笔记")
+                }
+            }
+        }
     }
 
     @ViewBuilder private func pendingOptions(_ p: CutPending) -> some View {
@@ -207,72 +301,15 @@ private struct Bubble: View {
     }
 }
 
-/// The director's step trajectory for the latest turn.
-private struct ProgressCard: View {
-    @Environment(AppState.self) private var app
+private enum ChatItem: Identifiable {
+    case message(index: Int, msg: CutMessage, isFinal: Bool)
+    case trace(turn: Int, events: [CutEvent], running: Bool)
 
-    var body: some View {
-        let m = app.cut
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Button {
-                    withAnimation(Theme.animation) { m.progressOpen.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        if m.busy { ProgressView().controlSize(.mini) }
-                        Text(m.busy ? "导演正在工作 · \(m.progressLog.count) 步" : "生成过程 · \(m.progressLog.count) 步")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text2)
-                        Image(systemName: m.progressOpen ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.text3)
-                    }
-                }
-                .buttonStyle(.plain)
-                Spacer()
-                if let start = m.startedAt {
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(Fmt.clock(ctx.date.timeIntervalSince(start)))
-                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.text3)
-                    }
-                }
-                if m.busy {
-                    Button("停止跟踪") { m.detach() }
-                        .buttonStyle(.plain).font(Theme.caption).foregroundStyle(Theme.text2)
-                        .help("后台仍会继续生成；重新打开这个对话即可继续查看")
-                }
-            }
-            if m.busy {
-                Text(m.progressLog.last ?? String(localized: "思考中…"))
-                    .font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(1)
-            }
-            if m.progressOpen && !m.progressLog.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(m.progressLog.enumerated()), id: \.offset) { i, p in
-                            let current = m.busy && i == m.progressLog.count - 1
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: current ? "circle.dotted" : "checkmark")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(current ? Theme.accent : Theme.success)
-                                    .frame(width: 12)
-                                Text(p).font(Theme.caption)
-                                    .foregroundStyle(current ? Theme.text2 : Theme.text3)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 180)
-                .defaultScrollAnchor(.bottom)
-            }
-            if m.busy {
-                ProgressBar(value: m.dayFraction ?? 0, color: Theme.accent)
-                    .opacity(m.dayFraction == nil ? 0.35 : 1)
-            }
+    var id: String {
+        switch self {
+        case .message(let i, _, _): "m\(i)"
+        case .trace(let t, _, _): "t\(t)"
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: Theme.rMedium).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.rMedium).strokeBorder(Theme.cardBorder))
     }
 }
 
@@ -284,13 +321,17 @@ private struct ShotSection: Identifiable {
     let title: String
     var shots: [(Int, CutShot)]
     var failure: String? = nil  // set → a day that failed to generate
+    var failedDate = ""
+
+    /// The shooting date this section belongs to (for notes and scrolling).
+    var day: String { shots.first?.1.clip_date ?? failedDate }
 
     /// Shot sections with the failed days slotted in by date.
     static func sections(of plan: CutPlan) -> [ShotSection] {
         var out = shotSections(of: plan)
         for (n, f) in (plan.failed_days ?? []).sorted(by: { $0.date < $1.date }).enumerated() {
             let at = out.firstIndex { ($0.shots.first?.1.clip_date ?? "") > f.date } ?? out.endIndex
-            out.insert(ShotSection(id: -1 - n, title: Fmt.day(f.date), shots: [], failure: f.reason), at: at)
+            out.insert(ShotSection(id: -1 - n, title: Fmt.day(f.date), shots: [], failure: f.reason, failedDate: f.date), at: at)
         }
         return out
     }
@@ -317,71 +358,200 @@ private struct ShotSection: Identifiable {
 
 private struct ShotPanel: View {
     @Environment(AppState.self) private var app
+    let notesShown: Bool
     @State private var exporting = false
+    @State private var openNotes: Set<String> = []
 
     var body: some View {
         let m = app.cut
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("分镜表").font(Theme.title).foregroundStyle(Theme.text)
-                if m.busy {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.mini)
-                        Text(m.dayIndex.flatMap { i in m.dayTotal.map { String(localized: "生成中 · 第 \(i)/\($0) 天") } } ?? String(localized: "生成中…"))
-                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                header(proxy)
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                if let plan = m.plan {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                            if !notesShown { todoBanner(plan) }
+                            ForEach(ShotSection.sections(of: plan)) { section in
+                                Section {
+                                    VStack(spacing: 8) {
+                                        if !notesShown, let note = plan.day_notes?.first(where: { $0.date == section.day && !$0.text.isEmpty }) {
+                                            inlineNote(note)
+                                        }
+                                        if let reason = section.failure {
+                                            Label("生成失败：\(reason)", systemImage: "exclamationmark.triangle.fill")
+                                                .font(Theme.caption).foregroundStyle(Theme.error)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .textSelection(.enabled)
+                                        }
+                                        ForEach(section.shots, id: \.0) { n, shot in
+                                            ShotRow(index: n, shot: shot, showChapter: plan.video_type != "talking")
+                                        }
+                                    }
+                                    .id("day-\(section.day)")
+                                } header: {
+                                    sectionHeader(section, plan)
+                                }
+                            }
+                            summary(plan, legacyNote: !notesShown && (plan.day_notes ?? []).isEmpty ? plan.note : "")
+                        }
+                        .padding(20)
+                        .frame(maxWidth: 940)
+                        .frame(maxWidth: .infinity)
                     }
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(Theme.accentLight))
-                }
-                Spacer()
-                if let p = m.plan {
-                    Text("\(p.shots.count) 个镜头").font(Theme.caption).foregroundStyle(Theme.text3)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(p.markdown, forType: .string)
-                        app.notify(.success, String(localized: "已拷贝 Markdown 分镜表"))
-                    } label: { Label("拷贝 Markdown", systemImage: "doc.on.doc") }
-                    .buttonStyle(.ghost)
-                    Button { sendToFinalCut() } label: { Label("发送到 Final Cut Pro", systemImage: "film.stack") }
-                    .buttonStyle(.ghost)
-                    .disabled(exporting || m.busy || p.shots.isEmpty)
+                } else {
+                    EmptyStateView(icon: "film", title: String(localized: "还没有分镜表"), detail: String(localized: "在左侧描述需求，导演会按拍摄日期逐天挑选片段。"))
                 }
             }
-            .padding(.horizontal, 20).frame(height: 56)
-            Rectangle().fill(Theme.divider).frame(height: 1)
-            if let plan = m.plan {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
-                        ForEach(ShotSection.sections(of: plan)) { section in
-                            Section {
-                                VStack(spacing: 8) {
-                                    if let reason = section.failure {
-                                        Label("生成失败：\(reason)", systemImage: "exclamationmark.triangle.fill")
-                                            .font(Theme.caption).foregroundStyle(Theme.error)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .textSelection(.enabled)
-                                    }
-                                    ForEach(section.shots, id: \.0) { n, shot in
-                                        ShotRow(index: n, shot: shot, showChapter: plan.video_type != "talking")
-                                    }
-                                }
-                            } header: {
-                                Text(section.title)
-                                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 6).background(Theme.mainBG)
-                            }
-                        }
-                        summary(plan)
-                    }
-                    .padding(20)
-                }
-            } else {
-                EmptyStateView(icon: "film", title: String(localized: "还没有分镜表"), detail: String(localized: "在左侧描述需求，导演会按拍摄日期逐天挑选片段。"))
+            .onChange(of: m.scrollToDay) {
+                guard let d = m.scrollToDay else { return }
+                withAnimation(Theme.animation) { proxy.scrollTo("day-\(d)", anchor: .top) }
+                m.scrollToDay = nil
             }
         }
         .background(Theme.mainBG)
+    }
+
+    private func header(_ proxy: ScrollViewProxy) -> some View {
+        let m = app.cut
+        return HStack(spacing: 10) {
+            Text("分镜表").font(Theme.title).foregroundStyle(Theme.text)
+            if m.busy {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text(m.dayIndex.flatMap { i in m.dayTotal.map { String(localized: "生成中 · 第 \(i)/\($0) 天") } } ?? String(localized: "生成中…"))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                }
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(Theme.accentLight))
+            }
+            if let p = m.plan {
+                Text("\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s))").font(Theme.caption).foregroundStyle(Theme.text3)
+                    .fixedSize()
+                let days = p.shotDays
+                if days.count > 1 && p.video_type != "talking" {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(days, id: \.self) { d in
+                                Button(String(d.dropFirst(5)).replacingOccurrences(of: "-", with: "/")) {
+                                    m.scrollToDay = d
+                                }
+                                .buttonStyle(.ghost)
+                                .help(String(localized: "跳到 \(Fmt.day(d))"))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 360)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            if let p = m.plan {
+                // Narrow panel (notes open at normal width): icons only.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Button { copyMarkdown(p) } label: { Label("拷贝 Markdown", systemImage: "doc.on.doc") }
+                            .buttonStyle(.ghost).fixedSize()
+                        Button { sendToFinalCut() } label: { Label("发送到 Final Cut Pro", systemImage: "film.stack") }
+                            .buttonStyle(.ghost).fixedSize()
+                            .disabled(exporting || m.busy || p.shots.isEmpty)
+                    }
+                    HStack(spacing: 4) {
+                        IconButton(icon: "doc.on.doc", help: String(localized: "拷贝 Markdown")) { copyMarkdown(p) }
+                        IconButton(icon: "film.stack", help: String(localized: "发送到 Final Cut Pro")) { sendToFinalCut() }
+                            .disabled(exporting || m.busy || p.shots.isEmpty)
+                    }
+                }
+                if !notesShown {
+                    let n = p.todoItems.count
+                    IconButton(icon: "sidebar.right",
+                               help: n > 0 ? String(localized: "显示导演笔记（\(n) 项需要你处理）") : String(localized: "显示导演笔记")) {
+                        withAnimation(Theme.animation) { m.showNotes = true }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if n > 0 {
+                            Circle().fill(Theme.warning).frame(width: 7, height: 7).offset(x: -3, y: 3)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20).frame(height: 56)
+    }
+
+    private func copyMarkdown(_ p: CutPlan) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(p.markdown, forType: .string)
+        app.notify(.success, String(localized: "已拷贝 Markdown 分镜表"))
+    }
+
+    /// At normal width the notes panel is closed, so the todos get a banner.
+    @ViewBuilder private func todoBanner(_ plan: CutPlan) -> some View {
+        let items = plan.todoItems
+        if !items.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                (Text("\(items.count) 项需要你处理：").fontWeight(.semibold) + Text(items.map(\.text).joined(separator: "；")))
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 8)
+                Button("查看") { withAnimation(Theme.animation) { app.cut.showNotes = true } }
+                    .buttonStyle(.plain).foregroundStyle(Theme.accent).fontWeight(.medium)
+            }
+            .font(.system(size: 12)).foregroundStyle(Theme.text)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: Theme.rSmall).fill(Theme.warning.opacity(0.08)))
+        }
+    }
+
+    private func sectionHeader(_ section: ShotSection, _ plan: CutPlan) -> some View {
+        let shots = section.shots.map(\.1)
+        let total = shots.reduce(0) { $0 + max(0, $1.out_s - $1.in_s) }
+        let todo = plan.day_notes?.first { $0.date == section.day }?.todo.count ?? 0
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(section.title)
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+            if !shots.isEmpty {
+                let a = shots.filter { $0.roll == "a" }.count
+                Text("\(shots.count) 个镜头 · \(Fmt.clock(total)) · A \(a) / B \(shots.count - a)")
+                    .font(Theme.caption).foregroundStyle(Theme.text3)
+            }
+            Spacer()
+            if todo > 0 {
+                Text("\(todo) 项待处理").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warning)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6).background(Theme.mainBG)
+    }
+
+    /// The day's note, two lines until expanded (only when the notes panel is closed).
+    private func inlineNote(_ n: DayNote) -> some View {
+        let open = openNotes.contains(n.date)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("导演笔记").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text2)
+                if n.revised {
+                    Text("审片后已改").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.text2)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.card))
+                }
+                Spacer()
+                Button(open ? "收起" : "展开") {
+                    withAnimation(Theme.animation) {
+                        if open { openNotes.remove(n.date) } else { openNotes.insert(n.date) }
+                    }
+                }
+                .buttonStyle(.plain).font(Theme.caption).foregroundStyle(Theme.accent)
+            }
+            Text(n.text).font(Theme.caption).foregroundStyle(Theme.text2).lineSpacing(2)
+                .lineLimit(open ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.rSmall).fill(Theme.fieldBG))
     }
 
     /// Ask the engine for an FCPXML of the latest plan and hand it to Final Cut Pro,
@@ -409,18 +579,23 @@ private struct ShotPanel: View {
         }
     }
 
-    private func summary(_ p: CutPlan) -> some View {
+    /// Total length against the target. The director's notes live in the notes
+    /// panel now; *legacyNote* is an older plan's combined note, shown here while
+    /// that panel is closed.
+    private func summary(_ p: CutPlan, legacyNote: String) -> some View {
         var s = String(localized: "总时长：\(Fmt.clock(p.total_s))")
         if let lo = p.target_min_s, let hi = p.target_max_s {
             let mark = p.within_target ? " ✓" : " ⚠️"
             s += String(localized: "（目标 \(Fmt.clock(lo))–\(Fmt.clock(hi))\(mark)）")
             if !p.within_target { s += String(localized: " （该范围内素材有限，已尽量贴近）") }
         }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Theme.divider).frame(height: 1).padding(.bottom, 12)
             Text(s).font(.system(size: 13, weight: .medium))
                 .foregroundStyle(p.within_target ? Theme.text2 : Theme.error)
-            if !p.note.isEmpty {
-                Text(p.note).font(Theme.caption).foregroundStyle(Theme.text2).textSelection(.enabled)
+            if !legacyNote.isEmpty {
+                Text(legacyNote).font(Theme.caption).foregroundStyle(Theme.text2).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
         }
     }
@@ -452,6 +627,10 @@ private struct ShotRow: View {
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
                     }
+                    Spacer(minLength: 8)
+                    if !shot.clip_label.isEmpty {
+                        Text(shot.clip_label).font(.system(size: 10).monospaced()).foregroundStyle(Theme.text3).lineLimit(1)
+                    }
                 }
                 if !shot.content.isEmpty {
                     Text(shot.content).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
@@ -460,9 +639,6 @@ private struct ShotRow: View {
                 if !shot.rationale.isEmpty {
                     Text(shot.rationale).font(Theme.caption).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if !shot.clip_label.isEmpty {
-                    Text(shot.clip_label).font(.system(size: 10).monospaced()).foregroundStyle(Theme.text3).lineLimit(1)
                 }
             }
             .textSelection(.enabled)

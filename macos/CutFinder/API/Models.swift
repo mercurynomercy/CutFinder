@@ -338,6 +338,39 @@ nonisolated struct CutPlan: Codable, Hashable, Sendable {
     var markdown: String
     var video_type: String?     // "vlog" | "talking"
     var failed_days: [FailedDay]?
+    var day_notes: [DayNote]?   // nil on plans made before per-day notes
+}
+
+/// The director's current note for one shooting date.
+nonisolated struct DayNote: Codable, Hashable, Sendable {
+    var date: String
+    var text: String
+    var todo: [String]
+    var revised: Bool
+}
+
+/// One persisted step of a director turn (the generation trace).
+nonisolated struct CutEvent: Codable, Hashable, Sendable, Identifiable {
+    var id: Int
+    var turn: Int
+    var kind: String            // step | day_start | day_done | day_failed | fallback | review | review_ok | critic_issue | critic_redo | critic_done | note_replaced
+    var day: String
+    var text: String
+    var data: Payload
+    var created_at: String
+
+    /// The fields the director puts in `data`; all optional.
+    struct Payload: Codable, Hashable, Sendable {
+        var detail: String?
+        var clips: Int?
+        var shots: Int?
+        var issue: String?
+        var action: String?
+        var todo: [String]?
+        var ok: Bool?
+        var kept: Bool?
+        var reason: String?
+    }
 }
 
 nonisolated struct FailedDay: Codable, Hashable, Sendable {
@@ -349,6 +382,7 @@ nonisolated struct CutSessionDetail: Codable, Sendable {
     var session: CutSession
     var messages: [CutMessage]
     var plan: CutPlan?
+    var events: [CutEvent]?
 }
 
 nonisolated struct CutSessionsResponse: Codable, Sendable { var sessions: [CutSession] }
