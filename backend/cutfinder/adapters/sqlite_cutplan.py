@@ -85,6 +85,9 @@ class SqliteCutSessionStore:
         cols = {row[1] for row in c.fetchall()}
         if "pending_json" not in cols:
             c.execute("ALTER TABLE cut_sessions ADD COLUMN pending_json TEXT")
+        c.execute("PRAGMA table_info(cut_messages)")
+        if "queued" not in {row[1] for row in c.fetchall()}:
+            c.execute("ALTER TABLE cut_messages ADD COLUMN queued INTEGER NOT NULL DEFAULT 0")
         self._conn.commit()
 
     # ── sessions ─────────────────────────────────────────────────
@@ -188,14 +191,23 @@ class SqliteCutSessionStore:
         )
         self._conn.commit()
 
-    def reset_interrupted_sessions(self) -> int:
+    def reset_interrupted_sessions(self, note: str = "") -> int:
         """Mark sessions left ``running`` (process died mid-turn) back to idle.
 
         The worker queue is in-memory, so a turn interrupted by a restart can no
         longer make progress; clearing the flag stops the UI from spinning on a
-        turn that will never finish. Returns the count reset.
+        turn that will never finish. Messages still queued lost their job too:
+        they become ordinary messages, followed by *note*. Returns the number of
+        sessions reset from ``running``.
         """
         c = self._conn.cursor()
+        c.execute("SELECT DISTINCT session_id FROM cut_messages WHERE queued = 1")
+        for (session_id,) in c.fetchall():
+            for m in self.get_messages(session_id):
+                if m.queued:
+                    self.start_message(session_id, m.content)
+            if note:
+                self.append_message(session_id, ChatMessage(role="assistant", content=note))
         c.execute(
             "UPDATE cut_sessions SET status = 'idle' WHERE status = 'running'",
         )
@@ -222,22 +234,46 @@ class SqliteCutSessionStore:
         now = message.created_at or _now()
         c = self._conn.cursor()
         c.execute(
-            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (session_id, message.role, message.content, message.tool_json, now),
+            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at, queued)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (session_id, message.role, message.content, message.tool_json, now, message.queued),
         )
         c.execute("UPDATE cut_sessions SET updated_at = ? WHERE id = ?", (now, session_id))
         self._conn.commit()
 
+    def start_message(self, session_id: int, content: str) -> bool:
+        """Un-queue the oldest queued message with *content*; ``False`` if none.
+
+        It is re-inserted, so insertion order stays conversation order: after
+        everything that was written while it waited.
+        """
+        c = self._conn.cursor()
+        c.execute(
+            "SELECT id FROM cut_messages"
+            " WHERE session_id = ? AND queued = 1 AND content = ? ORDER BY id LIMIT 1",
+            (session_id, content),
+        )
+        r = c.fetchone()
+        if r is None:
+            return False
+        c.execute(
+            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at)"
+            " SELECT session_id, role, content, tool_json, created_at FROM cut_messages WHERE id = ?",
+            (r[0],),
+        )
+        c.execute("DELETE FROM cut_messages WHERE id = ?", (r[0],))
+        self._conn.commit()
+        return True
+
     def get_messages(self, session_id: int) -> list[ChatMessage]:
         c = self._conn.cursor()
         c.execute(
-            "SELECT role, content, tool_json, created_at FROM cut_messages"
-            " WHERE session_id = ? ORDER BY id",
+            "SELECT role, content, tool_json, created_at, queued FROM cut_messages"
+            " WHERE session_id = ? ORDER BY queued, id",
             (session_id,),
         )
         return [
-            ChatMessage(role=r[0], content=r[1] or "", tool_json=r[2], created_at=r[3])
+            ChatMessage(role=r[0], content=r[1] or "", tool_json=r[2], created_at=r[3], queued=bool(r[4]))
             for r in c.fetchall()
         ]
 
@@ -246,13 +282,13 @@ class SqliteCutSessionStore:
     def append_event(self, session_id: int, event: CutEvent) -> CutEvent:
         """Persist one director step under the session's current turn.
 
-        The turn is the number of user messages so far, so the UI can place
+        The turn is the number of user messages started so far (queued ones wait), so the UI can place
         each turn's trace next to the message that started it. An exact repeat
         of the previous event is dropped.
         """
         c = self._conn.cursor()
         c.execute(
-            "SELECT COUNT(*) FROM cut_messages WHERE session_id = ? AND role = 'user'",
+            "SELECT COUNT(*) FROM cut_messages WHERE session_id = ? AND role = 'user' AND queued = 0",
             (session_id,),
         )
         turn = int(c.fetchone()[0])

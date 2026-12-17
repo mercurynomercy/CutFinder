@@ -516,7 +516,7 @@ def test_handle_resumes_via_real_production_sequence() -> None:
 
     # Mirror cut_routes.send_message exactly: append the user message via the
     # store, then flip status to "running" synchronously — BEFORE handle() runs.
-    store.append_message(s.id, ChatMessage(role="user", content="A-0004"))
+    store.append_message(s.id, ChatMessage(role="user", content="A-0004", queued=True))
     store.set_session_status(s.id, "running")
 
     resume_result = CutDirectorResult("好的", _plan())

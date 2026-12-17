@@ -441,6 +441,7 @@ class ChatMessage(BaseModel, frozen=True):
     content: str = ""
     tool_json: str | None = None     # raw tool_calls / tool_result (optional)
     created_at: str | None = None
+    queued: bool = False             # user message whose turn has not started yet
 
 
 class CutSession(BaseModel):

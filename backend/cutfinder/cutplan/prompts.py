@@ -526,6 +526,10 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "order_label_strict": ("按拍摄时间", "Shooting time"),
     "order_label_topic": ("按话题(内容)重排", "Reorder by topic"),
     "understanding_request": ("正在理解需求…", "Reading your request…"),
+    "queued_dropped": (
+        "应用重启了，排队中的消息没有处理，需要的话请重新发送。",
+        "The app restarted before the queued message was processed. Send it again if you still need it.",
+    ),
     # agent loop (per-day)
     "accepted_text_shotlist": (
         "导演直接给出文字分镜，已采纳",

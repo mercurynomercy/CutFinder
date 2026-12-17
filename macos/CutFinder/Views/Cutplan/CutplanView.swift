@@ -190,20 +190,28 @@ private struct ChatPanel: View {
         var out: [ChatItem] = []
         var turn = 0
         var placed = Set<Int>()
+        var flushed = false
+        // Traces still without a reply go after the started messages, above
+        // any queued ones.
+        func flush() {
+            guard !flushed else { return }
+            flushed = true
+            for t in byTurn.keys.sorted() where !placed.contains(t) {
+                out.append(.trace(turn: t, events: byTurn[t] ?? [], running: m.busy && t == turn))
+            }
+            if m.busy && byTurn[turn] == nil {
+                out.append(.trace(turn: turn, events: [], running: true))
+            }
+        }
         for (i, msg) in m.messages.enumerated() {
-            if msg.role == "user" { turn += 1 }
+            if msg.queued == true { flush() } else if msg.role == "user" { turn += 1 }
             if msg.role == "assistant", let ev = byTurn[turn], !placed.contains(turn) {
                 out.append(.trace(turn: turn, events: ev, running: false))
                 placed.insert(turn)
             }
             out.append(.message(index: i, msg: msg, isFinal: !m.busy && i == lastAssistant && m.plan != nil))
         }
-        for t in byTurn.keys.sorted() where !placed.contains(t) {
-            out.append(.trace(turn: t, events: byTurn[t] ?? [], running: m.busy && t == turn))
-        }
-        if m.busy && byTurn[turn] == nil {
-            out.append(.trace(turn: turn, events: [], running: true))
-        }
+        flush()
         return out
     }
 
@@ -264,7 +272,7 @@ private struct ChatPanel: View {
                 Text("⌘↩ 发送").font(Theme.caption).foregroundStyle(Theme.text3)
                 Button("发送") { send(input) }
                     .buttonStyle(.primary)
-                    .disabled(app.cut.busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(12)
@@ -288,14 +296,21 @@ private struct Bubble: View {
         let user = msg.role == "user"
         HStack {
             if user { Spacer(minLength: 40) }
-            Text(msg.content)
-                .font(Theme.body).foregroundStyle(user ? .white : Theme.text)
-                .textSelection(.enabled)
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .background(
-                    UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: user ? 12 : 3,
-                                           bottomTrailingRadius: user ? 3 : 12, topTrailingRadius: 12)
-                        .fill(user ? Theme.accent : Theme.fieldBG))
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(msg.content)
+                    .font(Theme.body).foregroundStyle(user ? .white : Theme.text)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(
+                        UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: user ? 12 : 3,
+                                               bottomTrailingRadius: user ? 3 : 12, topTrailingRadius: 12)
+                            .fill(user ? Theme.accent : Theme.fieldBG))
+                    .opacity(msg.queued == true ? 0.55 : 1)
+                if msg.queued == true {
+                    Label("排队中，当前这轮完成后处理", systemImage: "clock")
+                        .font(Theme.caption).foregroundStyle(Theme.text3)
+                }
+            }
             if !user { Spacer(minLength: 40) }
         }
     }

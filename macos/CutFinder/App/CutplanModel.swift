@@ -30,14 +30,18 @@ final class CutplanModel {
 
     private static let activeKey = "cutfinder.cut-active-session"
     private var pollToken = 0
+    /// Bumped when a message to a running turn starts and ends its request
+    /// (odd = in flight). A poll overlapping one may predate the stored message,
+    /// so it must not replace the messages or end the turn.
+    private var sends = 0
 
     var dayFraction: Double? {
         guard let i = dayIndex, let n = dayTotal, n > 0 else { return nil }
         return Double(i) / Double(n)
     }
 
-    /// Number of user messages so far = the turn a new trace event belongs to.
-    var currentTurn: Int { messages.filter { $0.role == "user" }.count }
+    /// Number of started user messages = the turn a new trace event belongs to.
+    var currentTurn: Int { messages.filter { $0.role == "user" && $0.queued != true }.count }
 
     /// Live progress line: the latest event of the running turn.
     var liveStep: String? { events.last { $0.turn == currentTurn && $0.kind != "note_replaced" }?.text }
@@ -97,7 +101,20 @@ final class CutplanModel {
 
     func send(_ raw: String, _ api: APIClient) async throws {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy else { return }
+        guard !text.isEmpty else { return }
+        if busy, let id = activeID {
+            // The running poll picks it up; it waits its turn on the engine.
+            messages.append(CutMessage(role: "user", content: text, queued: true))
+            sends += 1
+            defer { sends += 1 }
+            do { try await api.sendCutMessage(id, text: text) } catch {
+                if let i = messages.lastIndex(where: { $0.queued == true && $0.content == text }) {
+                    messages.remove(at: i)
+                }
+                throw error
+            }
+            return
+        }
         var id = activeID
         if id == nil {
             let s = try await api.createCutSession(title: String(text.prefix(24)))
@@ -132,13 +149,15 @@ final class CutplanModel {
         let deadline = Date().addingTimeInterval(60 * 60)
         while Date() < deadline {
             guard token == pollToken else { return }
+            let before = sends
             if let d = try? await api.cutSession(id, eventsAfter: events.last?.id ?? 0) {
                 guard token == pollToken else { return }
+                let current = before == sends && before.isMultiple(of: 2)
                 if let p = d.plan { plan = p }
                 append(d.events ?? [])
                 dayIndex = d.session.day_index; dayTotal = d.session.day_total
-                if d.session.status != "running" {
-                    messages = d.messages
+                if current { update(d.messages) }
+                if current, d.session.status != "running" {
                     plan = d.plan
                     pending = d.session.pending
                     finish()
@@ -153,6 +172,17 @@ final class CutplanModel {
             append(d.events ?? [])
         }
         finish()
+    }
+
+    /// Take the engine's messages; when a queued one starts, its trace opens
+    /// and the finished turn's closes.
+    private func update(_ new: [CutMessage]) {
+        let before = currentTurn
+        messages = new
+        if currentTurn != before {
+            openTraces.remove(before)
+            openTraces.insert(currentTurn)
+        }
     }
 
     private func append(_ new: [CutEvent]) {
