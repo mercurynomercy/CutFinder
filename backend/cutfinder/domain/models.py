@@ -345,6 +345,38 @@ class FailedDay(BaseModel, frozen=True):
     reason: str = ""                 # short, in the UI language
 
 
+class DayNote(BaseModel, frozen=True):
+    """The director's current note for one shooting date.
+
+    *text* is the editing trace (structure, what was cut and why); *todo* lists
+    what the user has to act on (missing footage, unused clips, things to
+    confirm). A day that is regenerated replaces its note rather than adding one.
+    """
+
+    date: str
+    text: str = ""
+    todo: list[str] = []
+    revised: bool = False            # rewritten by the critic review
+
+
+class CutEvent(BaseModel, frozen=True):
+    """One step of a director turn, persisted so the trace can be reviewed later.
+
+    *turn* is the 1-based index of the user message that started the turn.
+    *kind*: ``step`` | ``day_start`` | ``day_done`` | ``day_failed`` |
+    ``fallback`` | ``review`` | ``critic_issue`` | ``critic_redo`` |
+    ``critic_done`` | ``note_replaced``.
+    """
+
+    id: int | None = None
+    turn: int = 0
+    kind: str = "step"
+    day: str = ""
+    text: str = ""
+    data: dict[str, Any] = {}
+    created_at: str = ""
+
+
 class CutPlan(BaseModel, frozen=True):
     """A generated shot list with chapter grouping and a duration roll-up."""
 
@@ -354,9 +386,10 @@ class CutPlan(BaseModel, frozen=True):
     target_min_s: float | None = None
     target_max_s: float | None = None
     within_target: bool = True       # False → footer flags "missed target"
-    note: str = ""                   # assistant note (e.g. duration warning)
+    note: str = ""                   # assistant note (e.g. duration warning); per-day notes live in day_notes
     video_type: str = ""             # "vlog" | "talking"; "" = older plan
     failed_days: list[FailedDay] = []
+    day_notes: list[DayNote] = []    # one current note per shooting date; [] on older plans
 
 
 class QuestionOption(BaseModel, frozen=True):

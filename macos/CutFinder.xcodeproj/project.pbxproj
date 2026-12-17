@@ -19,6 +19,7 @@
 		598C40BD0CC64E870BCAF417 /* QuestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 230D737B54AA8375E33DC109 /* QuestionCard.swift */; };
 		65F9E16AD7AF3E1BF21CB732 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */; };
 		706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */; };
+		9A19D97FA2A07999D5C01A86 /* GenerationTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = E038921B74A98AC7EF010969 /* GenerationTrace.swift */; };
 		9C91AEB3EE5F3C923EA5BD59 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D85F3D61FDFB70AC162671 /* Runtime.swift */; };
 		9F52B2653291289B250AED7E /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70F07958655F20C7328509F /* Components.swift */; };
 		9FD6E92BE54913475D6C815F /* CutplanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212A1EFB9389F813BA73787F /* CutplanView.swift */; };
@@ -33,6 +34,7 @@
 		D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */; };
 		D31D7E19826FA9EB7BA4C1D7 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C77245E00B4D4B43469118 /* Models.swift */; };
 		D816A4C61513165E2DCF0A1E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */; };
+		D974A74CAE288FFF8E796CA8 /* CutplanInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53644911C5CD0B6C7EF1218E /* CutplanInspector.swift */; };
 		E3C9B673D84A0D5B65C3A5AE /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4098F31A0E38DA796E7CB70D /* AppState.swift */; };
 		EA7E30C7BBA808AAB37C2328 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C26EB51025A4A450912DFF /* LogsView.swift */; };
 		EF6F22F4AD123DBDC65720FA /* DebugHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DACF7207FCE504A24265ED20 /* DebugHooks.swift */; };
@@ -62,6 +64,7 @@
 		40D1E5C2E385D2853C5B2D5C /* AppLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguage.swift; sourceTree = "<group>"; };
 		41E7DCB8D34B350F8A151002 /* FilterSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterSidebar.swift; sourceTree = "<group>"; };
 		42711BB5C87527BFA487E81D /* BackendStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendStatusView.swift; sourceTree = "<group>"; };
+		53644911C5CD0B6C7EF1218E /* CutplanInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanInspector.swift; sourceTree = "<group>"; };
 		5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		5BA6C82B4380DDEEAAAD878F /* JobsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobsView.swift; sourceTree = "<group>"; };
 		5C36A14B8FA7FC3CF8711B19 /* CutFinder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CutFinder.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -79,6 +82,7 @@
 		D36A54582A4EAE8FE647733D /* CutFinderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutFinderApp.swift; sourceTree = "<group>"; };
 		D6D85F3D61FDFB70AC162671 /* Runtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Runtime.swift; sourceTree = "<group>"; };
 		DACF7207FCE504A24265ED20 /* DebugHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugHooks.swift; sourceTree = "<group>"; };
+		E038921B74A98AC7EF010969 /* GenerationTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationTrace.swift; sourceTree = "<group>"; };
 		E70F07958655F20C7328509F /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		E7CD10AD7B22BEFB5BD49C4B /* CoversView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoversView.swift; sourceTree = "<group>"; };
 		FA38A0208FFDCE8EA891810C /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
@@ -218,8 +222,10 @@
 		B6BB28D875C1623270EFA9E8 /* Cutplan */ = {
 			isa = PBXGroup;
 			children = (
+				53644911C5CD0B6C7EF1218E /* CutplanInspector.swift */,
 				2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */,
 				212A1EFB9389F813BA73787F /* CutplanView.swift */,
+				E038921B74A98AC7EF010969 /* GenerationTrace.swift */,
 				230D737B54AA8375E33DC109 /* QuestionCard.swift */,
 			);
 			path = Cutplan;
@@ -391,11 +397,13 @@
 				9F52B2653291289B250AED7E /* Components.swift in Sources */,
 				34CA15D7E25B9A0F6A5F1DAF /* CoversView.swift in Sources */,
 				49E30DE486BBABC11993E870 /* CutFinderApp.swift in Sources */,
+				D974A74CAE288FFF8E796CA8 /* CutplanInspector.swift in Sources */,
 				706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */,
 				D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */,
 				9FD6E92BE54913475D6C815F /* CutplanView.swift in Sources */,
 				EF6F22F4AD123DBDC65720FA /* DebugHooks.swift in Sources */,
 				CCEB089A9594F12413E7301D /* FilterSidebar.swift in Sources */,
+				9A19D97FA2A07999D5C01A86 /* GenerationTrace.swift in Sources */,
 				28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */,
 				BE7F323A43CD342C805EBD81 /* JobsView.swift in Sources */,
 				CE03C5425227B59ACCD6E0B0 /* LibraryView.swift in Sources */,

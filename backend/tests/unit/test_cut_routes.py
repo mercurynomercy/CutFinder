@@ -208,3 +208,38 @@ def test_fcpxml_export_names_every_missing_file(tmp_path: Any) -> None:
     resp = _client(store).get(f"/api/cut/sessions/{s.id}/fcpxml")
     assert resp.status_code == 409
     assert "gone.mov" in resp.json()["detail"] and "clip #2" in resp.json()["detail"]
+
+
+def test_get_session_returns_events_and_only_newer_ones_after() -> None:
+    from cutfinder.domain.models import CutEvent
+
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    store.append_message(s.id, ChatMessage(role="user", content="剪一条"))
+    a = store.append_event(s.id, CutEvent(kind="step", text="正在检索素材…"))
+    store.append_event(s.id, CutEvent(kind="day_done", day="2026-04-25", text="完成", data={"shots": 3}))
+    client = _client(store)
+
+    events = client.get(f"/api/cut/sessions/{s.id}").json()["events"]
+    assert [(e["turn"], e["kind"], e["day"], e["data"]) for e in events] == [
+        (1, "step", "", {}), (1, "day_done", "2026-04-25", {"shots": 3}),
+    ]
+    assert events[0]["created_at"]
+
+    newer = client.get(f"/api/cut/sessions/{s.id}?events_after={a.id}").json()["events"]
+    assert [e["kind"] for e in newer] == ["day_done"]
+
+
+def test_plan_payload_carries_day_notes() -> None:
+    from cutfinder.domain.models import DayNote
+
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    store.save_plan(s.id, CutPlan(
+        shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=12, chapter="2026-04-25")],
+        day_notes=[DayNote(date="2026-04-25", text="结构", todo=["补拍"], revised=True)],
+    ))
+    client = _client(store)
+
+    plan = client.get(f"/api/cut/sessions/{s.id}").json()["plan"]
+    assert plan["day_notes"] == [{"date": "2026-04-25", "text": "结构", "todo": ["补拍"], "revised": True}]

@@ -360,13 +360,14 @@ cutfinder/
 - **纯逻辑格式化**（`cutplan/format.py`，无 IO）：按章节（=拍摄日期）分组输出 Markdown 分镜表。
 - **FCPXML 导出**（`cutplan/fcpxml.py`，纯函数：CutPlan + ffprobe 数据 → FCPXML 1.11）：仅硬切，全部镜头按分镜表顺序放在主故事情节，每章首镜头打章节标记；项目名 = 会话标题 + 生成时间。时间全部用有理数并对齐整帧、限制在素材时长内；起始时间码按时间码轨自身帧率换算（含丢帧；DJI 50p 素材按 25 fps 计时间码）。序列分辨率/帧率取占镜头时长最多的格式，其他帧率的镜头抽帧适配而不变速。照片按静帧处理。任一素材缺失即整体报错并列出文件名；源文件只读。
 - **编排**：`handle_message(session_id, user_text)` 跑工具调用环 + 护栏，产 `CutPlan`；refine 轮把既有 plan + 对话历史作为上下文重跑相关步骤。
-- **会话持久化**：新表 `cut_sessions`/`cut_messages`/`cut_plans`（见 §5），可重开、可删除。
+- **会话持久化**：新表 `cut_sessions`/`cut_messages`/`cut_plans`/`cut_events`（见 §5），可重开、可删除。
 - **Worker**：新增 job kind `cutplan`，经 SSE 推工具活动 + 助手 token + plan ready 事件。
 - **硬约束**：全程只读编目与副本，不碰源文件、不渲染、不联网；素材须先入库。
 - **首要风险**：本地模型 function-calling 不收敛（Qwen3.6 上实测）——已退化为「分阶段受限调用」并设为默认：检索由 Director 用代码完成，再把紧凑素材清单交给模型结构化补全分镜表 JSON。
 - **按天 mini-agent**：每个拍摄日期跑一个 scoped 工具调用环——只给 `get_clip_detail`/`inspect_broll`/`emit_plan`，不给 `search_footage`（当天素材已确定性检索好喂进上下文）。开关 `cut_director_mode`（agent/staged，默认 agent）；含每日去重护栏 + round-cap 半程催收。
 - **失败日期与输出上限**：导演每次回复上限 `max_tokens=32768`（超时 600s）；`finish_reason=length` 按“被截断”报告而非空回复。某天生成失败时记入 `CutPlan.failed_days`（日期 + 简短原因），App 分镜表、Markdown 和已保存方案里标为“生成失败”，FCPXML 只导出成功的日期；再次生成该日期成功即移除标记。工具环回退原因写入日志和进度。单日内容超过一次回复上限时不分批。
-- **实时进度**：Director 把逐天/逐片段进度串与已完成日期的部分 plan 写进 store，原生 App 的 `CutplanModel` 轮询增量读取——已完成日期分镜先渲染。
+- **实时进度与生成过程**：Director 每一步都发一个 `CutEvent`（kind：step / day_start / day_done / day_failed / fallback / review / critic_issue / critic_done / note_replaced 等，带日期和数据），写进 `cut_events`，按轮次（第几条用户消息）归组；内存里的 progress 串只做实时那一行。`GET /api/cut/sessions/{id}?events_after=<id>` 只取新事件，App 轮询增量读取，所以快步骤不会漏、切换对话或重启后过程还在。已完成日期的部分 plan 照旧先渲染。
+- **导演笔记（按天）**：每天的 `note`（怎么剪的）和可选 `todo`（需要用户处理的事：缺镜头、没用上的素材、要确认的地方）存进 `CutPlan.day_notes`，每天只留当前版本——审片或 refine 重做某天就替换那天的笔记，旧笔记作为 `note_replaced` 事件留在生成过程里。`CutPlan.note` 不再拼接每天的笔记（旧方案仍保留它，App 照常显示）。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
 - **审片 critic agent**（默认开 `cut_critic_enabled`）：全片拼好后跑一次 critic LLM 调用，只评主观质量（节奏松紧/叙事连贯/A-roll 主线与 B-roll 空镜配比），输出结构化修订意见。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
@@ -466,8 +467,19 @@ CREATE TABLE cut_messages (
 CREATE TABLE cut_plans (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES cut_sessions(id) ON DELETE CASCADE,
-  plan_json TEXT NOT NULL,            -- CutPlan{shots[], total_s, target_*, chapters[]}
+  plan_json TEXT NOT NULL,            -- CutPlan{shots[], total_s, target_*, chapters[], day_notes[]}
   created_at TEXT
+);
+
+CREATE TABLE cut_events (             -- 生成过程，每步一行
+  id INTEGER PRIMARY KEY,
+  session_id INTEGER NOT NULL REFERENCES cut_sessions(id) ON DELETE CASCADE,
+  turn INTEGER NOT NULL,              -- 第几条用户消息开启的这一轮
+  kind TEXT NOT NULL,
+  day TEXT,
+  text TEXT,
+  data_json TEXT,
+  created_at TEXT NOT NULL
 );
 ```
 
@@ -480,7 +492,7 @@ CREATE TABLE cut_plans (
 | `transcripts` | A-roll 转写全文 + segment 数组，与 clips 1:1 级联删除 |
 | `jobs` | 扫描/分析任务状态（total/done/error），刷新页可恢复进度 |
 | `clips_fts` | FTS5 全文搜索虚拟表，索引 summary + description + transcript |
-| `cut_sessions` / `cut_messages` / `cut_plans` | 初剪 Agent 会话、消息历史与分镜表，级联删除 |
+| `cut_sessions` / `cut_messages` / `cut_plans` / `cut_events` | 初剪 Agent 会话、消息历史、分镜表与生成过程，级联删除 |
 
 **位置：** `<库>/.cutfinder/catalog.sqlite`，缩略图在 `<库>/.cutfinder/thumbnails/`。
 
@@ -529,7 +541,7 @@ CREATE TABLE cut_plans (
 | `Views/Library` | 筛选栏（类型/月份日期/标签）、搜索、日期分组缩略图墙（缩略图直接读磁盘）、扫描进度条 |
 | `Views/Detail` | 右侧详情面板：预览、拍摄时间（回退文件时间时提示）、改 A/B、标签增删、剪辑点建议、转写、文件信息、重新分析 |
 | `Views/Jobs` · `Views/Logs` | 任务队列（暂停/恢复/重试/删除）；后端日志实时尾随与级别过滤 |
-| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（进度轨迹、澄清选项）/ 按日期分组分镜表 / 拷贝 Markdown / 发送到 Final Cut Pro；导演设置弹窗（生成参数） |
+| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（每轮的生成过程、澄清选项）/ 按日期分组分镜表 / 导演笔记面板（概况、需要你处理、按天笔记）/ 拷贝 Markdown / 发送到 Final Cut Pro；导演设置弹窗（生成参数）。窗口够宽（内容 ≥1500pt）时四栏全显示，否则对话列表和笔记面板收起 |
 | `Views/Subtitles` (§3.13) | 选成片与输出目录（NSOpenPanel）、勾选 iTT/SRT、阶段化进度、产出列表；重启后挂接运行中的导出任务 |
 | `App/AppLanguage` + `Resources/Localizable.xcstrings` | 界面语言：源语言 zh-Hans + 英文翻译（String Catalog）。设置 →「界面语言」（跟随系统/中文/English）写入 App 自己的 `AppleLanguages`，重启后生效；与「AI 输出语言」独立。`String` 类型的文案（模型层标签、toast 等）用 `String(localized:)`，SwiftUI 字面量自动本地化 |
 | `Views/Settings` | ⌘, 设置窗口：素材库/源文件夹/扩展名、AI 模型服务（含测试连接）、语音引擎、分析参数、维护 |

@@ -73,7 +73,12 @@ def _build_router(ctx: Any) -> Any:
         return {"sessions": [_session_dict(s) for s in _store().list_sessions()]}
 
     @router.get("/sessions/{session_id}")
-    async def get_session(session_id: int) -> dict[str, Any]:
+    async def get_session(session_id: int, events_after: int = 0) -> dict[str, Any]:
+        """Session + messages + latest plan + the generation trace.
+
+        *events_after* lets a polling client fetch only trace events it hasn't
+        seen (ids greater than the last one it has).
+        """
         store = _store()
         session = store.get_session(session_id)
         if session is None:
@@ -88,6 +93,7 @@ def _build_router(ctx: Any) -> Any:
             "session": _session_dict(session),
             "messages": messages,
             "plan": _plan_dict(plan) if plan is not None else None,
+            "events": [e.model_dump() for e in store.get_events(session_id, after=events_after)],
         }
 
     @router.delete("/sessions/{session_id}")

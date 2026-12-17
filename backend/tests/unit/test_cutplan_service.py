@@ -85,6 +85,7 @@ class FakeDirector:
         on_progress: Any = None,
         on_partial: Any = None,
         on_day: Any = None,
+        on_event: Any = None,
     ) -> CutDirectorResult:
         self.calls.append((request, list(history), user_text))
         self.prior_plans.append(prior_plan)
@@ -109,6 +110,7 @@ class FakeDirector:
         on_progress: Any = None,
         on_partial: Any = None,
         on_day: Any = None,
+        on_event: Any = None,
     ) -> CutDirectorResult:
         self.resume_calls.append((request, resume_state, answer_text, prior_plan))
         assert self._resume_result is not None

@@ -7,6 +7,8 @@ import AppKit
 /// so no Screen Recording permission is needed.
 ///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..6 | select:<clipID> | deselect
 ///   search:<text> | roll:a|b|photo|all | settings | cutsettings
+///   winsize:<w>x<h> (main window content size, e.g. 1440x900) | cutsession:<id>
+///   cuttrace:<turn> | cutphase:<turn>/<phase id> | cutnotes:on|off | cutsessions:on|off
 ///   subvideo:<path> | subout:<dir> | subexport
 ///   covervideo:<path> | covertitle:<main> | coversubtitle:<sub> | covercount:<n> | covergen | coverexport:<dir>
 enum DebugHooks {
@@ -42,6 +44,12 @@ enum DebugHooks {
         case "roll": app.filter.roll = RollType(rawValue: arg)
         case "settings": app.settingsRequest += 1
         case "cutsettings": app.showCutSettings = true
+        case "winsize": resize(arg)
+        case "cutsession": if let id = Int(arg) { Task { await app.cut.open(id, app.api) } }
+        case "cuttrace": if let t = Int(arg) { app.cut.openTraces.insert(t) }
+        case "cutphase": app.cut.phaseToggles[arg] = true
+        case "cutnotes": app.cut.showNotes = arg == "on"
+        case "cutsessions": app.cut.showSessions = arg == "on"
         case "subvideo": app.subtitles.videoPath = arg
         case "subout": app.subtitles.outDir = arg
         case "subexport": Task { await app.subtitles.export(app.api) }
@@ -53,6 +61,13 @@ enum DebugHooks {
         case "coverexport": Task { await app.covers.export(app.api, to: arg, indexes: nil) }
         default: break
         }
+    }
+
+    private static func resize(_ arg: String) {
+        let wh = arg.split(separator: "x").compactMap { Double($0) }
+        guard wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 900 }) else { return }
+        w.setContentSize(NSSize(width: wh[0], height: wh[1]))
+        w.center()
     }
 
     private static func snapshot(_ path: String, settings: Bool) {

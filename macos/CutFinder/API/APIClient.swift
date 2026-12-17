@@ -68,7 +68,10 @@ nonisolated struct APIClient: Sendable {
     // MARK: Rough cut
 
     func cutSessions() async throws -> [CutSession] { (try await get("cut/sessions") as CutSessionsResponse).sessions }
-    func cutSession(_ id: Int) async throws -> CutSessionDetail { try await get("cut/sessions/\(id)") }
+    /// `eventsAfter`: only trace events newer than this id (0 = all).
+    func cutSession(_ id: Int, eventsAfter: Int = 0) async throws -> CutSessionDetail {
+        try await get("cut/sessions/\(id)", query: eventsAfter > 0 ? [URLQueryItem(name: "events_after", value: "\(eventsAfter)")] : [])
+    }
     func createCutSession(title: String) async throws -> CutSession {
         try await decode(send("POST", "cut/sessions", body: ["title": title]))
     }

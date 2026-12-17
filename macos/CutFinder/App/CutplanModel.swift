@@ -10,14 +10,23 @@ final class CutplanModel {
     var messages: [CutMessage] = []
     var plan: CutPlan?
     var busy = false
-    /// Distinct director steps seen while polling (the "trajectory").
-    var progressLog: [String] = []
-    var progressOpen = false
+    /// The session's persisted generation trace, every turn, oldest first.
+    var events: [CutEvent] = []
+    /// Turns whose trace card is expanded. The running turn opens itself and
+    /// closes when it finishes; the user can toggle any turn.
+    var openTraces: Set<Int> = []
+    /// Phases (`"<turn>/<phase id>"`) the user expanded or collapsed by hand;
+    /// absent → the phase's default.
+    var phaseToggles: [String: Bool] = [:]
     var pending: CutPending?
     var dayIndex: Int?
     var dayTotal: Int?
-    var startedAt: Date?
     var loaded = false
+    /// nil → follow the window width (shown when wide); set by the user's toggle.
+    var showSessions: Bool?
+    var showNotes: Bool?
+    /// A shooting date the shot list should scroll to (set by the notes panel).
+    var scrollToDay: String?
 
     private static let activeKey = "cutfinder.cut-active-session"
     private var pollToken = 0
@@ -26,6 +35,12 @@ final class CutplanModel {
         guard let i = dayIndex, let n = dayTotal, n > 0 else { return nil }
         return Double(i) / Double(n)
     }
+
+    /// Number of user messages so far = the turn a new trace event belongs to.
+    var currentTurn: Int { messages.filter { $0.role == "user" }.count }
+
+    /// Live progress line: the latest event of the running turn.
+    var liveStep: String? { events.last { $0.turn == currentTurn && $0.kind != "note_replaced" }?.text }
 
     // MARK: Loading
 
@@ -47,15 +62,16 @@ final class CutplanModel {
         let token = pollToken
         activeID = id
         UserDefaults.standard.set(id, forKey: Self.activeKey)
-        messages = []; plan = nil; busy = false; progressLog = []; pending = nil
-        dayIndex = nil; dayTotal = nil; startedAt = nil
+        messages = []; plan = nil; busy = false; events = []; pending = nil
+        openTraces = []; phaseToggles = [:]
+        dayIndex = nil; dayTotal = nil
         guard let d = try? await api.cutSession(id), token == pollToken else { return }
         messages = d.messages
         plan = d.plan
+        events = d.events ?? []
         pending = d.session.status == "waiting_for_input" ? d.session.pending : nil
         if d.session.status == "running" {
-            push(d.session.progress)
-            busy = true; progressOpen = true; startedAt = Date()
+            busy = true; openTraces.insert(currentTurn)
             await poll(id, token, api)
         }
     }
@@ -71,7 +87,7 @@ final class CutplanModel {
         await refreshSessions(api)
         if activeID == id {
             pollToken += 1
-            activeID = nil; messages = []; plan = nil; busy = false; progressLog = []; pending = nil
+            activeID = nil; messages = []; plan = nil; busy = false; events = []; pending = nil
             UserDefaults.standard.removeObject(forKey: Self.activeKey)
             if let first = sessions.first { await open(first.id, api) }
         }
@@ -94,10 +110,10 @@ final class CutplanModel {
         pollToken += 1
         let token = pollToken
         messages.append(CutMessage(role: "user", content: text))
-        pending = nil; busy = true; progressLog = []; dayIndex = nil; dayTotal = nil
-        progressOpen = true; startedAt = Date()
+        pending = nil; busy = true; dayIndex = nil; dayTotal = nil
+        openTraces.insert(currentTurn)
         do { try await api.sendCutMessage(id, text: text) } catch {
-            busy = false; startedAt = nil
+            busy = false
             throw error
         }
         await poll(id, token, api)
@@ -105,20 +121,21 @@ final class CutplanModel {
     }
 
     /// Stop following the running turn. The backend has no cancel endpoint, so
-    /// the turn keeps running there; reopening the session reattaches.
+    /// the turn keeps running there (and keeps recording its trace); reopening
+    /// the session reattaches.
     func detach() {
         pollToken += 1
-        busy = false; progressLog = []; dayIndex = nil; dayTotal = nil; pending = nil; startedAt = nil
+        busy = false; dayIndex = nil; dayTotal = nil; pending = nil
     }
 
     private func poll(_ id: Int, _ token: Int, _ api: APIClient) async {
         let deadline = Date().addingTimeInterval(60 * 60)
         while Date() < deadline {
             guard token == pollToken else { return }
-            if let d = try? await api.cutSession(id) {
+            if let d = try? await api.cutSession(id, eventsAfter: events.last?.id ?? 0) {
                 guard token == pollToken else { return }
                 if let p = d.plan { plan = p }
-                push(d.session.progress)
+                append(d.events ?? [])
                 dayIndex = d.session.day_index; dayTotal = d.session.day_total
                 if d.session.status != "running" {
                     messages = d.messages
@@ -130,19 +147,21 @@ final class CutplanModel {
             }
             try? await Task.sleep(for: .seconds(1.5))
         }
-        if token == pollToken, let d = try? await api.cutSession(id) {
+        if token == pollToken, let d = try? await api.cutSession(id, eventsAfter: events.last?.id ?? 0) {
             messages = d.messages
             if let p = d.plan { plan = p }
+            append(d.events ?? [])
         }
         finish()
     }
 
-    private func finish() {
-        busy = false; progressOpen = false; dayIndex = nil; dayTotal = nil; startedAt = nil
+    private func append(_ new: [CutEvent]) {
+        let last = events.last?.id ?? 0
+        events += new.filter { $0.id > last }
     }
 
-    private func push(_ p: String?) {
-        guard let p, !p.isEmpty, progressLog.last != p else { return }
-        progressLog.append(p)
+    private func finish() {
+        busy = false; dayIndex = nil; dayTotal = nil
+        openTraces.remove(currentTurn)
     }
 }

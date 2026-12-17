@@ -25,7 +25,9 @@ from ..adapters._reasoning import ReasoningEffortRejected
 from ..domain.models import (
     ChatMessage,
     ClipDetail,
+    CutEvent,
     CutPlan,
+    DayNote,
     FailedDay,
     PendingClarification,
     RoughCutRequest,
@@ -56,6 +58,65 @@ logger = logging.getLogger(__name__)
 # a conservative estimate for this mixed Chinese-prose + ASCII-metadata catalog,
 # so the token budget still maps to a sane character cap as a fallback.
 _FALLBACK_CHARS_PER_TOKEN = 1.8
+
+
+Emit = Callable[..., None]
+"""``emit(text, kind="step", day="", *, live=True, **data)`` — report one step.
+
+*text* feeds the live progress line (unless ``live=False``); the whole step,
+with *kind*, *day* and *data*, is also handed to ``on_event`` so the turn's
+trace can be persisted.
+"""
+
+
+def _emitter(
+    on_progress: Callable[[str], None] | None, on_event: Callable[[CutEvent], object] | None,
+) -> Emit:
+    def emit(text: str, kind: str = "step", day: str = "", *, live: bool = True, **data: Any) -> None:
+        if live and text and on_progress is not None:
+            on_progress(text)
+        if on_event is not None:
+            on_event(CutEvent(kind=kind, day=day, text=text, data=data))
+    return emit
+
+
+def _day_note(args: dict[str, Any]) -> DayNote:
+    """The note + todo the model sent with a day's shots (date filled in later)."""
+    raw = args.get("todo")
+    todo = [str(t).strip() for t in raw if str(t).strip()] if isinstance(raw, list) else []
+    return DayNote(date="", text=str(args.get("note") or "").strip(), todo=todo)
+
+
+def _set_note(
+    notes: dict[str, DayNote], day: str, note: DayNote | str, *, revised: bool = False,
+) -> DayNote | None:
+    """Make *note* the day's only note (an empty one just clears it).
+
+    Called whenever a day is regenerated, so a superseded version's note can't
+    linger. Returns the note it replaced, if any.
+    """
+    old = notes.pop(day, None)
+    if isinstance(note, DayNote) and (note.text or note.todo):
+        notes[day] = note.model_copy(update={"date": day, "revised": revised})
+    return old
+
+
+def _current_notes(
+    notes: dict[str, DayNote], merged: dict[str, list[dict[str, Any]]],
+) -> list[DayNote]:
+    """Notes for the days still in the plan, in date order."""
+    return [notes[d] for d in sorted(notes) if d in merged]
+
+
+def _load_notes(raw: Any) -> dict[str, DayNote]:
+    """Notes from a paused turn's resume_state. Turns paused before per-day notes
+    stored bare strings with no date; those are dropped."""
+    out: dict[str, DayNote] = {}
+    for item in raw or []:
+        if isinstance(item, dict):
+            n = DayNote(**item)
+            out[n.date] = n
+    return out
 
 
 @dataclass
@@ -138,6 +199,7 @@ class CutDirector:
         on_progress: Callable[[str], None] | None = None,
         on_partial: Callable[[CutPlan], None] | None = None,
         on_day: Callable[[int, int], None] | None = None,
+        on_event: Callable[[CutEvent], object] | None = None,
     ) -> CutDirectorResult:
         """Deterministic retrieval + one LLM call **per shooting date** → shot list.
 
@@ -150,10 +212,11 @@ class CutDirector:
         *on_progress* receives a human-readable status string as each day /
         clip is worked; *on_partial* receives the cumulative plan after each day
         finishes (so the UI can show completed dates while the rest generate).
+        *on_event* receives every step as a :class:`CutEvent` (the persisted trace).
         """
         from collections import defaultdict
 
-        progress = on_progress or (lambda _s: None)
+        progress = _emitter(on_progress, on_event)
         partial = on_partial or (lambda _p: None)
         day_cb = on_day or (lambda _i, _n: None)
 
@@ -189,7 +252,8 @@ class CutDirector:
         # re-orders by date so the merged plan stays a clean timeline.
         merged: dict[str, list[dict[str, Any]]] = self._seed_merged(prior_plan, no_date, request)
 
-        notes: list[str] = []
+        # One current note per date, seeded from the prior plan like *merged*.
+        notes = {n.date: n for n in prior_plan.day_notes} if prior_plan is not None else {}
         n_days = len(dates)
         failed = _seed_failed(prior_plan)
         pending, vision_used = self._run_remaining_days(
@@ -220,6 +284,7 @@ class CutDirector:
         on_progress: Callable[[str], None] | None = None,
         on_partial: Callable[[CutPlan], None] | None = None,
         on_day: Callable[[int, int], None] | None = None,
+        on_event: Callable[[CutEvent], object] | None = None,
     ) -> CutDirectorResult:
         """Continue a turn paused by ``ask_user`` mid-day, then finish the turn.
 
@@ -232,7 +297,7 @@ class CutDirector:
         days were already checkpointed via ``on_partial`` before the pause,
         so they don't need to travel through *resume_state* too.
         """
-        progress = on_progress or (lambda _s: None)
+        progress = _emitter(on_progress, on_event)
         partial = on_partial or (lambda _p: None)
         day_cb = on_day or (lambda _i, _n: None)
         no_date = self._t("no_date")
@@ -246,7 +311,7 @@ class CutDirector:
         })
         cache: dict[int, ClipDetail] = {}
         vision_used = int(resume_state["vision_used"])
-        notes: list[str] = list(resume_state["notes"])
+        notes = _load_notes(resume_state.get("notes"))
         n_days = int(resume_state["n_days"])
         day_idx = int(resume_state["day_idx"])
         per_day_raw = resume_state.get("per_day")
@@ -262,7 +327,7 @@ class CutDirector:
             messages, cache, vision_used, findings, seen,
             bool(resume_state.get("nudged")), bool(resume_state.get("prose_nudged")),
             int(resume_state["round_i"]) + 1, day,
-            lambda _s: None,  # per-clip step text isn't surfaced on resume (no on_step wired yet)
+            self._day_step(progress, day_idx, n_days, day),
         )
 
         merged = self._seed_merged(prior_plan, no_date, request)
@@ -273,7 +338,7 @@ class CutDirector:
                 "day_idx": day_idx,
                 "n_days": n_days,
                 "vision_used": vision_used,
-                "notes": notes,
+                "notes": [n.model_dump() for n in notes.values()],
                 "per_day": list(per_day) if per_day else None,
                 "history": resume_state.get("history", []),
                 "user_text": resumed_user_text,
@@ -308,11 +373,15 @@ class CutDirector:
         if day_dicts:
             merged[day] = day_dicts
             failed.pop(day, None)
-            if day_note:
-                notes.append(day_note)
-        elif day not in merged:
-            self._mark_failed(
-                failed, day, len(resumed_day_clips), day_note if day_shots is None else "",
+            _set_note(notes, day, day_note)
+            progress(
+                self._t("day_done", idx=day_idx, n=n_days, day=day, shots=len(day_dicts)),
+                "day_done", day, shots=len(day_dicts),
+            )
+        else:
+            self._day_failed(
+                progress, failed, merged, day, day_idx, n_days, len(resumed_day_clips),
+                day_note if day_shots is None and isinstance(day_note, str) else "",
             )
         partial(self._plan_so_far(request, merged, failed, notes, cache))
 
@@ -352,17 +421,18 @@ class CutDirector:
 
     def _plan_so_far(
         self, request: RoughCutRequest, merged: dict[str, list[dict[str, Any]]],
-        failed: dict[str, str], notes: list[str], cache: dict[int, ClipDetail],
+        failed: dict[str, str], notes: dict[str, DayNote], cache: dict[int, ClipDetail],
     ) -> CutPlan:
         return self._build_plan(
-            {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
+            {"shots": self._flatten(merged)}, request, cache,
         ).model_copy(update={
             "failed_days": [FailedDay(date=d, reason=failed[d]) for d in sorted(failed)],
+            "day_notes": _current_notes(notes, merged),
         })
 
     def _final_result(
         self, request: RoughCutRequest, merged: dict[str, list[dict[str, Any]]],
-        failed: dict[str, str], notes: list[str], cache: dict[int, ClipDetail],
+        failed: dict[str, str], notes: dict[str, DayNote], cache: dict[int, ClipDetail],
     ) -> CutDirectorResult:
         plan = self._plan_so_far(request, merged, failed, notes, cache)
         if not plan.shots:
@@ -374,6 +444,26 @@ class CutDirector:
             sep = "、" if self._ui_language == "zh" else ", "
             text += self._t("dates_skipped", dates=sep.join(sorted(failed)))
         return CutDirectorResult(text, plan)
+
+    def _day_step(self, progress: Emit, idx: int, n_days: int, day: str) -> Callable[[str], None]:
+        """Per-clip step reporter for one day (what the agent is looking at)."""
+        def step(detail: str) -> None:
+            progress(self._t("day_step", idx=idx, n=n_days, day=day, detail=detail), "step", day, detail=detail)
+        return step
+
+    def _day_failed(
+        self, progress: Emit, failed: dict[str, str], merged: dict[str, list[dict[str, Any]]],
+        day: str, idx: int, n_days: int, clips: int, reason: str,
+    ) -> None:
+        """A day produced no shots: keep its prior version if any, else mark it failed."""
+        if day in merged:
+            progress(self._t("day_kept", idx=idx, n=n_days, day=day), "day_failed", day, kept=True)
+            return
+        self._mark_failed(failed, day, clips, reason)
+        progress(
+            self._t("day_failed", idx=idx, n=n_days, day=day, reason=failed[day]),
+            "day_failed", day, reason=failed[day],
+        )
 
     def _mark_failed(self, failed: dict[str, str], day: str, clips: int, reason: str) -> None:
         failed[day] = reason or self._t("fail_no_shots")
@@ -401,7 +491,7 @@ class CutDirector:
         *,
         on_step: Callable[[str], None] | None = None,
         on_fallback: Callable[[int], None] | None = None,
-    ) -> tuple[list[dict[str, Any]] | None, str, int, PendingClarification | None]:
+    ) -> tuple[list[dict[str, Any]] | None, DayNote | str, int, PendingClarification | None]:
         """Generate one day's shots → (shots, note, vision_used, pending).
 
         In agent mode runs the scoped tool loop (:meth:`_run_day`) over a **lean**
@@ -411,10 +501,10 @@ class CutDirector:
         conversation is waiting on the user, not stuck).
 
         When shots is ``None`` without a pause, the day failed and *note* holds
-        the short reason.
+        the short reason; otherwise it is the model's :class:`DayNote`.
         """
         day_shots: list[dict[str, Any]] | None = None
-        day_note = ""
+        day_note: DayNote | str = ""
         findings: dict[int, str] = {}
         pending: PendingClarification | None = None
         if self._mode == "agent":
@@ -476,12 +566,12 @@ class CutDirector:
         cache: dict[int, ClipDetail],
         merged: dict[str, list[dict[str, Any]]],
         vision_used: int,
-        notes: list[str],
+        notes: dict[str, DayNote],
         failed: dict[str, str],
         *,
         start_idx: int,
         n_days: int,
-        progress: Callable[[str], None],
+        progress: Emit,
         partial: Callable[[CutPlan], None],
         day_cb: Callable[[int, int], None],
     ) -> tuple[PendingClarification | None, int]:
@@ -495,14 +585,18 @@ class CutDirector:
         for offset, day in enumerate(dates):
             idx = start_idx + offset
             day_cb(idx, n_days)
-            progress(self._t("generating_day", idx=idx, n=n_days, day=day, clips=len(groups[day])))
-
-            def day_step(detail: str, _i: int = idx, _d: str = day) -> None:
-                progress(self._t("day_step", idx=_i, n=n_days, day=_d, detail=detail))
+            progress(
+                self._t("generating_day", idx=idx, n=n_days, day=day, clips=len(groups[day])),
+                "day_start", day, idx=idx, n=n_days, clips=len(groups[day]),
+            )
+            day_step = self._day_step(progress, idx, n_days, day)
 
             def on_fallback(n: int = 0, _i: int = idx, _d: str = day) -> None:
                 extra = self._t("inspected_carry", n=n) if n else ""
-                progress(self._t("day_fallback", idx=_i, n=n_days, day=_d, extra=extra))
+                progress(
+                    self._t("day_fallback", idx=_i, n=n_days, day=_d, extra=extra),
+                    "fallback", _d, inspected=n,
+                )
 
             day_shots, day_note, vision_used, pending = self._gen_one_day(
                 request, history, user_text, day, groups[day], per_day, cache, vision_used,
@@ -515,7 +609,7 @@ class CutDirector:
                     "day_idx": idx,
                     "n_days": n_days,
                     "vision_used": vision_used,
-                    "notes": list(notes),
+                    "notes": [n.model_dump() for n in notes.values()],
                     "per_day": list(per_day) if per_day is not None else None,
                     # So a resumed turn's remaining dates see the same history/
                     # user_text the paused day itself was generated with —
@@ -529,20 +623,23 @@ class CutDirector:
                 # No fresh shots this turn. Keep the prior version of the day if we
                 # have one — refine must not drop unrelated dates; only report a
                 # date as "skipped" when there was nothing to fall back on.
-                if day not in merged:
-                    self._mark_failed(
-                        failed, day, len(groups[day]), day_note if day_shots is None else "",
-                    )
+                kept = day in merged
+                self._day_failed(
+                    progress, failed, merged, day, idx, n_days, len(groups[day]),
+                    day_note if day_shots is None and isinstance(day_note, str) else "",
+                )
+                if not kept:
                     partial(self._plan_so_far(request, merged, failed, notes, cache))
                 continue
             merged[day] = day_dicts  # success → overwrite just this day
             failed.pop(day, None)
-            if day_note:
-                notes.append(day_note)
+            _set_note(notes, day, day_note)
             # Surface completed dates immediately: emit the cumulative plan so the
             # UI can render finished days while the remaining ones generate.
-            total_shots = sum(len(v) for v in merged.values())
-            progress(self._t("day_done", idx=idx, n=n_days, day=day, shots=total_shots))
+            progress(
+                self._t("day_done", idx=idx, n=n_days, day=day, shots=len(day_dicts)),
+                "day_done", day, shots=len(day_dicts),
+            )
             partial(self._plan_so_far(request, merged, failed, notes, cache))
         return None, vision_used
 
@@ -612,8 +709,8 @@ class CutDirector:
         per_day: tuple[float, float] | None,
         cache: dict[int, ClipDetail],
         vision_used: int,
-        notes: list[str],
-        progress: Callable[[str], None],
+        notes: dict[str, DayNote],
+        progress: Emit,
         partial: Callable[[CutPlan], None],
     ) -> int:
         """One critic round: re-do the dates it flags, merged in place.
@@ -621,15 +718,21 @@ class CutDirector:
         Best-effort — a missing / unparseable critic reply, or a date with no
         footage, leaves the plan untouched. Returns the updated vision budget.
         """
-        progress(self._t("reviewing_cut"))
+        progress(self._t("reviewing_cut"), "review")
+        acted = False
         for rev in self._critique(merged, request):
             day = str(rev.get("date") or "")
             # Only act on dates we still have footage (and a chapter) for.
             if day not in merged or day not in groups:
                 continue
-            progress(self._t("redoing_per_critic", day=day))
+            acted = True
             issue = str(rev.get("issue") or "")
             action = str(rev.get("action") or "")
+            progress(
+                self._t("critic_issue", day=day, issue=issue or "—", action=action or "—"),
+                "critic_issue", day, issue=issue, action=action,
+            )
+            progress(self._t("redoing_per_critic", day=day), "critic_redo", day)
             crit_text = self._t(
                 "critic_feedback", user_text=user_text, day=day, issue=issue, action=action,
             )
@@ -642,13 +745,22 @@ class CutDirector:
             # None either way.
             day_dicts = self._normalize_day(day_shots, day, groups[day], request)
             if not day_dicts:
+                progress(self._t("critic_redo_failed", day=day), "critic_done", day, ok=False)
                 continue  # redo failed → keep the original day
             merged[day] = day_dicts
-            if day_note:
-                notes.append(day_note)
+            old = _set_note(notes, day, day_note, revised=True)
+            if old is not None:
+                # The superseded note stays in the trace as history, not in the plan.
+                progress(old.text, "note_replaced", day, live=False, todo=list(old.todo))
+            progress(
+                self._t("critic_redo_done", day=day, shots=len(day_dicts)),
+                "critic_done", day, ok=True, shots=len(day_dicts),
+            )
             partial(self._build_plan(
-                {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-            ))
+                {"shots": self._flatten(merged)}, request, cache,
+            ).model_copy(update={"day_notes": _current_notes(notes, merged)}))
+        if not acted:
+            progress(self._t("review_no_issues"), "review_ok")
         return vision_used
 
     def _critique(
@@ -725,7 +837,7 @@ class CutDirector:
         context: str,
         per_day: tuple[float, float] | None,
         findings: dict[int, str] | None = None,
-    ) -> tuple[list[dict[str, Any]] | None, str]:
+    ) -> tuple[list[dict[str, Any]] | None, DayNote | str]:
         """One structured-JSON completion for a day → (shots, note) or (None, reason).
 
         *findings* (clip_id → B-roll vision description) carries over the agent's
@@ -757,7 +869,7 @@ class CutDirector:
         if not isinstance(data, dict) or not isinstance(data.get("shots"), list):
             return None, self._t("fail_unparseable")
         shots = [s for s in data["shots"] if isinstance(s, dict)]
-        return shots, str(data.get("note") or "")
+        return shots, _day_note(data)
 
     def _run_day(
         self,
@@ -771,7 +883,7 @@ class CutDirector:
         vision_used: int,
         *,
         on_step: Callable[[str], None] | None = None,
-    ) -> tuple[list[dict[str, Any]] | None, str, int, dict[int, str], PendingClarification | None]:
+    ) -> tuple[list[dict[str, Any]] | None, DayNote | str, int, dict[int, str], PendingClarification | None]:
         """Scoped tool loop for one day → (shots, note, vision_used, findings, pending).
 
         Returns shots ``None`` when the model doesn't converge to emit_plan
@@ -803,7 +915,7 @@ class CutDirector:
         start_round: int,
         day: str,
         step_cb: Callable[[str], None],
-    ) -> tuple[list[dict[str, Any]] | None, str, int, dict[int, str], PendingClarification | None]:
+    ) -> tuple[list[dict[str, Any]] | None, DayNote | str, int, dict[int, str], PendingClarification | None]:
         """The per-day tool-call round loop, resumable from *start_round*.
 
         Extracted from :meth:`_run_day` so :meth:`resume_day` can re-enter it
@@ -867,13 +979,13 @@ class CutDirector:
                 step_cb(self._t("director_thinking", reasoning=reasoning[:50]))
 
             emitted: list[dict[str, Any]] | None = None
-            note = ""
+            note: DayNote | str = ""
             pending: PendingClarification | None = None
             for tc in step.tool_calls:
                 if tc.name == "emit_plan":
                     raw_shots = tc.arguments.get("shots")
                     emitted = [s for s in raw_shots if isinstance(s, dict)] if isinstance(raw_shots, list) else []
-                    note = str(tc.arguments.get("note") or "")
+                    note = _day_note(tc.arguments)
                     self._append_tool_result(messages, tc.id, "Plan accepted.")
                     continue
                 if tc.name == "ask_user":

@@ -18,7 +18,7 @@ from ..cutplan.interpret import fields_mentioned, interpret_request
 from ..cutplan.preflight import check_preflight, shooting_days
 from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
-from ..domain.models import ChatMessage, CutSession, PendingClarification, RoughCutRequest
+from ..domain.models import ChatMessage, CutEvent, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
 
 logger = logging.getLogger(__name__)
@@ -106,6 +106,7 @@ class CutPlanService:
                 on_progress=lambda text: self._store.set_session_progress(session_id, text),
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
+                on_event=lambda e: self._store.append_event(session_id, e),
             )
         except ReasoningEffortRejected as exc:
             result = CutDirectorResult(str(exc), None)  # say why, in the chat
@@ -142,9 +143,9 @@ class CutPlanService:
         wanted = {f for f in fields_mentioned(user_text, has_plan=has_plan) if not settled[f]}
         if not wanted:
             return req
-        self._store.set_session_progress(
-            session_id, message("understanding_request", self._ui_language),
-        )
+        text = message("understanding_request", self._ui_language)
+        self._store.set_session_progress(session_id, text)
+        self._store.append_event(session_id, CutEvent(kind="step", text=text))
         days = [d for d, _ in shooting_days(self._retriever)]
         return req.model_copy(update=interpret_request(self._llm, user_text, wanted, days))
 
@@ -196,6 +197,7 @@ class CutPlanService:
                 on_progress=lambda text: self._store.set_session_progress(session_id, text),
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
+                on_event=lambda e: self._store.append_event(session_id, e),
             )
         except ReasoningEffortRejected as exc:
             result = CutDirectorResult(str(exc), None)  # say why, in the chat
