@@ -53,7 +53,7 @@ struct CutplanSettingsSheet: View {
                         Stepper(value: $prefs.cut_vision_budget, in: 0...100) {
                             LabeledContent(String(localized: "视觉确认次数"), value: prefs.cut_vision_budget == 0 ? String(localized: "不限") : "\(prefs.cut_vision_budget)")
                         }
-                        hint(String(localized: "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。每次都会让服务端换模型，弱机会变慢。"))
+                        hint(String(localized: "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。次数越多看得越细，也越慢。"))
                     }
                     Section {
                         TextEditor(text: $prompt)
@@ -64,7 +64,7 @@ struct CutplanSettingsSheet: View {
                         Text("导演 Prompt")
                     } footer: {
                         HStack {
-                            Text("占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。")
+                            Text("占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。vlog / 口播的类型规则会追加在后面，冲突时以类型规则为准。")
                                 .font(Theme.caption).foregroundStyle(Theme.text3)
                             Spacer()
                             Button("恢复默认") { Task { await resetPrompt() } }.disabled(promptIsDefault)

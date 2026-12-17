@@ -102,7 +102,7 @@ private struct ChatPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if m.messages.isEmpty && !showProgress {
-                            Text("描述你想要的初剪——日期范围（写完整年月日，例如 2026/04/25）、时长、风格、节奏。")
+                            Text("描述你想要的初剪。素材日期、时长、视频类型没说的话，导演会先问你。")
                                 .font(Theme.body).foregroundStyle(Theme.text3)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: 300).frame(maxWidth: .infinity).padding(.top, 160)
@@ -135,10 +135,14 @@ private struct ChatPanel: View {
         return !m.busy && m.messages.last?.role == "assistant" ? m.messages.count - 1 : m.messages.count
     }
 
-    private func pendingOptions(_ p: CutPending) -> some View {
-        FlowLayout(spacing: 6) {
-            ForEach(p.options, id: \.self) { opt in
-                Button(opt) { send(opt) }.buttonStyle(.ghost)
+    @ViewBuilder private func pendingOptions(_ p: CutPending) -> some View {
+        if let fields = p.fields, !fields.isEmpty {
+            QuestionCard(fields: fields) { send($0) }.id(p)
+        } else {
+            FlowLayout(spacing: 6) {
+                ForEach(p.options, id: \.self) { opt in
+                    Button(opt) { send(opt) }.buttonStyle(.ghost)
+                }
             }
         }
     }
@@ -274,6 +278,32 @@ private struct ProgressCard: View {
 
 // MARK: - Shot list
 
+/// Shots under one header: a shooting date (vlog) or a run of one topic (口播).
+private struct ShotSection: Identifiable {
+    let id: Int
+    let title: String
+    var shots: [(Int, CutShot)]
+
+    static func sections(of plan: CutPlan) -> [ShotSection] {
+        let numbered = plan.shots.enumerated().map { ($0.offset + 1, $0.element) }
+        guard plan.video_type == "talking" else {
+            let days = Dictionary(grouping: numbered) { $0.1.clip_date }
+            return days.keys.sorted().enumerated().map { i, day in
+                ShotSection(id: i, title: Fmt.day(day), shots: days[day] ?? [])
+            }
+        }
+        var out: [ShotSection] = []
+        for item in numbered {
+            if out.last?.shots.last?.1.chapter == item.1.chapter {
+                out[out.count - 1].shots.append(item)
+            } else {
+                out.append(ShotSection(id: out.count, title: item.1.chapter, shots: [item]))
+            }
+        }
+        return out
+    }
+}
+
 private struct ShotPanel: View {
     @Environment(AppState.self) private var app
     @State private var exporting = false
@@ -312,14 +342,15 @@ private struct ShotPanel: View {
             if let plan = m.plan {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
-                        let groups = Dictionary(grouping: plan.shots.enumerated().map { ($0.offset + 1, $0.element) }) { $0.1.clip_date }
-                        ForEach(groups.keys.sorted(), id: \.self) { day in
+                        ForEach(ShotSection.sections(of: plan)) { section in
                             Section {
                                 VStack(spacing: 8) {
-                                    ForEach(groups[day] ?? [], id: \.0) { n, shot in ShotRow(index: n, shot: shot) }
+                                    ForEach(section.shots, id: \.0) { n, shot in
+                                        ShotRow(index: n, shot: shot, showChapter: plan.video_type != "talking")
+                                    }
                                 }
                             } header: {
-                                Text(Fmt.day(day))
+                                Text(section.title)
                                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, 6).background(Theme.mainBG)
@@ -382,6 +413,7 @@ private struct ShotRow: View {
     @Environment(AppState.self) private var app
     let index: Int
     let shot: CutShot
+    var showChapter = true
     @State private var hovering = false
 
     var body: some View {
@@ -398,7 +430,7 @@ private struct ShotRow: View {
                         .font(.system(size: 11, weight: .medium).monospaced()).foregroundStyle(Theme.text2)
                     Text("· \(Fmt.clock(max(0, shot.out_s - shot.in_s)))")
                         .font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.text3)
-                    if !shot.chapter.isEmpty, shot.chapter != shot.clip_date {
+                    if showChapter, !shot.chapter.isEmpty, shot.chapter != shot.clip_date {
                         Text(shot.chapter).font(.system(size: 10)).foregroundStyle(Theme.text2)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))

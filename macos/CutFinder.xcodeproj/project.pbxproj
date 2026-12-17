@@ -16,6 +16,7 @@
 		413B6B77EC3B95998ADD1DEB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B23E79DF0CC9406F0E5954DB /* Localizable.xcstrings */; };
 		44428879D73DBF6CD61FC3FD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD2FE08F3C4794D5B87A0A9D /* Assets.xcassets */; };
 		49E30DE486BBABC11993E870 /* CutFinderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36A54582A4EAE8FE647733D /* CutFinderApp.swift */; };
+		598C40BD0CC64E870BCAF417 /* QuestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 230D737B54AA8375E33DC109 /* QuestionCard.swift */; };
 		65F9E16AD7AF3E1BF21CB732 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */; };
 		706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */; };
 		9C91AEB3EE5F3C923EA5BD59 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D85F3D61FDFB70AC162671 /* Runtime.swift */; };
@@ -52,6 +53,7 @@
 		0A541ACF630323F1D45E204A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0A6A04B256C0F3EE9E5B4351 /* CutFinder.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CutFinder.entitlements; sourceTree = "<group>"; };
 		212A1EFB9389F813BA73787F /* CutplanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanView.swift; sourceTree = "<group>"; };
+		230D737B54AA8375E33DC109 /* QuestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionCard.swift; sourceTree = "<group>"; };
 		2406478ABB7258A120CA92E7 /* IconRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconRail.swift; sourceTree = "<group>"; };
 		2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanSettingsSheet.swift; sourceTree = "<group>"; };
 		39F59F4FC9FA20CF89FD077F /* ClipCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipCard.swift; sourceTree = "<group>"; };
@@ -218,6 +220,7 @@
 			children = (
 				2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */,
 				212A1EFB9389F813BA73787F /* CutplanView.swift */,
+				230D737B54AA8375E33DC109 /* QuestionCard.swift */,
 			);
 			path = Cutplan;
 			sourceTree = "<group>";
@@ -398,6 +401,7 @@
 				CE03C5425227B59ACCD6E0B0 /* LibraryView.swift in Sources */,
 				EA7E30C7BBA808AAB37C2328 /* LogsView.swift in Sources */,
 				D31D7E19826FA9EB7BA4C1D7 /* Models.swift in Sources */,
+				598C40BD0CC64E870BCAF417 /* QuestionCard.swift in Sources */,
 				3AA60A7F57078FF738DF835D /* RootView.swift in Sources */,
 				9C91AEB3EE5F3C923EA5BD59 /* Runtime.swift in Sources */,
 				D816A4C61513165E2DCF0A1E /* SettingsView.swift in Sources */,

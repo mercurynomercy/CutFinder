@@ -799,12 +799,12 @@
         }
       }
     },
-    "占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。": {
+    "占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。vlog / 口播的类型规则会追加在后面，冲突时以类型规则为准。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The placeholders {aspect}, {target} and {style} are filled in on every request."
+            "value": "{aspect}, {target} and {style} are filled in on every request. The vlog / talking-head rules are appended after it and win on conflict."
           }
         }
       }
@@ -1743,12 +1743,12 @@
         }
       }
     },
-    "描述你想要的初剪——日期范围（写完整年月日，例如 2026/04/25）、时长、风格、节奏。": {
+    "描述你想要的初剪。素材日期、时长、视频类型没说的话，导演会先问你。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Describe the rough cut you want: date range (full dates, e.g. 2026/04/25), length, style, pacing."
+            "value": "Describe the rough cut you want. The director asks first about footage dates, length or video type you leave out."
           }
         }
       }
@@ -2305,12 +2305,12 @@
         }
       }
     },
-    "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。每次都会让服务端换模型，弱机会变慢。": {
+    "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。次数越多看得越细，也越慢。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Max times per shot list the director looks at B-roll frames (0 = unlimited). Each look makes the server swap models, which is slow on smaller Macs."
+            "value": "Max times per shot list the director looks at B-roll frames (0 = unlimited). More looks mean a closer cut, but a slower one."
           }
         }
       }
@@ -3807,6 +3807,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "New set"
+          }
+        }
+      }
+    },
+    "指定日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specific days"
+          }
+        }
+      }
+    },
+    "用这些选项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use these"
           }
         }
       }
