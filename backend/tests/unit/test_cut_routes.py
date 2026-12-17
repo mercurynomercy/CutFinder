@@ -202,3 +202,38 @@ def test_get_session_includes_pending_question() -> None:
     }
     assert "resume_state" not in body["session"]["pending"]
     assert "secret" not in str(body["session"]["pending"])
+
+
+def test_fcpxml_export(tmp_path: Any, monkeypatch: Any) -> None:
+    from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
+
+    source = tmp_path / "A-0001.mov"
+    source.write_bytes(b"x")
+    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {
+        "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "duration": "10",
+                     "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}],
+    })
+    store = MemoryCutSessionStore()
+    s = store.create_session("周末")
+    client = _client(store)
+    url = f"/api/cut/sessions/{s.id}/fcpxml"
+    assert client.get(url).status_code == 404  # no plan yet
+
+    store.save_plan(s.id, CutPlan(shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=2, clip_path=str(source))]))
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/xml")
+    assert '<project name="周末 ' in resp.text
+    assert source.as_uri() in resp.text
+
+
+def test_fcpxml_export_names_every_missing_file(tmp_path: Any) -> None:
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    store.save_plan(s.id, CutPlan(shots=[
+        Shot(clip_id=1, roll="a", in_s=0, out_s=2, clip_path=str(tmp_path / "gone.mov")),
+        Shot(clip_id=2, roll="b", in_s=0, out_s=2),
+    ]))
+    resp = _client(store).get(f"/api/cut/sessions/{s.id}/fcpxml")
+    assert resp.status_code == 409
+    assert "gone.mov" in resp.json()["detail"] and "clip #2" in resp.json()["detail"]

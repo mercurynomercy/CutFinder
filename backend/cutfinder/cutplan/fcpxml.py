@@ -1,0 +1,301 @@
+"""Pure FCPXML rendering — CutPlan + per-file probe data → a Final Cut Pro project.
+
+No I/O: the caller runs ffprobe and passes the results in. Hard cuts only —
+every shot goes, in shot-list order, onto the primary storyline.
+
+All times are exact rationals (``Fraction``); Final Cut Pro rejects edits that
+do not land on a frame boundary, so nothing here goes through float seconds
+once a value has been snapped to a frame.
+"""
+
+from __future__ import annotations
+
+import math
+import xml.etree.ElementTree as ET
+from collections.abc import Mapping
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from ..domain.models import CutPlan, Shot
+
+FCPXML_VERSION = "1.11"
+_STILL_DEFAULT_S = 3.0
+
+_NTSC = 1001
+_STANDARD_RATES = [
+    Fraction(24000, _NTSC), Fraction(24), Fraction(25), Fraction(30000, _NTSC), Fraction(30),
+    Fraction(48000, _NTSC), Fraction(48), Fraction(50), Fraction(60000, _NTSC), Fraction(60),
+    Fraction(100), Fraction(120000, _NTSC), Fraction(120), Fraction(240000, _NTSC), Fraction(240),
+]
+# The values the DTD allows for <conform-rate srcFrameRate>.
+_SRC_FRAME_RATES = {
+    Fraction(24000, _NTSC): "23.98", Fraction(24): "24", Fraction(25): "25",
+    Fraction(30000, _NTSC): "29.97", Fraction(30): "30", Fraction(48000, _NTSC): "47.95",
+    Fraction(48): "48", Fraction(50): "50", Fraction(60000, _NTSC): "59.94", Fraction(60): "60",
+}
+_COLOR_SPACES = {
+    "bt709": "1-1-1 (Rec. 709)",
+    "arib-std-b67": "9-18-9 (Rec. 2020 HLG)",
+    "smpte2084": "9-16-9 (Rec. 2020 PQ)",
+}
+_REC709 = _COLOR_SPACES["bt709"]
+
+
+@dataclass(frozen=True)
+class MediaInfo:
+    """What FCPXML needs to know about one source file."""
+
+    width: int
+    height: int                        # both already rotated for display
+    rate: Fraction | None = None       # None → still image
+    frames: int = 0                    # video length in frames at ``rate``
+    start: Fraction = Fraction(0)      # start timecode in seconds
+    drop_frame: bool = False
+    audio_channels: int = 0            # 0 → no audio
+    audio_rate: int = 0
+    color_space: str | None = None
+
+
+# ── ffprobe JSON → MediaInfo ─────────────────────────────────────
+
+
+def _ratio(value: Any) -> Fraction | None:
+    """``"30000/1001"`` → Fraction; None for missing / zero."""
+    try:
+        num, _, den = str(value).partition("/")
+        result = Fraction(int(num), int(den or 1))
+    except (ValueError, ZeroDivisionError):
+        return None
+    return result if result > 0 else None
+
+
+def _snap_rate(rate: Fraction) -> Fraction:
+    """Snap to a standard rate when within 0.05 % (29.97 and 30 stay distinct)."""
+    best = min(_STANDARD_RATES, key=lambda r: abs(r - rate))
+    return best if abs(best - rate) / best < Fraction(1, 2000) else rate
+
+
+def _nominal_rate(stream: Mapping[str, Any]) -> Fraction:
+    """The video's nominal frame rate, tolerating variable-frame-rate files."""
+    real = _ratio(stream.get("r_frame_rate"))
+    avg = _ratio(stream.get("avg_frame_rate"))
+    if real is None or (avg is not None and real > avg * Fraction(3, 2)):
+        # r_frame_rate is a time-base artefact here; the average is closer.
+        if avg is None:
+            raise ValueError("no usable frame rate")
+        return min(_STANDARD_RATES, key=lambda r: abs(r - avg))
+    return _snap_rate(real)
+
+
+def timecode_to_seconds(timecode: str, rate: Fraction) -> Fraction:
+    """Start timecode → seconds. ``rate`` is the *timecode track's* frame rate.
+
+    A ``;`` before the frame field marks drop-frame (29.97 / 59.94): 2 (or 4)
+    frame numbers are skipped every minute except each tenth one.
+    """
+    drop_frame = ";" in timecode
+    hours, minutes, seconds, frames = (int(p) for p in timecode.replace(";", ":").split(":"))
+    nominal = math.ceil(rate)
+    count = (hours * 3600 + minutes * 60 + seconds) * nominal + frames
+    if drop_frame:
+        total_minutes = hours * 60 + minutes
+        count -= (nominal // 15) * (total_minutes - total_minutes // 10)
+    return count / rate
+
+
+def parse_probe(data: Mapping[str, Any]) -> MediaInfo:
+    """Read ``ffprobe -show_format -show_streams -of json`` output for a video."""
+    streams = data.get("streams", [])
+    video = next(
+        (s for s in streams
+         if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")),
+        None,
+    )
+    if video is None:
+        raise ValueError("no video stream")
+
+    width, height = int(video["width"]), int(video["height"])
+    rotation = video.get("tags", {}).get("rotate", 0)
+    for side in video.get("side_data_list", []):
+        rotation = side.get("rotation", rotation)
+    if abs(int(float(rotation))) % 180 == 90:
+        width, height = height, width
+
+    rate = _nominal_rate(video)
+    duration = float(video.get("duration") or data.get("format", {}).get("duration") or 0)
+    frames = math.floor(duration * float(rate) + 0.01)
+    if frames < 1:
+        raise ValueError("no duration")
+
+    # The tmcd track may count at a different rate than the video (DJI 50p
+    # records 25 fps timecode), so prefer its own rate.
+    timecode, tc_rate = None, rate
+    tmcd = next((s for s in streams if s.get("codec_tag_string") == "tmcd"
+                 and s.get("tags", {}).get("timecode")), None)
+    if tmcd is not None:
+        timecode = tmcd["tags"]["timecode"]
+        own = _ratio(tmcd.get("avg_frame_rate"))
+        tc_rate = _snap_rate(own) if own is not None else rate
+    else:
+        timecode = video.get("tags", {}).get("timecode")
+
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    return MediaInfo(
+        width=width,
+        height=height,
+        rate=rate,
+        frames=frames,
+        start=timecode_to_seconds(timecode, tc_rate) if timecode else Fraction(0),
+        drop_frame=bool(timecode and ";" in timecode),
+        audio_channels=int(audio.get("channels") or 0) if audio else 0,
+        audio_rate=int(audio.get("sample_rate") or 0) if audio else 0,
+        color_space=_COLOR_SPACES.get(str(video.get("color_transfer"))),
+    )
+
+
+# ── MediaInfo + CutPlan → XML ────────────────────────────────────
+
+
+def _time(value: Fraction) -> str:
+    if value == 0:
+        return "0s"
+    if value.denominator == 1:
+        return f"{value.numerator}s"
+    return f"{value.numerator}/{value.denominator}s"
+
+
+def _clean(text: str) -> str:
+    """A name Final Cut Pro accepts: no "/", ":" or line breaks, nothing XML 1.0 cannot carry.
+
+    FCP refuses the whole import otherwise ("the file name is invalid").
+    """
+    one_line = " ".join(text.replace("\t", " ").splitlines())
+    return "".join(c for c in one_line if c.isprintable()).translate(str.maketrans("/:", "--"))
+
+
+def _frame_range(shot: Shot, media: MediaInfo, seq_frame: Fraction) -> tuple[int, int]:
+    """(first source frame, length in sequence frames), inside the media."""
+    assert media.rate is not None
+    first = min(max(round(shot.in_s * media.rate), 0), media.frames - 1)
+    last = min(max(round(shot.out_s * media.rate), first), media.frames)
+    length = max(1, round((last - first) / media.rate / seq_frame))
+    end = media.frames / media.rate
+    if (end - first / media.rate) < seq_frame:  # not one whole frame left: back up
+        first = max(0, math.floor((end - seq_frame) * media.rate))
+    available = math.floor((end - first / media.rate) / seq_frame)
+    return first, min(length, max(available, 1))
+
+
+def _sequence_format(shots: list[Shot], media: Mapping[str, MediaInfo]) -> tuple[int, int, Fraction]:
+    """(width, height, rate) holding the largest share of shot duration."""
+    weights: dict[tuple[int, int, Fraction], float] = {}
+    for shot in shots:
+        info = media[shot.clip_path or ""]
+        if info.rate is not None:
+            key = (info.width, info.height, info.rate)
+            weights[key] = weights.get(key, 0.0) + max(0.0, shot.out_s - shot.in_s)
+    if not weights:  # photos only
+        return 1920, 1080, Fraction(30)
+    return max(weights, key=lambda k: weights[k])
+
+
+def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: str) -> str:
+    """Render *plan* as an FCPXML document with one new project.
+
+    ``media`` is keyed by each shot's ``clip_path``; every shot must be there.
+    """
+    if not plan.shots:
+        raise ValueError("the shot list is empty")
+    missing = sorted({s.clip_path or f"clip #{s.clip_id}" for s in plan.shots if s.clip_path not in media})
+    if missing:
+        raise ValueError("no media data for: " + ", ".join(missing))
+
+    seq_width, seq_height, seq_rate = _sequence_format(plan.shots, media)
+    seq_frame = 1 / seq_rate
+
+    root = ET.Element("fcpxml", version=FCPXML_VERSION)
+    resources = ET.SubElement(root, "resources")
+    next_id = iter(range(1, 1_000_000))
+    formats: dict[tuple[Any, ...], str] = {}
+
+    def format_id(width: int, height: int, rate: Fraction | None, color: str | None) -> str:
+        key = (width, height, rate, color)
+        if key not in formats:
+            formats[key] = f"r{next(next_id)}"
+            attrs = {"id": formats[key], "width": str(width), "height": str(height)}
+            if rate is None:
+                attrs["name"] = "FFVideoFormatRateUndefined"
+            else:
+                attrs["frameDuration"] = _time(1 / rate)
+            if color:
+                attrs["colorSpace"] = color
+            ET.SubElement(resources, "format", attrs)
+        return formats[key]
+
+    seq_format = format_id(seq_width, seq_height, seq_rate, _REC709)
+
+    assets: dict[str, str] = {}
+
+    def asset_id(path: str, info: MediaInfo) -> str:
+        if path not in assets:
+            fmt = format_id(info.width, info.height, info.rate, info.color_space)
+            assets[path] = f"r{next(next_id)}"
+            attrs = {
+                "id": assets[path], "name": _clean(Path(path).stem),
+                "start": _time(info.start),
+                "duration": _time(info.frames / info.rate) if info.rate else "0s",
+                "hasVideo": "1", "format": fmt, "videoSources": "1",
+            }
+            if info.audio_channels:
+                attrs |= {"hasAudio": "1", "audioSources": "1",
+                          "audioChannels": str(info.audio_channels), "audioRate": str(info.audio_rate)}
+            asset = ET.SubElement(resources, "asset", attrs)
+            ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
+        return assets[path]
+
+    event = ET.SubElement(root, "event", name="CutFinder")
+    project = ET.SubElement(event, "project", name=_clean(project_name))
+    sequence = ET.SubElement(project, "sequence", format=seq_format, tcStart="0s",
+                             tcFormat="DF" if seq_rate.denominator == _NTSC and seq_rate >= 29 else "NDF",
+                             audioLayout="stereo", audioRate="48k")
+    spine = ET.SubElement(sequence, "spine")
+
+    offset = Fraction(0)
+    chapters_seen: set[str] = set()
+    for shot in plan.shots:
+        path = shot.clip_path or ""
+        info = media[path]
+        ref = asset_id(path, info)
+        attrs = {"ref": ref, "name": _clean(Path(path).stem), "offset": _time(offset)}
+        if info.rate is None:
+            span = shot.out_s - shot.in_s
+            length = max(1, round((span if span > 0 else _STILL_DEFAULT_S) * seq_rate))
+            start = Fraction(0)
+            element = ET.SubElement(spine, "video", attrs | {"start": "0s", "duration": _time(length * seq_frame)})
+        else:
+            first, length = _frame_range(shot, info, seq_frame)
+            start = info.start + first / info.rate
+            # Without its own ``format`` the clip inherits the sequence's, and
+            # FCP then rejects e.g. tcFormat="DF" inside a 50p project.
+            attrs |= {"format": formats[(info.width, info.height, info.rate, info.color_space)],
+                      "start": _time(start), "duration": _time(length * seq_frame),
+                      "tcFormat": "DF" if info.drop_frame else "NDF"}
+            element = ET.SubElement(spine, "asset-clip", attrs)
+            if info.rate != seq_rate:
+                # Keep real-time speed: sample frames instead of retiming the clip.
+                conform = ET.SubElement(element, "conform-rate", scaleEnabled="0")
+                if info.rate in _SRC_FRAME_RATES:
+                    conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+        if shot.chapter and shot.chapter not in chapters_seen:
+            chapters_seen.add(shot.chapter)
+            # Marker time is in the clip's own (source) timeline.
+            ET.SubElement(element, "chapter-marker", start=_time(start),
+                          duration=_time(seq_frame), value=_clean(shot.chapter))
+        offset += length * seq_frame
+
+    sequence.set("duration", _time(offset))
+    ET.indent(root)
+    body = ET.tostring(root, encoding="unicode")
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n{body}\n'

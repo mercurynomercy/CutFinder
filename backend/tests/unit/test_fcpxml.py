@@ -1,0 +1,195 @@
+"""Tests for the FCPXML export: timecode / frame math and XML structure."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+from typing import Any
+
+import pytest
+
+from cutfinder.cutplan.fcpxml import MediaInfo, build_fcpxml, parse_probe, timecode_to_seconds
+from cutfinder.domain.models import CutPlan, Shot
+
+NTSC = Fraction(30000, 1001)
+FD = 1 / NTSC
+
+
+def _t(value: str) -> Fraction:
+    return Fraction(value.removesuffix("s"))
+
+
+@pytest.mark.parametrize(
+    ("timecode", "rate", "frame"),
+    [
+        ("00:00:59;29", NTSC, 1799),
+        ("00:01:00;02", NTSC, 1800),        # ;00 and ;01 are skipped
+        ("00:09:59;29", NTSC, 17981),
+        ("00:10:00;00", NTSC, 17982),       # tenth minute: nothing skipped
+        ("01:00:00;00", NTSC, 107892),
+        ("23:59:02;07", NTSC, 2587675),
+        ("00:01:00;04", NTSC * 2, 3600),    # 59.94 drops four
+        ("00:01:00:00", NTSC, 1800),        # non-drop keeps every number
+        ("08:29:12:24", Fraction(25), 763824),
+    ],
+)
+def test_timecode_to_seconds(timecode: str, rate: Fraction, frame: int) -> None:
+    assert timecode_to_seconds(timecode, rate) == frame / rate
+
+
+def _probe(video: dict[str, Any], *extra: dict[str, Any]) -> dict[str, Any]:
+    base = {"codec_type": "video", "width": 1920, "height": 1080, "duration": "10.000000",
+            "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}
+    return {"format": {"duration": "10.000000"}, "streams": [base | video, *extra]}
+
+
+def test_parse_probe_50p_uses_timecode_track_rate_and_skips_cover_art() -> None:
+    cover = {"codec_type": "video", "width": 1280, "height": 720, "disposition": {"attached_pic": 1}}
+    tmcd = {"codec_type": "data", "codec_tag_string": "tmcd", "avg_frame_rate": "25000/1000",
+            "tags": {"timecode": "08:29:12:24"}}
+    data = _probe({"r_frame_rate": "50/1", "avg_frame_rate": "50/1", "duration": "22.900000"}, tmcd)
+    data["streams"].insert(0, cover)
+    info = parse_probe(data)
+    assert (info.rate, info.frames, info.width) == (50, 1145, 1920)
+    assert info.start == Fraction(763824, 25)
+    assert not info.drop_frame
+
+
+def test_parse_probe_rotation_and_variable_frame_rate() -> None:
+    info = parse_probe(_probe(
+        {"avg_frame_rate": "41350/1379", "side_data_list": [{"rotation": -90}]},
+        {"codec_type": "audio", "channels": 2, "sample_rate": "48000"},
+        {"codec_type": "audio", "channels": 4, "sample_rate": "48000"},
+    ))
+    assert (info.width, info.height, info.rate, info.frames) == (1080, 1920, 30, 300)
+    assert (info.audio_channels, info.audio_rate, info.start) == (2, 48000, 0)
+
+
+def test_parse_probe_ignores_a_timebase_r_frame_rate() -> None:
+    assert parse_probe(_probe({"r_frame_rate": "600/1", "avg_frame_rate": "2997/100"})).rate == NTSC
+
+
+UHD = MediaInfo(3840, 2160, NTSC, frames=2997, start=Fraction(2587675) * FD, drop_frame=True,
+                audio_channels=2, audio_rate=48000)
+PHONE = MediaInfo(1920, 1080, Fraction(30), frames=300)
+DJI = MediaInfo(3840, 2160, Fraction(50), frames=500)
+
+
+def _shot(path: str, in_s: float, out_s: float, chapter: str = "", roll: str = "a") -> Shot:
+    return Shot(clip_id=1, roll=roll, in_s=in_s, out_s=out_s, chapter=chapter, clip_path=path)
+
+
+def _build(shots: list[Shot], media: dict[str, MediaInfo]) -> ET.Element:
+    xml = build_fcpxml(CutPlan(shots=shots), media, "周末 & <vlog>")
+    assert xml.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n')
+    return ET.fromstring(xml.split("<!DOCTYPE fcpxml>\n", 1)[1])
+
+
+def test_structure_order_offsets_and_chapters() -> None:
+    media = {"/v/A 1.MP4": UHD, "/v/B.MOV": PHONE}
+    root = _build(
+        [_shot("/v/A 1.MP4", 1.0, 21.0, "d1"), _shot("/v/B.MOV", 2.0, 4.0, "d1"),
+         _shot("/v/A 1.MP4", 30.0, 35.0, "d2")],
+        media,
+    )
+    assert root.get("version") == "1.11"
+    assert root.find("event/project").get("name") == "周末 & <vlog>"  # type: ignore[union-attr]
+
+    sequence = root.find("event/project/sequence")
+    assert sequence is not None
+    formats = {f.get("id"): f for f in root.findall("resources/format")}
+    seq_format = formats[sequence.get("format")]
+    assert (seq_format.get("width"), seq_format.get("frameDuration")) == ("3840", "1001/30000s")
+    assert sequence.get("tcFormat") == "DF"
+
+    assets = root.findall("resources/asset")
+    assert [a.find("media-rep").get("src") for a in assets] == [  # type: ignore[union-attr]
+        "file:///v/A%201.MP4", "file:///v/B.MOV"]
+    assert _t(assets[0].get("start", "")) == UHD.start
+
+    clips = root.findall("event/project/sequence/spine/asset-clip")
+    offset = Fraction(0)
+    for clip in clips:
+        assert _t(clip.get("offset", "")) == offset
+        duration = _t(clip.get("duration", ""))
+        assert (duration / FD).denominator == 1
+        offset += duration
+    assert _t(sequence.get("duration", "")) == offset
+    # in=1.0s → source frame 30, on top of the drop-frame start.
+    assert _t(clips[0].get("start", "")) == UHD.start + 30 * FD
+
+    # The 30p clip in a 29.97 project is frame-sampled, not speed-changed.
+    conform = clips[1].find("conform-rate")
+    assert conform is not None and (conform.get("scaleEnabled"), conform.get("srcFrameRate")) == ("0", "30")
+    assert clips[0].find("conform-rate") is None
+
+    markers = [c.find("chapter-marker") for c in clips]
+    assert [m.get("value") if m is not None else None for m in markers] == ["d1", None, "d2"]
+    assert markers[2].get("start") == clips[2].get("start")  # type: ignore[union-attr]
+
+
+def test_project_format_follows_shot_duration_not_shot_count() -> None:
+    media = {"/a": UHD, "/b": DJI}
+    root = _build([_shot("/a", 0, 1), _shot("/a", 1, 2), _shot("/b", 0, 8)], media)
+    sequence = root.find("event/project/sequence")
+    formats = {f.get("id"): f for f in root.findall("resources/format")}
+    assert formats[sequence.get("format")].get("frameDuration") == "1/50s"  # type: ignore[union-attr]
+    assert sequence.get("tcFormat") == "NDF"  # type: ignore[union-attr]
+
+
+def test_ranges_are_clamped_to_the_media() -> None:
+    root = _build([_shot("/b", 9.0, 99.0), _shot("/b", 50.0, 60.0)], {"/b": PHONE})
+    clips = root.findall("event/project/sequence/spine/asset-clip")
+    end = Fraction(300, 30)
+    for clip in clips:
+        assert _t(clip.get("start", "")) + _t(clip.get("duration", "")) <= end
+    assert _t(clips[0].get("duration", "")) == 1
+    assert _t(clips[1].get("duration", "")) == Fraction(1, 30)  # never dropped
+
+
+def test_photo_shot_is_a_still_video_element() -> None:
+    root = _build(
+        [_shot("/b", 0, 2), _shot("/p.jpg", 0, 0, roll="photo")],
+        {"/b": PHONE, "/p.jpg": MediaInfo(4000, 3000)},
+    )
+    still = root.find("event/project/sequence/spine/video")
+    assert still is not None and _t(still.get("duration", "")) == 3
+
+
+def test_missing_media_and_empty_plan_are_errors() -> None:
+    with pytest.raises(ValueError, match="/gone.mov"):
+        build_fcpxml(CutPlan(shots=[_shot("/gone.mov", 0, 1)]), {}, "x")
+    with pytest.raises(ValueError, match="empty"):
+        build_fcpxml(CutPlan(), {}, "x")
+
+
+def test_names_have_no_characters_final_cut_rejects() -> None:
+    path = "/v/a:b\nc.MP4"  # ":" and newlines are legal in macOS file names
+    xml = build_fcpxml(
+        CutPlan(shots=[_shot(path, 0, 1, "07/30: 开场\r\n上午 下午")]),
+        {path: UHD},
+        "2026/07/30 ~ 2026/08/31\n2026-12-17 11.18.56",
+    )
+    root = ET.fromstring(xml.split("<!DOCTYPE fcpxml>\n", 1)[1])
+    names = [e.get("name") for e in root.iter() if e.tag in ("event", "project", "asset", "asset-clip")]
+    assert names == ["a-b c", "CutFinder", "2026-07-30 ~ 2026-08-31 2026-12-17 11.18.56", "a-b c"]
+    assert root.find(".//chapter-marker").get("value") == "07-30- 开场 上午 下午"  # type: ignore[union-attr]
+    # The media URL still points at the real file.
+    assert root.find(".//media-rep").get("src") == "file:///v/a%3Ab%0Ac.MP4"  # type: ignore[union-attr]
+
+
+def test_each_clip_declares_its_own_format_so_drop_frame_is_legal() -> None:
+    # Without ``format`` an asset-clip inherits the sequence's, and FCP rejects
+    # tcFormat="DF" against a 50p format.
+    root = _build([_shot("/dji", 0, 8), _shot("/uhd", 1.0, 3.0)], {"/dji": DJI, "/uhd": UHD})
+    formats = {f.get("id"): f for f in root.findall("resources/format")}
+    assets = {a.get("id"): a for a in root.findall("resources/asset")}
+    dji, uhd = root.findall("event/project/sequence/spine/asset-clip")
+    assert uhd.get("tcFormat") == "DF"
+    for clip, frame_duration in ((dji, "1/50s"), (uhd, "1001/30000s")):
+        fmt = clip.get("format")
+        assert fmt == assets[clip.get("ref")].get("format")
+        assert formats[fmt].get("frameDuration") == frame_duration
+    # In/out stay on the DF source's own frames: 1.0 s → frame 30, 2 s → 100 × 1/50.
+    assert _t(uhd.get("start", "")) == UHD.start + 30 * FD
+    assert _t(uhd.get("duration", "")) == 2

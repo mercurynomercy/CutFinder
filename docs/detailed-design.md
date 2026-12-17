@@ -112,6 +112,7 @@ cutfinder/
 │   │   │   ├── director.py      # 导演逻辑: scoped tool loop + fallback
 │   │   │   ├── prompts.py       # 双语文案 + tool schema (EN/ZH)
 │   │   │   ├── format.py        # 分镜表格式化(纯逻辑，Markdown/JSON)
+│   │   │   ├── fcpxml.py        # 分镜表 → Final Cut Pro 项目(纯逻辑)
 │   │   │   └── request_parse.py # 自然语言参数解析(正则)
 │   │   ├── subtitle/            # 字幕导出模块
 │   │   └── api/                 # FastAPI 路由层
@@ -338,7 +339,7 @@ cutfinder/
 
 ### 3.15 CutDirector（初剪导演 Agent，独立工具——v1 之外）
 
-> 在已编目素材库之上，通过多轮对话，依据用户给的日期范围 / 目标时长 / 风格 / 节奏 / 画面比例，产出一份精确到片段内 in/out 的文字分镜表（A-roll 叙事主线 + B-roll 插空），供用户照搬到剪辑软件。不渲染、不导出剪辑工程（FCPXML 留作后续）。
+> 在已编目素材库之上，通过多轮对话，依据用户给的日期范围 / 目标时长 / 风格 / 节奏 / 画面比例，产出一份精确到片段内 in/out 的文字分镜表（A-roll 叙事主线 + B-roll 插空），供用户照搬到剪辑软件，或发送到 Final Cut Pro（见下文 FCPXML 导出）。不渲染视频。
 
 - **架构**：把"会算错、要稳定"的部分交给确定性代码；把"需要创意"的部分交给 LLM 工具调用环。LLM 跑飞时由确定性脚手架 + 护栏兜底。
 - **复用**：`CatalogRepository`（检索编目 + transcript segments + 关键帧）、`VisionTagger`+`FrameExtractor`（现场看 B-roll）、现有 OpenAI 兼容文本 client。
@@ -357,6 +358,7 @@ cutfinder/
 - **in/out 时间码来源**：**A-roll 主线** in/out = 所选 transcript segment 的边界（让 LLM 按 segment 序号选段，映射回 `start_s/end_s`）；**B-roll 插空**优先用已有关键帧切点，没有则取默认窗口，必要时 `inspect_broll` 抽帧确认。
 - **护栏**：最大工具轮数 `cut_max_tool_rounds`（默认 24）；时长校验 `sum(out_s-in_s)` ∈ `[target_min_s, target_max_s]`，超/欠回灌一轮；视觉调用预算 `cut_vision_budget`（默认 6，设 0 = 不限）。时长累计与区间校验全走代码。
 - **纯逻辑格式化**（`cutplan/format.py`，无 IO）：按章节（=拍摄日期）分组输出 Markdown 分镜表。
+- **FCPXML 导出**（`cutplan/fcpxml.py`，纯函数：CutPlan + ffprobe 数据 → FCPXML 1.11）：仅硬切，全部镜头按分镜表顺序放在主故事情节，每章首镜头打章节标记；项目名 = 会话标题 + 生成时间。时间全部用有理数并对齐整帧、限制在素材时长内；起始时间码按时间码轨自身帧率换算（含丢帧；DJI 50p 素材按 25 fps 计时间码）。序列分辨率/帧率取占镜头时长最多的格式，其他帧率的镜头抽帧适配而不变速。照片按静帧处理。任一素材缺失即整体报错并列出文件名；源文件只读。
 - **编排**：`handle_message(session_id, user_text)` 跑工具调用环 + 护栏，产 `CutPlan`；refine 轮把既有 plan + 对话历史作为上下文重跑相关步骤。
 - **会话持久化**：新表 `cut_sessions`/`cut_messages`/`cut_plans`（见 §5），可重开、可删除。
 - **Worker**：新增 job kind `cutplan`，经 SSE 推工具活动 + 助手 token + plan ready 事件。
@@ -505,6 +507,7 @@ CREATE TABLE cut_plans (
 | DELETE | `/api/cut/sessions/{id}` | **删除对话**(级联清消息与 plan) |
 | POST | `/api/cut/sessions/{id}/messages` | 发用户消息；body `{text, request?}`→ 入队 `cutplan` job |
 | GET | `/api/cut/sessions/{id}/plan` | 最近 plan(含 markdown 分镜表渲染) |
+| GET | `/api/cut/sessions/{id}/fcpxml` | 最近 plan 导出为 FCPXML（缺素材返回 409 并列出文件） |
 | GET | `/api/cut/prompt` | 当前导演 Prompt(自定义或自带默认)：`{prompt, default, is_default}` |
 | PUT | `/api/cut/prompt` | body `{prompt}` → 存自定义导演 Prompt(机器全局) |
 | DELETE | `/api/cut/prompt` | 重置为自带默认(删除自定义键) |
@@ -526,7 +529,7 @@ CREATE TABLE cut_plans (
 | `Views/Library` | 筛选栏（类型/月份日期/标签）、搜索、日期分组缩略图墙（缩略图直接读磁盘）、扫描进度条 |
 | `Views/Detail` | 右侧详情面板：预览、拍摄时间（回退文件时间时提示）、改 A/B、标签增删、剪辑点建议、转写、文件信息、重新分析 |
 | `Views/Jobs` · `Views/Logs` | 任务队列（暂停/恢复/重试/删除）；后端日志实时尾随与级别过滤 |
-| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（进度轨迹、澄清选项）/ 按日期分组分镜表 / 拷贝 Markdown；导演设置弹窗（生成参数 + Prompt） |
+| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（进度轨迹、澄清选项）/ 按日期分组分镜表 / 拷贝 Markdown / 发送到 Final Cut Pro；导演设置弹窗（生成参数 + Prompt） |
 | `Views/Subtitles` (§3.13) | 选成片与输出目录（NSOpenPanel）、勾选 iTT/SRT、阶段化进度、产出列表；重启后挂接运行中的导出任务 |
 | `App/AppLanguage` + `Resources/Localizable.xcstrings` | 界面语言：源语言 zh-Hans + 英文翻译（String Catalog）。设置 →「界面语言」（跟随系统/中文/English）写入 App 自己的 `AppleLanguages`，重启后生效；与「AI 输出语言」独立。`String` 类型的文案（模型层标签、toast 等）用 `String(localized:)`，SwiftUI 字面量自动本地化 |
 | `Views/Settings` | ⌘, 设置窗口：素材库/源文件夹/扩展名、AI 模型服务（含测试连接）、语音引擎、分析参数、维护 |

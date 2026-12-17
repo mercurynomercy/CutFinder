@@ -22,7 +22,7 @@ flowchart TB
 
   subgraph API["API 服务层 · FastAPI（create_app + LibraryContext 运行时可换库）"]
     R1["routes.py<br/>/scan /jobs /clips /search /thumbnail /keyframes"]
-    R2["cut_routes.py<br/>/cut/sessions /messages /plan"]
+    R2["cut_routes.py<br/>/cut/sessions /messages /plan /fcpxml"]
     R3["settings_routes.py<br/>GET·PUT /settings + openai/test"]
     R4["library_routes.py 绑定库·孤儿清理"]
     R5["subtitles / schemas"]

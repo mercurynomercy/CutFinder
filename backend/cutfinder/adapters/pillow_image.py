@@ -45,6 +45,16 @@ def _parse_exif_datetime(value: str | None) -> _dt.datetime | None:
         return None
 
 
+def image_size(path: Path) -> tuple[int, int]:
+    """(width, height) as displayed, i.e. with the EXIF orientation applied."""
+    from PIL import Image, ImageOps  # lazy
+
+    _register_heif()
+    with Image.open(path) as img:
+        width, height = ImageOps.exif_transpose(img).size
+    return width, height
+
+
 class PillowImageProbe:
     """Read photo dimensions + EXIF capture time into a :class:`VideoMetadata`.
 

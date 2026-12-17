@@ -829,6 +829,26 @@
         }
       }
     },
+    "发送到 Final Cut Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to Final Cut Pro"
+          }
+        }
+      }
+    },
+    "发送到 Final Cut Pro 失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t send to Final Cut Pro"
+          }
+        }
+      }
+    },
     "发送失败：%@": {
       "localizations": {
         "en": {
@@ -1065,6 +1085,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live"
+          }
+        }
+      }
+    },
+    "已发送到 Final Cut Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to Final Cut Pro"
+          }
+        }
+      }
+    },
+    "未找到 Final Cut Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Final Cut Pro not found"
           }
         }
       }
