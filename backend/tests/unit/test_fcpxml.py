@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -193,3 +195,50 @@ def test_each_clip_declares_its_own_format_so_drop_frame_is_legal() -> None:
     # In/out stay on the DF source's own frames: 1.0 s → frame 30, 2 s → 100 × 1/50.
     assert _t(uhd.get("start", "")) == UHD.start + 30 * FD
     assert _t(uhd.get("duration", "")) == 2
+
+
+def _cover(path: str, at: float, seconds: float) -> Shot:
+    return Shot(clip_id=2, roll="b", in_s=0, out_s=seconds, clip_path=path, chapter="d1",
+                placement="cover", cover_at_s=at)
+
+
+def test_cover_is_a_muted_connected_clip_in_the_parents_source_time() -> None:
+    media = {"/v/a.MP4": UHD, "/v/b.MOV": PHONE, "/v/p.HEIC": MediaInfo(4032, 3024)}
+    a1, a2 = _shot("/v/a.MP4", 2.0, 7.0, "d1"), _shot("/v/a.MP4", 9.0, 14.0, "d1")
+    root = _build([a1, _cover("/v/b.MOV", 6.0, 4.0), _cover("/v/p.HEIC", 7.0, 1.0), a2], media)
+
+    spine = root.find("event/project/sequence/spine")
+    assert spine is not None
+    assert [c.tag for c in spine] == ["asset-clip", "asset-clip"]  # covers are not on the spine
+    first, second = list(spine)
+    assert _t(second.get("offset", "")) == _t(first.get("duration", ""))
+    # DTD order inside the parent: conform/anchored clips before markers.
+    assert [c.tag for c in first] == ["asset-clip", "video", "chapter-marker"]
+
+    cover, still = first[0], first[1]
+    assert (cover.get("lane"), cover.get("srcEnable"), still.get("lane")) == ("1", "video", "1")
+    rel = round(4 / FD) * FD  # 6.0s in the source is 4.0s into the A-roll shot
+    assert _t(cover.get("offset", "")) == _t(first.get("start", "")) + rel
+    # The cover runs past the jump cut; the next one starts where it ends.
+    assert _t(cover.get("duration", "")) > _t(first.get("duration", "")) - rel
+    assert _t(still.get("offset", "")) == _t(cover.get("offset", "")) + _t(cover.get("duration", ""))
+    # Covered time adds nothing to the timeline.
+    assert _t(root.find("event/project/sequence").get("duration", "")) == (  # type: ignore[union-attr]
+        _t(first.get("duration", "")) + _t(second.get("duration", "")))
+
+
+_DTD = Path("/Applications/Final Cut Pro.app/Contents/Frameworks/Interchange.framework"
+            "/Versions/A/Resources/FCPXMLv1_11.dtd")
+
+
+@pytest.mark.skipif(not _DTD.exists(), reason="needs Final Cut Pro's FCPXML DTD")
+def test_cover_export_is_dtd_valid(tmp_path: Path) -> None:
+    media = {"/v/a.MP4": UHD, "/v/b.MOV": DJI, "/v/p.HEIC": MediaInfo(4032, 3024)}
+    xml = build_fcpxml(CutPlan(shots=[
+        _shot("/v/a.MP4", 0.0, 12.0, "d1"), _cover("/v/b.MOV", 3.0, 3.0), _cover("/v/p.HEIC", 7.0, 2.0),
+    ]), media, "p")
+    (tmp_path / "out.fcpxml").write_text(xml)
+    (tmp_path / "dtd").symlink_to(_DTD)  # xmllint cannot take a path with spaces
+    result = subprocess.run(["xmllint", "--noout", "--dtdvalid", "dtd", "out.fcpxml"],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

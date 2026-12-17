@@ -1,7 +1,8 @@
 """Pure FCPXML rendering — CutPlan + per-file probe data → a Final Cut Pro project.
 
 No I/O: the caller runs ffprobe and passes the results in. Hard cuts only —
-every shot goes, in shot-list order, onto the primary storyline.
+standalone shots go, in shot-list order, onto the primary storyline; a cover
+shot is a muted connected clip on lane 1 of the A-roll shot listed before it.
 
 All times are exact rationals (``Fraction``); Final Cut Pro rejects edits that
 do not land on a frame boundary, so nothing here goes through float seconds
@@ -262,32 +263,74 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
                              audioLayout="stereo", audioRate="48k")
     spine = ET.SubElement(sequence, "spine")
 
-    offset = Fraction(0)
-    chapter = ""
-    for shot in plan.shots:
-        path = shot.clip_path or ""
-        info = media[path]
-        ref = asset_id(path, info)
-        attrs = {"ref": ref, "name": _clean(Path(path).stem), "offset": _time(offset)}
+    def frames(shot: Shot) -> tuple[int, int]:
+        """(first source frame, length in sequence frames); a still has no source frame."""
+        info = media[shot.clip_path or ""]
         if info.rate is None:
             span = shot.out_s - shot.in_s
-            length = max(1, round((span if span > 0 else _STILL_DEFAULT_S) * seq_rate))
-            start = Fraction(0)
-            element = ET.SubElement(spine, "video", attrs | {"start": "0s", "duration": _time(length * seq_frame)})
-        else:
-            first, length = _frame_range(shot, info, seq_frame)
-            start = info.start + first / info.rate
-            # Without its own ``format`` the clip inherits the sequence's, and
-            # FCP then rejects e.g. tcFormat="DF" inside a 50p project.
-            attrs |= {"format": formats[(info.width, info.height, info.rate, info.color_space)],
-                      "start": _time(start), "duration": _time(length * seq_frame),
-                      "tcFormat": "DF" if info.drop_frame else "NDF"}
-            element = ET.SubElement(spine, "asset-clip", attrs)
-            if info.rate != seq_rate:
-                # Keep real-time speed: sample frames instead of retiming the clip.
-                conform = ET.SubElement(element, "conform-rate", scaleEnabled="0")
-                if info.rate in _SRC_FRAME_RATES:
-                    conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+            return 0, max(1, round((span if span > 0 else _STILL_DEFAULT_S) * seq_rate))
+        return _frame_range(shot, info, seq_frame)
+
+    def add_clip(parent: ET.Element, shot: Shot, at: Fraction, length: int,
+                 lane: str | None = None) -> tuple[ET.Element, Fraction]:
+        """Append one shot to *parent* at *at* (parent time) → (element, source start)."""
+        path = shot.clip_path or ""
+        info = media[path]
+        attrs = {"ref": asset_id(path, info), "name": _clean(Path(path).stem), "offset": _time(at)}
+        if lane:
+            attrs["lane"] = lane
+        if info.rate is None:
+            attrs |= {"start": "0s", "duration": _time(length * seq_frame)}
+            return ET.SubElement(parent, "video", attrs), Fraction(0)
+        start = info.start + frames(shot)[0] / info.rate
+        # Without its own ``format`` the clip inherits the sequence's, and
+        # FCP then rejects e.g. tcFormat="DF" inside a 50p project.
+        attrs |= {"format": formats[(info.width, info.height, info.rate, info.color_space)],
+                  "start": _time(start), "duration": _time(length * seq_frame),
+                  "tcFormat": "DF" if info.drop_frame else "NDF"}
+        if lane:
+            attrs["srcEnable"] = "video"  # picture only: the A-roll audio carries on
+        element = ET.SubElement(parent, "asset-clip", attrs)
+        if info.rate != seq_rate:
+            # Keep real-time speed: sample frames instead of retiming the clip.
+            conform = ET.SubElement(element, "conform-rate", scaleEnabled="0")
+            if info.rate in _SRC_FRAME_RATES:
+                conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+        return element, start
+
+    offset = Fraction(0)
+    chapter = ""
+    # The A-roll shot covers attach to: (element, shot, offset, source start, index).
+    host: tuple[ET.Element, Shot, Fraction, Fraction, int] | None = None
+    covered_to = Fraction(0)  # timeline end of the last cover
+    for index, shot in enumerate(plan.shots):
+        if shot.placement == "cover" and host is not None and shot.cover_at_s is not None:
+            parent, a_shot, a_offset, a_start, a_index = host
+            # A cover may run over the following A-roll shots of the same day.
+            limit = a_offset
+            for later in plan.shots[a_index:]:
+                if later.placement == "cover":
+                    continue
+                if later.roll != "a" or later.clip_date != a_shot.clip_date:
+                    break
+                limit += frames(later)[1] * seq_frame
+            rel = round(max(0.0, shot.cover_at_s - a_shot.in_s) / seq_frame) * seq_frame
+            begin = max(a_offset + rel, covered_to)
+            length = min(frames(shot)[1], math.floor((limit - begin) / seq_frame))
+            if length < 1:
+                continue
+            covered_to = begin + length * seq_frame
+            # A connected clip's offset is in its parent's source timebase.
+            element, _ = add_clip(parent, shot, a_start + begin - a_offset, length, lane="1")
+            # DTD order: connected clips come before the parent's markers.
+            marker = parent.find("chapter-marker")
+            if marker is not None:
+                parent.remove(element)
+                parent.insert(list(parent).index(marker), element)
+            continue
+        length = frames(shot)[1]
+        element, start = add_clip(spine, shot, offset, length)
+        host = (element, shot, offset, start, index) if shot.roll == "a" else None
         # On every change, not first sight: a 口播 topic can come back later.
         if shot.chapter and shot.chapter != chapter:
             chapter = shot.chapter
