@@ -19,6 +19,9 @@ DIRECTOR_PROMPT_ZH = (
     "只使用素材清单里的 clip_id，不要编造。不必用上所有素材，剔除重复和废镜；\n"
     "素材不够时宁可短一些。in/out 不切断句子。\n"
     "用户在对话里提出的要求优先于下面的剪法。\n"
+    "B-roll 的放法 placement：cover＝盖在口播上，紧跟在它盖住的那个 A-roll 镜头后面列出，cover_at_s 填开始盖的\n"
+    "A-roll 片段内时间（按台词时间戳，选说到画面内容的那一刻）；standalone＝单独成段。\n"
+    "cover 可以跨过相邻口播镜头的接缝，不计入总时长。\n"
     "画面比例 {aspect}。{target} 风格/节奏：{style}"
 )
 
@@ -28,6 +31,10 @@ DIRECTOR_PROMPT_EN = (
     "Use only clip_ids from the catalog; never invent one. You do not need every clip: drop repeats and weak\n"
     "shots, and run short rather than pad when footage is thin. Never cut a sentence with an in or out point.\n"
     "What the user asks for in the conversation overrides the cutting style below.\n"
+    "B-roll placement: cover = laid over the narration; list it right after the A-roll shot it covers and set\n"
+    "cover_at_s to the time inside that A-roll clip where it starts (from the transcript timestamps, the moment\n"
+    "the words reach what is shown). standalone = its own place in the timeline. A cover may run across the cut\n"
+    "between neighbouring narration shots and adds nothing to the total duration.\n"
     "Aspect ratio: {aspect}. {target} Style/rhythm: {style}"
 )
 
@@ -35,7 +42,9 @@ TYPE_PROMPTS_ZH = {
     "vlog": (
         "按拍摄时间讲一段经历，chapter 填拍摄日期。\n"
         "A-roll 是叙事主线：删口误、语气词和重复，多遍录制只留最好的一遍。\n"
-        "每段解说后接同一场景的 B-roll，单个 2–5 秒，避开开头结尾的晃动。\n"
+        "同一场景的 B-roll 逐个决定放法：画面是在印证正在说的话，就盖在口播上（cover，口播声音继续）；\n"
+        "画面或现场声自己在讲故事（进店、上菜、转场、一天的开头和收尾），就单独成段（standalone）。\n"
+        "单个 2–5 秒，避开开头结尾的晃动。\n"
         "每天先交代在哪、做什么，结尾留一个收束镜头。\n"
         "某天没有解说时，用 B-roll 按场景变化串起来。"
     ),
@@ -43,11 +52,12 @@ TYPE_PROMPTS_ZH = {
         "目标是把一件事讲清楚，只用说话的画面，chapter 填话题。\n"
         "保留开头引子和结尾总结。删口误、语气词、重来和重复。\n"
         "超时时整段删掉次要内容，不把论点剪碎。\n"
-        "默认不用 B-roll，用户明确要求时才加。"
+        "默认不用 B-roll，用户明确要求时才加；加时多用 cover 盖在口播上。"
     ),
     "other": (
         "视频类型：{description}。先按这个类型判断结构和节奏。\n"
-        "有解说就以解说为主线，B-roll 配合内容；没有解说就按场景和动作组织画面，\n"
+        "有解说就以解说为主线，印证内容的 B-roll 盖在口播上（cover），自己讲故事的单独成段（standalone）；\n"
+        "没有解说就按场景和动作组织画面，"
         "避免连续相似镜头。开头用最能说明主题的画面，结尾要有收束。\n"
         "chapter 填拍摄日期。"
     ),
@@ -57,7 +67,10 @@ TYPE_PROMPTS_EN = {
     "vlog": (
         "Tell the experience in shooting-time order; set chapter to the shooting date.\n"
         "A-roll is the narrative spine: drop flubs, filler and repeats; keep only the best of several takes.\n"
-        "Follow each narration passage with B-roll from the same scene, 2-5s each, avoiding the shake at both ends.\n"
+        "Decide per B-roll shot from the same scene: if the picture illustrates what is being said, lay it over the\n"
+        "narration (cover; the voice carries on); if the picture or its own sound tells the story (entering a shop,\n"
+        "food arriving, a transition, opening or closing the day), give it its own place (standalone).\n"
+        "2-5s each, avoiding the shake at both ends.\n"
         "Open each day by showing where you are and what you are doing; end it on a closing shot.\n"
         "On a day with no narration, link B-roll by how the scene changes."
     ),
@@ -65,11 +78,12 @@ TYPE_PROMPTS_EN = {
         "The goal is to explain one thing clearly. Use speaking footage only; set chapter to the topic.\n"
         "Keep the opening hook and the closing summary. Drop flubs, filler, restarts and repeats.\n"
         "When over time, drop whole minor passages; do not chop an argument into pieces.\n"
-        "Use no B-roll unless the user explicitly asks for it."
+        "Use no B-roll unless the user explicitly asks for it; then mostly lay it over the speech (cover)."
     ),
     "other": (
         "Video type: {description}. Decide structure and rhythm from this type first.\n"
-        "With narration, let it lead and match B-roll to what is said; without it, organize shots by scene and\n"
+        "With narration, let it lead: B-roll that illustrates the words covers them (cover), B-roll that tells its\n"
+        "own story stands alone (standalone). Without narration, organize shots by scene and\n"
         "action, avoiding similar shots back to back. Open on the image that best shows the subject and end with\n"
         "a clear close. Set chapter to the shooting date."
     ),
@@ -82,14 +96,16 @@ TYPE_PROMPTS_EN = {
 
 CRITIC_SYSTEM_PROMPT_ZH = (
     "你是资深视频剪辑指导，负责审片。只评判主观质量：节奏松紧、叙事是否连贯、"
-    "A-roll 解说主线与 B-roll 空镜的配比、空镜衔接是否缺位。"
+    "A-roll 解说主线与 B-roll 空镜的配比、空镜衔接是否缺位、"
+    "盖在口播上（cover）与单独成段（standalone）选得是否合适。"
     "点名需要调整的【拍摄日期】并给出可执行建议；不要改时长（系统会另行校验）。"
     "只指出最关键的几处。"
 )
 
 CRITIC_SYSTEM_PROMPT_EN = (
     "You are a senior video editor reviewing an assembled rough cut. Judge only subjective quality:\n"
-    "rhythm and pacing, narrative flow, A-roll / B-roll balance, whether coverage is missing.\n"
+    "rhythm and pacing, narrative flow, A-roll / B-roll balance, whether coverage is missing, and whether each\n"
+    "B-roll rightly covers the narration (cover) or stands alone (standalone).\n"
     "Name shooting dates that need adjustment and give actionable suggestions. Do not change durations.\n"
     "Flag only the most critical issues."
 )
@@ -191,6 +207,14 @@ TOOLS: list[dict[str, Any]] = [
                                 "content": {"type": "string", "description": "台词 or 画面内容"},
                                 "rationale": {"type": "string", "description": "用途·理由"},
                                 "chapter": {"type": "string", "description": "section / chapter title"},
+                                "placement": {
+                                    "type": "string", "enum": ["cover", "standalone"],
+                                    "description": "B-roll only: cover the preceding A-roll shot, or stand alone",
+                                },
+                                "cover_at_s": {
+                                    "type": "number",
+                                    "description": "cover only: time inside that A-roll clip where it starts",
+                                },
                             },
                             "required": ["clip_id", "roll", "in_s", "out_s"],
                         },
@@ -369,6 +393,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "Use an empty array if overall fine.",
     ),
     "digest_day": ("【{day}】", "[{day}]"),
+    "digest_cover": ("（盖在口播上，不计时长）", "(cover, adds no time) "),
     # per-day prompt building
     "day_budget": (
         "\n这一天的目标时长约 {lo:.1f}–{hi:.1f} 分钟。",
@@ -411,13 +436,15 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "请只输出 JSON，格式：\n"
         '{"note": "可选：这一天怎么剪的", "todo": ["可选：需要用户处理的事"], '
         '"shots": [{"clip_id": 整数, "roll": "a"或"b", '
-        '"in_s": 数字, "out_s": 数字, "content": "台词或画面", "rationale": "用途理由"}]}'
+        '"in_s": 数字, "out_s": 数字, "content": "台词或画面", "rationale": "用途理由", '
+        '"placement": "cover"或"standalone"（仅 B-roll）, "cover_at_s": 数字（仅 cover）}]}'
         "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
         "（缺的镜头、没用上的素材、要确认的地方），没有就省略。",
         'Output only JSON, format:\n'
         '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
         '"shots": [{"clip_id": int, "roll": "a" or "b",'
-        '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason"}]}'
+        '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason", '
+        '"placement": "cover" or "standalone" (B-roll only), "cover_at_s": number (cover only)}]}'
         "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
         "do or confirm (missing shots, unused footage, open questions); omit when there are none.",
     ),
@@ -426,12 +453,14 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '{"note": "可选：这一天怎么剪的", "todo": ["可选：需要用户处理的事"], '
         '"shots": [{"clip_id": 整数, "roll": "a", "chapter": "话题小标题", '
         '"in_s": 数字, "out_s": 数字, "content": "台词", "rationale": "用途理由"}]}'
+        '\n用户要求加 B-roll 时，它的 roll 填 "b"，并加 "placement"（cover/standalone）和 "cover_at_s"。'
         "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
         "（缺的镜头、没用上的素材、要确认的地方），没有就省略。",
         'Output only JSON, format:\n'
         '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
         '"shots": [{"clip_id": int, "roll": "a", "chapter": "topic title",'
         '"in_s": number, "out_s": number, "content": "text", "rationale": "reason"}]}'
+        '\nIf the user asked for B-roll, give it roll "b" plus "placement" (cover/standalone) and "cover_at_s".'
         "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
         "do or confirm (missing shots, unused footage, open questions); omit when there are none.",
     ),
@@ -439,7 +468,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "order_strict": (
         "\n【顺序·严格按拍摄时间】（此条优先于其他关于顺序的说明）A-roll（口播）必须严格按拍摄时间先后排列："
         "先拍的口播一定在前，后拍的不能提前（不要把后面的台词挪到开头做钩子）；同一条 A-roll 拆成多个镜头时按 in 点先后。"
-        "每段 A-roll 后紧跟与之同场景/同时间段的 B-roll；没有解说时 B-roll 也按拍摄时间排。素材清单已按拍摄时间排好。\n",
+        "每段 A-roll 后紧跟与之同场景/同时间段的 B-roll（cover 或 standalone）；没有解说时 B-roll 也按拍摄时间排。素材清单已按拍摄时间排好。\n",
         "\n[Order: strict shooting time] (overrides any other ordering guidance) A-roll (narration) must follow "
         "capture time exactly: earlier narration always comes first, never move a later line up front as a hook; "
         "multiple shots from one A-roll clip go in in-point order. Follow each A-roll with B-roll from the same "
@@ -571,7 +600,8 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "run_system_prompt": (
         "你是专业的视频初剪导演。基于已编目的素材库，为用户生成一份精确到片段内 in/out 的"
         "文字分镜表，供其照搬到剪辑软件。\n"
-        "结构：以 A-roll（有解说）的句子作为叙事主线，再为每段配合适的 B-roll 空镜插空。\n"
+        "结构：以 A-roll（有解说）的句子作为叙事主线，再配 B-roll：画面印证解说就盖在口播上（placement=cover，"
+        "紧跟那个 A-roll 镜头列出，cover_at_s 填该片段内开始时间，不计时长），画面自己讲故事就单独成段（standalone）。\n"
         "A-roll 选段以 transcript（台词内容）为主要依据，in/out 落在 segment 边界上，不要依赖已有关键帧切点。\n"
         "工具：search_footage 检索素材，get_clip_detail 取 transcript 分段（A-roll 的"
         " in/out 应落在 segment 边界上），inspect_broll 仅在文本元数据不足时现场看 B-roll 画面（尽量少用、"
@@ -580,7 +610,9 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "画面比例 {aspect}。{target}{date_range}\n",
         "You are a professional rough-cut editor. From the cataloged footage, produce an ordered\n"
         "shot list with precise in/out points for the user to load into their editing software.\n"
-        "Structure: A-roll (with narration) forms the narrative spine, with B-roll coverage inserted.\n"
+        "Structure: A-roll (with narration) forms the narrative spine. B-roll that illustrates the words covers them\n"
+        "(placement=cover, listed right after that A-roll shot, cover_at_s = start time inside that clip, adds no\n"
+        "duration); B-roll that tells its own story stands alone (placement=standalone).\n"
         "Base A-roll cuts on transcript content; set in/out at segment boundaries, not existing keyframes.\n"
         "Tools: search_footage to find clips, get_clip_detail for transcript segments,\n"
         "inspect_broll only when text metadata is insufficient (sparingly, batchable),\n"
