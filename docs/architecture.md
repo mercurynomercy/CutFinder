@@ -32,7 +32,7 @@ flowchart TB
     WQ["WorkerQueue<br/>asyncio 单并发 + SSE 广播"]
     ORC["Orchestrator<br/>逐 clip 步骤编排·错误隔离"]
     SCN["Scanner<br/>递归扫描·指纹去重"]
-    CPS["CutPlanService<br/>意图解析·preflight 预算"]
+    CPS["CutPlanService<br/>意图解析·开剪前问齐日期/时长/类型"]
     DIR["CutDirector<br/>per-day mini-agent + Critic"]
     SX["SubtitleExporter"]
     DOM["domain/ Clip·Job·Transcript·Shot·CutPlan"]

@@ -82,7 +82,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 - **一键打开 / 在 Finder 中查看**：双击卡片（或用悬停播放按钮 / 右键菜单）用默认播放器打开视频；日期分组标题可一键在 Finder 中打开该日期文件夹。
 - **重新分析单个片段**：换模型或结果不佳时一键重跑 AI，保留你的手动纠正与标签。分类判错时，可在详情面板切换 A/B 类型——副本会自动**移动**到正确的 A-roll/B-roll 目录并重命名，`library_path` 同步更新。
 - **关键帧推荐（剪辑切点 + 精选帧）**：为每段素材给出最多 N 条（默认 3，可配置）排序的剪辑建议——**A-roll 由文本模型基于转写选段**、**B-roll 由 Qwen4 基于采样帧挑选**，每条含 in/out 时码、代表帧与一句理由。扫描完成后可自动排队（设置开关，**默认关**，因其最贵），也可在详情面板按需生成；画廊卡片有「已有建议」角标。
-- **初剪导演 —— 对话式分镜表（beta）**：在对话框里描述你想要的成片（日期范围、目标时长、画面比例、风格/节奏），本地 Qwen 文本模型就会基于已编目素材产出一份精确到片段内 in/out 的**分镜表**：**按拍摄日期分章**、每天内**按真实拍摄时间线排序**，以 A-roll 解说为叙事主线（依据转写选段）、配 B-roll 空镜插空。界面为**三栏**：左侧对话列表、中间对话区、右侧实时/完成后的按日期分章分镜表（点缩略图播放片段，右键可跳到素材库中的该片段）。每行显示该片段的日期与文件名，方便快速找素材；整份可一键**复制为 Markdown** 贴进剪辑软件。日期/时长/比例等参数直接从你的消息里解析，生成时**每个拍摄日期跑一个 scoped 工具环**（按需深挖转写、现场看 B-roll 画面）以保证本地模型的稳定性，并**实时显示进度、已完成日期的分镜先展示**（跑完后进度轨迹折叠成一行「生成过程（N 步）」，可点开看完整日志）。**当请求存在歧义**（多日期素材库却没给日期范围，或没给目标时长）时，导演会以可点击的选项 chip 提出一个简短的澄清问题，而不是瞎猜；选中后会精确从该日期工具环暂停的位置继续生成。后续多轮「增加某天 / 重做 5/3」会**并入**已有分镜表而非整体替换；还可开启**审片复检**（默认关）拼好后再评一遍主观质量并对点名日期重做一轮。**导演 Prompt** 与这些生成参数都在「导演设置」弹窗里编辑（并可一键恢复自带默认）。全程**只读编目**，不渲染视频。点 **发送到 Final Cut Pro** 可把最新分镜表导出为 FCPXML 并用 Final Cut Pro 打开：选择资源库后生成一个**新项目**，所有镜头按分镜表顺序硬切排在主故事情节上，每章首个镜头打章节标记（不含转场、音乐、字幕）。项目分辨率与帧率取占镜头时长最多的格式，素材引用的就是分镜表记录的那些文件。**目前为 beta，会持续改进。**
+- **初剪导演 —— 对话式分镜表（beta）**：在对话框里描述你想要的成片（用哪些素材、目标时长、视频类型、画面比例、风格/节奏），本地 Qwen 文本模型就会基于已编目素材产出一份精确到片段内 in/out 的**分镜表**：**按拍摄日期分章**、每天内**按真实拍摄时间线排序**，以 A-roll 解说为叙事主线（依据转写选段）、配 B-roll 空镜插空。界面为**三栏**：左侧对话列表、中间对话区、右侧实时/完成后的按日期分章分镜表（点缩略图播放片段，右键可跳到素材库中的该片段）。每行显示该片段的日期与文件名，方便快速找素材；整份可一键**复制为 Markdown** 贴进剪辑软件。日期/时长/类型/比例等参数直接从你的消息里解析（「上周末」「两三分钟」这类说法交给本地模型理解，日期和数字由代码校验），生成时**每个拍摄日期跑一个 scoped 工具环**（按需深挖转写、现场看 B-roll 画面）以保证本地模型的稳定性，并**实时显示进度、已完成日期的分镜先展示**（跑完后进度轨迹折叠成一行「生成过程（N 步）」，可点开看完整日志）。**剪之前先问清楚**：没说的参数——素材日期（最近一次拍摄 / 最近 7 天 / 指定日期，从新到旧并标片段数）、时长（3 / 5 / 10 分钟或不限）、视频类型（vlog 或口播）——会在**一张卡片**里一次问完，点选项或直接打字都行。**两种剪法**：*vlog* 以 A-roll 解说为主线配 B-roll，按拍摄日期分章；*口播* 只用有人说话的素材，删口误、语气词和重复（保留最好的一遍），保留开头钩子和结尾，超时长就整段删次要内容，按话题分章，**默认不加 B-roll**（Final Cut 导出是顺序硬切），除非你明确要求。类型规则会追加在你的导演 Prompt 之后，冲突时以类型规则为准。生成途中导演也可能停下来提问，回答后从该天的工具环继续。后续多轮「增加某天 / 重做 5/3」会**并入**已有分镜表而非整体替换；**审片复检**（默认开）会在拼好后再评一遍主观质量并对点名日期重做一轮。**导演 Prompt** 与这些生成参数都在「导演设置」弹窗里编辑（并可一键恢复自带默认）。全程**只读编目**，不渲染视频。点 **发送到 Final Cut Pro** 可把最新分镜表导出为 FCPXML 并用 Final Cut Pro 打开：选择资源库后生成一个**新项目**，所有镜头按分镜表顺序硬切排在主故事情节上，每章首个镜头打章节标记（不含转场、音乐、字幕）。项目分辨率与帧率取占镜头时长最多的格式，素材引用的就是分镜表记录的那些文件。**目前为 beta，会持续改进。**
 - **片段拍摄日期显示**：缩略图卡片和详情面板均展示片段的拍摄时间（优先使用嵌入 capture time，回退到文件创建时间）。
 - **任务队列管理**：单独的「任务队列」页可查看所有扫描/重分析任务，支持删除、重试失败项、全局暂停/恢复；队列暂停时扫描会自动提示并可选恢复。正在运行的扫描/关键帧任务会在素材库底部显示进度条，左侧「任务队列」图标也会出现活动小圆点。
 - **进度不会丢**：切换页面或重启 App 后，字幕导出和粗剪导演会自动重新挂接到引擎里仍在跑的任务，不必重新触发。
@@ -255,16 +255,18 @@ macos/CutFinder/
 
 | 功能 | 模块 |
 |---|---|
-| 三栏对话界面、镜头清单、澄清选项、复制为 Markdown | `Views/Cutplan/CutplanView.swift`、`App/CutplanModel.swift` |
+| 三栏对话界面、镜头清单、提问卡片、复制为 Markdown | `Views/Cutplan/CutplanView.swift`、`Views/Cutplan/QuestionCard.swift`、`App/CutplanModel.swift` |
 | 导演提示词 + 生成选项 | `Views/Cutplan/CutplanSettingsSheet.swift` → `GET/PUT/DELETE /api/cut/prompt`（`config.py::save_cut_director_prompt`）+ `cut_*` 偏好 |
 | 会话、消息、方案 | `api/cut_routes.py` → `adapters/sqlite_cutplan.py::SqliteCutSessionStore`（`cut_sessions` + 消息 + 方案，级联删除；绑定库时重置中断的会话） |
 | 一轮对话（作为后台任务） | `WorkerQueue`（`kind="cutplan"`）→ `pipeline/cutplan_service.py::CutPlanService.handle`（加载历史和已存参数，运行导演，保存消息、方案和标题） |
-| 从自由文本中提取日期 / 时长 / 画幅 | `cutplan/request_parse.py::parse_request_fields`（纯 Python；追问轮次时合并到已记住的参数上） |
-| 先问再猜（缺日期范围 / 时长） | `cutplan/preflight.py::check_preflight` → `PendingClarification`。`CutDirector.resume_day` 从暂停的那一天继续 |
+| 从自由文本中提取日期 / 时长 / 类型 / 画幅 | `cutplan/request_parse.py::parse_request_fields`（纯 Python；追问轮次时合并到已记住的参数上），再由 `cutplan/interpret.py` 用本地模型理解口语说法（代码校验） |
+| 先问再剪（日期 / 时长 / 视频类型，一张卡片） | `cutplan/preflight.py::check_preflight` → `PendingClarification`。`CutDirector.resume_day` 从暂停的那一天继续 |
 | 按拍摄日逐天生成 | `cutplan/director.py::CutDirector.generate`。`mode="agent"`：每天一个有上限的 tool loop（`search_footage`、`get_clip_detail`、`inspect_broll`（受视觉调用预算限制）、`emit_plan`）。失败时回退到 `staged`（每天一次提示，在 token 预算内带完整上下文）。时间线计算、入出点钳制和轮数上限全部由 Python 完成。`cut_timeline_order` = 严格按拍摄时间或自由排序 |
 | 给 agent 用的素材工具（只读） | `adapters/sqlite_footage.py::CatalogFootageRetriever`、`adapters/broll_inspector.py::CatalogBrollInspector`（实时用 Qwen4 查看 B-roll 画面） |
 | 带工具的 LLM 调用 | `adapters/openai_agent.py::OpenAIAgentClient`（`run`、`complete`、`count_tokens`） |
-| 追问修改合并进已有方案；可选 critic 复审 | `CutDirector._seed_merged`、`_apply_critic` / `_critique`（`cut_critic_enabled`，默认关） |
+| 追问修改合并进已有方案；可选 critic 复审 | `CutDirector._seed_merged`、`_apply_critic` / `_critique`（`cut_critic_enabled`，默认开） |
+| vlog / 口播剪辑规则 | `cutplan/prompts.py`（`type_rules_*`）、`CutDirector._type_rules` / `_footage` |
+| 导演默认值 | 单日素材目录预算 200000 token（agent 与 staged）、B-roll 画面查看 30 次、审片复检开；素材库 `config.json` 里已保存的值优先 |
 | Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
 
 #### 任务、队列与进度

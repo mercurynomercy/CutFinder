@@ -356,7 +356,7 @@ cutfinder/
       def count_tokens(self, messages) -> int | None: ...           # token 计数（按真实分词器）
   ```
 - **in/out 时间码来源**：**A-roll 主线** in/out = 所选 transcript segment 的边界（让 LLM 按 segment 序号选段，映射回 `start_s/end_s`）；**B-roll 插空**优先用已有关键帧切点，没有则取默认窗口，必要时 `inspect_broll` 抽帧确认。
-- **护栏**：最大工具轮数 `cut_max_tool_rounds`（默认 24）；时长校验 `sum(out_s-in_s)` ∈ `[target_min_s, target_max_s]`，超/欠回灌一轮；视觉调用预算 `cut_vision_budget`（默认 6，设 0 = 不限）。时长累计与区间校验全走代码。
+- **护栏**：最大工具轮数 `cut_max_tool_rounds`（默认 24）；时长校验 `sum(out_s-in_s)` ∈ `[target_min_s, target_max_s]`，超/欠回灌一轮；视觉调用预算 `cut_vision_budget`（默认 30，设 0 = 不限）。时长累计与区间校验全走代码。
 - **纯逻辑格式化**（`cutplan/format.py`，无 IO）：按章节（=拍摄日期）分组输出 Markdown 分镜表。
 - **FCPXML 导出**（`cutplan/fcpxml.py`，纯函数：CutPlan + ffprobe 数据 → FCPXML 1.11）：仅硬切，全部镜头按分镜表顺序放在主故事情节，每章首镜头打章节标记；项目名 = 会话标题 + 生成时间。时间全部用有理数并对齐整帧、限制在素材时长内；起始时间码按时间码轨自身帧率换算（含丢帧；DJI 50p 素材按 25 fps 计时间码）。序列分辨率/帧率取占镜头时长最多的格式，其他帧率的镜头抽帧适配而不变速。照片按静帧处理。任一素材缺失即整体报错并列出文件名；源文件只读。
 - **编排**：`handle_message(session_id, user_text)` 跑工具调用环 + 护栏，产 `CutPlan`；refine 轮把既有 plan + 对话历史作为上下文重跑相关步骤。
@@ -367,10 +367,12 @@ cutfinder/
 - **按天 mini-agent**：每个拍摄日期跑一个 scoped 工具调用环——只给 `get_clip_detail`/`inspect_broll`/`emit_plan`，不给 `search_footage`（当天素材已确定性检索好喂进上下文）。开关 `cut_director_mode`（agent/staged，默认 agent）；含每日去重护栏 + round-cap 半程催收。
 - **实时进度**：Director 把逐天/逐片段进度串与已完成日期的部分 plan 写进 store，原生 App 的 `CutplanModel` 轮询增量读取——已完成日期分镜先渲染。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
-- **审片 critic agent**（默认关 `cut_critic_enabled`）：全片拼好后跑一次 critic LLM 调用，只评主观质量（节奏松紧/叙事连贯/A-roll 主线与 B-roll 空镜配比），输出结构化修订意见。
+- **审片 critic agent**（默认开 `cut_critic_enabled`）：全片拼好后跑一次 critic LLM 调用，只评主观质量（节奏松紧/叙事连贯/A-roll 主线与 B-roll 空镜配比），输出结构化修订意见。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
-- **token 上限**：`cut_lean_token_budget`（agent，默认 50000）/ `cut_staged_token_budget`（staged，默认 40000），按真实 token 计。
+- **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。
+- **开剪前一次问齐**：素材日期、目标时长、视频类型缺哪个就在一张卡片里一起问（`PendingClarification(kind="preflight", fields=[...])`）。先用正则解析（`request_parse.py`），「上周末」「两三分钟」等由本地模型理解（`interpret.py`，仅在消息提到日期/时长时调用），日期与数值由代码校验。回答完全没有进展时按现有参数直接开剪；已有分镜表的追问不再弹卡片。
+- **视频类型**：请求字段 `video_type`（`vlog` / `talking`，存于 `request_json`，无库表变更）。类型规则追加在导演 prompt（含自定义 prompt）之后并声明优先，agent / staged / critic 重做均适用。`talking`（口播）只取 A-roll、按话题分章、默认不加 B-roll（用户明确要求时除外）。
 - **双语支持**：`ui_language`（默认 `en`）控制界面语言与初剪文案；导演/critic prompt 按 `_ZH`/`_EN` 两版切换。
 - **独立测**：格式化用黄金串（章节/缩略图引用/时长尾注）；Director 注入假 LLMAgentClient + 假工具，断言 A/B 选段、时长护栏回灌、按天 agent 收口 + 回落、refine 合并。分镜质量不可自动化验收——靠真机抽查。
 
@@ -582,10 +584,10 @@ CREATE TABLE cut_plans (
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
 | `cut_director_mode` | JSON(初剪页弹窗) | `agent` | 初剪 Agent 生成模式：`agent`=按天 scoped 工具环 / `staged`=每天一次纯 JSON |
 | `cut_max_tool_rounds` | JSON(初剪页弹窗) | `24` | 初剪 Agent 单天工具调用环最大轮数（仅 agent 模式）|
-| `cut_vision_budget` | JSON(初剪页弹窗) | `6` | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
-| `cut_critic_enabled` | JSON(初剪页弹窗) | `false` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
-| `cut_lean_token_budget` | JSON(初剪页弹窗) | `50000` | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文）；范围 1000–200000 |
-| `cut_staged_token_budget` | JSON(初剪页弹窗) | `40000` | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词）；范围 1000–200000 |
+| `cut_vision_budget` | JSON(初剪页弹窗) | `30` | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
+| `cut_critic_enabled` | JSON(初剪页弹窗) | `true` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
+| `cut_lean_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文）；范围 1000–200000 |
+| `cut_staged_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词）；范围 1000–200000 |
 | `cut_default_aspect_ratio` | JSON(初剪页弹窗) | `16:9` | 初剪 Agent 默认画面比例（用户可在对话中覆盖）|
 | `cut_director_prompt` | JSON(机器全局) | （自带默认 `_ZH`/`_EN`） | 初剪 Agent 导演 system prompt；用户可编辑，删除即重置回默认。含 `{aspect}/{target}/{style}` 占位符 |
 
