@@ -5,7 +5,10 @@ from __future__ import annotations
 import datetime as _dt
 from typing import Any
 
+import pytest
+
 from cutfinder.cutplan.preflight import check_preflight
+from cutfinder.cutplan.request_parse import parse_request_fields
 from cutfinder.domain.models import ClipBrief, PendingClarification, RoughCutRequest
 
 _TODAY = _dt.date(2026, 4, 28)
@@ -73,3 +76,18 @@ def test_english_card() -> None:
     assert card is not None
     assert card.question.startswith("Before I start")
     assert card.fields[2].options[1].value == "Talking head"
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_every_option_value_parses_back_to_its_field(lang: str) -> None:
+    # The app sends option values back as message text, so each must be readable.
+    card = _card(RoughCutRequest(), ["2026-04-25", "2026-04-26"], lang=lang)
+    assert card is not None
+    expected = {"date": "date_from", "type": "video_type"}
+    for card_field in card.fields:
+        for option in card_field.options:
+            parsed = parse_request_fields(option.value)
+            if card_field.key == "duration":
+                assert "duration_unlimited" in parsed, option.value
+            else:
+                assert expected[card_field.key] in parsed, option.value
