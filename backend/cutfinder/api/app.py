@@ -279,7 +279,8 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         ui_language=prefs.ui_language,
     )
     cutplan_service = CutPlanService(
-        cut_store, cut_director, retriever=cut_retriever, ui_language=prefs.ui_language,
+        cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
+        ui_language=prefs.ui_language,
     )
 
     # When the work queue drains, unload the in-process models (whisper +

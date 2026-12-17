@@ -38,7 +38,11 @@ def _build_router(ctx: Any) -> Any:
             "day_index": getattr(s, "day_index", None),
             "day_total": getattr(s, "day_total", None),
             "pending": (
-                {"kind": pending.kind, "question": pending.question, "options": list(pending.options)}
+                {
+                    "kind": pending.kind, "question": pending.question,
+                    "options": list(pending.options),
+                    "fields": [f.model_dump() for f in pending.fields],
+                }
                 if pending is not None else None
             ),
             "created_at": s.created_at, "updated_at": s.updated_at,

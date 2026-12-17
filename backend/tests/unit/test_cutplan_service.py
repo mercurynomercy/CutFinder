@@ -37,17 +37,6 @@ def test_store_pending_round_trips() -> None:
     assert store.get_session(s.id).pending is None
 
 
-def test_store_tracks_already_asked_fields() -> None:
-    store = MemoryCutSessionStore()
-    s = store.create_session()
-
-    assert store.get_asked(s.id) == set()
-    store.mark_asked(s.id, "date")
-    assert store.get_asked(s.id) == {"date"}
-    store.mark_asked(s.id, "duration")
-    assert store.get_asked(s.id) == {"date", "duration"}
-
-
 def test_reset_interrupted_sessions_skips_waiting_for_input() -> None:
     store = MemoryCutSessionStore()
     s1 = store.create_session()
@@ -315,54 +304,115 @@ class FakePreflightRetriever:
         return None
 
 
-def test_handle_pauses_for_missing_date_before_calling_director() -> None:
+_TWO_DAYS = [
+    ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
+    ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
+]
+
+
+class FakeLLM:
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+        self.calls: list[list[dict[str, Any]]] = []
+
+    def complete(self, messages: list[dict[str, Any]]) -> str:
+        self.calls.append(messages)
+        return self.reply
+
+
+def _card_service(llm: Any = None) -> tuple[MemoryCutSessionStore, int, FakeDirector, CutPlanService]:
     store = MemoryCutSessionStore()
     s = store.create_session()
-    director = FakeDirector(CutDirectorResult("不应该被调用", _plan()))
-    retriever = FakePreflightRetriever([
-        ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
-        ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
-    ])
-    svc = CutPlanService(store, director, retriever=retriever)  # type: ignore[arg-type]
+    director = FakeDirector(CutDirectorResult("生成完成", _plan()))
+    svc = CutPlanService(
+        store, director, retriever=FakePreflightRetriever(_TWO_DAYS), llm=llm,  # type: ignore[arg-type]
+    )
+    assert s.id is not None
+    return store, s.id, director, svc
 
-    result = svc.handle(s.id, "帮我剪个 vlog")
+
+def _keys(result: CutDirectorResult) -> list[str]:
+    assert result.pending is not None
+    return [f.key for f in result.pending.fields]
+
+
+def test_first_message_asks_everything_missing_on_one_card() -> None:
+    llm = FakeLLM('{"date_from": "2026-04-25", "min_minutes": 3}')
+    store, sid, director, svc = _card_service(llm)
+
+    result = svc.handle(sid, "帮我剪一条vlog")
 
     assert director.calls == []  # never reached the (expensive) director
-    assert result.pending is not None
-    assert result.pending.kind == "preflight_date"
-    session = store.get_session(s.id)
+    assert llm.calls == []  # nothing to interpret, so nothing can be invented
+    assert _keys(result) == ["date", "duration"]  # "vlog" settled the type
+    session = store.get_session(sid)
     assert session.status == "waiting_for_input"
-    assert session.pending is not None
-    msgs = store.get_messages(s.id)
+    assert session.pending == result.pending
+    msgs = store.get_messages(sid)
     assert [m.role for m in msgs] == ["user", "assistant"]
     assert msgs[1].content == result.pending.question
 
 
-def test_handle_resumes_preflight_pause_as_a_normal_turn() -> None:
-    store = MemoryCutSessionStore()
-    s = store.create_session()
-    director = FakeDirector(CutDirectorResult("生成完成", _plan()))
-    retriever = FakePreflightRetriever([
-        ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
-        ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
-    ])
-    svc = CutPlanService(store, director, retriever=retriever)  # type: ignore[arg-type]
+def test_card_answer_reaches_director_with_all_fields() -> None:
+    _, sid, director, svc = _card_service()
+    assert _keys(svc.handle(sid, "帮我剪一条片子")) == ["date", "duration", "type"]
 
-    svc.handle(s.id, "帮我剪个 vlog")  # pauses on date
-    assert store.get_session(s.id).status == "waiting_for_input"
+    result = svc.handle(sid, "2026-04-26、2026-04-25；5 分钟；口播")
 
-    result = svc.handle(s.id, "2026/04/25")  # user answers with a real date
+    assert result.pending is None
+    req = director.calls[0][0]
+    assert req.dates == ["2026-04-25", "2026-04-26"]
+    assert req.target_min_s == 300.0
+    assert req.video_type == "talking"
 
-    # Duration is still missing but was never asked this session before the
-    # date pause resolved — the resumed turn re-checks and would pause again
-    # on duration rather than silently reaching the director. Confirm that:
+
+def test_partial_answer_asks_only_the_rest_and_keeps_the_date() -> None:
+    _, sid, director, svc = _card_service()
+    svc.handle(sid, "帮我剪一条vlog")
+
+    assert _keys(svc.handle(sid, "2026-04-25")) == ["duration"]
     assert director.calls == []
-    assert result.plan is None
-    assert result.pending is not None
-    assert result.pending.kind == "preflight_duration"
-    assert store.get_session(s.id).status == "waiting_for_input"
-    pending2 = store.get_session(s.id).pending
-    assert pending2 is not None and pending2.kind == "preflight_duration"
+
+    assert svc.handle(sid, "时长不限").pending is None
+    req = director.calls[0][0]
+    assert req.date_from == "2026-04-25"
+    assert req.duration_unlimited is True
+
+
+def test_answer_that_settles_nothing_goes_ahead() -> None:
+    _, sid, director, svc = _card_service()
+    svc.handle(sid, "帮我剪一条vlog")
+
+    result = svc.handle(sid, "随便")
+
+    assert result.pending is None
+    assert director.calls
+
+
+def test_loose_phrases_are_interpreted_by_the_model() -> None:
+    llm = FakeLLM(
+        '{"date_from": "2026-04-25", "date_to": "2026-04-26", "min_minutes": 2, "max_minutes": 3}'
+    )
+    _, sid, director, svc = _card_service(llm)
+
+    result = svc.handle(sid, "把上周末的剪成两三分钟长的vlog")
+
+    assert result.pending is None
+    req = director.calls[0][0]
+    assert (req.date_from, req.date_to) == ("2026-04-25", "2026-04-26")
+    assert (req.target_min_s, req.target_max_s) == (120.0, 180.0)
+
+
+def test_refine_does_not_reopen_the_card() -> None:
+    _, sid, director, svc = _card_service()
+    svc.handle(sid, "帮我剪一条", RoughCutRequest(target_min_s=60, target_max_s=60))
+    # The explicit request had no date or type, so the card was shown.
+    svc.handle(sid, "随便")
+
+    result = svc.handle(sid, "口播部分再紧凑一点")
+
+    assert result.pending is None
+    assert director.calls[-1][0].video_type is None  # not an explicit switch
 
 
 def test_handle_skips_preflight_when_no_retriever_wired() -> None:
@@ -455,34 +505,11 @@ def test_handle_resumes_via_real_production_sequence() -> None:
     assert session.pending is None
 
 
-def test_handle_full_preflight_chain_preserves_date_through_to_generation() -> None:
-    """Regression for the final-review Finding 2 (Critical): a date resolved
-    via pre-flight must survive a later pre-flight pause in the same chain.
+def test_resumes_a_pause_saved_by_the_old_one_question_flow() -> None:
+    store, sid, director, svc = _card_service()
+    store.set_session_pending(sid, PendingClarification(kind="preflight_date", question="日期？"))
 
-    Turn 1 (no date) -> pauses asking for a date. Turn 2 (answers date) ->
-    date resolved and saved, but duration is still missing -> pauses AGAIN
-    asking for duration (no plan generated yet, so the "drop remembered
-    dates" heuristic is still armed). Turn 3 (answers duration) -> must
-    finally reach the director with turn 2's date intact, not wiped.
-    """
-    store = MemoryCutSessionStore()
-    s = store.create_session()
-    director = FakeDirector(CutDirectorResult("生成完成", _plan()))
-    retriever = FakePreflightRetriever([
-        ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
-        ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
-    ])
-    svc = CutPlanService(store, director, retriever=retriever)  # type: ignore[arg-type]
+    result = svc.handle(sid, "2026-04-25 10 分钟 vlog")
 
-    r1 = svc.handle(s.id, "帮我剪个 vlog")
-    assert r1.pending is not None and r1.pending.kind == "preflight_date"
-
-    r2 = svc.handle(s.id, "2026-04-25")
-    assert r2.pending is not None and r2.pending.kind == "preflight_duration"
-    assert director.calls == []  # still hasn't reached the director
-
-    r3 = svc.handle(s.id, "10 分钟")
-
-    assert r3.pending is None
-    assert director.calls  # finally reached the director
+    assert result.pending is None
     assert director.calls[0][0].date_from == "2026-04-25"

@@ -199,6 +199,7 @@ def test_get_session_includes_pending_question() -> None:
         "kind": "preflight_date",
         "question": "请指定日期范围",
         "options": ["2026-04-25", "2026-04-26"],
+        "fields": [],
     }
     assert "resume_state" not in body["session"]["pending"]
     assert "secret" not in str(body["session"]["pending"])

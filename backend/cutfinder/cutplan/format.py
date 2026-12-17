@@ -7,6 +7,8 @@ when the total misses the requested target window.
 
 from __future__ import annotations
 
+from itertools import groupby
+
 from ..domain.models import CutPlan, Shot
 
 # Output language is Chinese by default (matches the project), but the static
@@ -66,13 +68,26 @@ def _ordered_chapters(plan: CutPlan) -> list[str]:
     return seen or [""]
 
 
+def _chapter_groups(plan: CutPlan) -> list[tuple[str, list[Shot]]]:
+    """(chapter, shots) pairs in display order.
+
+    口播 chapters are topics, so a title can legitimately come back later;
+    grouping consecutive runs keeps the spoken order. Date chapters are unique.
+    """
+    if plan.video_type == "talking":
+        return [(ch, list(run)) for ch, run in groupby(plan.shots, key=lambda s: s.chapter or "")]
+    return [
+        (chapter, [s for s in plan.shots if (s.chapter or "") == (chapter or "")])
+        for chapter in _ordered_chapters(plan)
+    ]
+
+
 def to_shotlist_markdown(plan: CutPlan) -> str:
     """Render *plan* as a chapter-grouped Markdown shot list with a footer."""
     lines: list[str] = []
 
     index = 1
-    for chapter in _ordered_chapters(plan):
-        shots = [s for s in plan.shots if (s.chapter or "") == (chapter or "")]
+    for chapter, shots in _chapter_groups(plan):
         if not shots:
             continue
         lines.append(f"## {chapter}" if chapter else "## 未分章")

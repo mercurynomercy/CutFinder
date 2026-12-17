@@ -1,80 +1,75 @@
-"""Unit tests for the deterministic pre-flight clarification check (§3.15 B1)."""
+"""Unit tests for the pre-flight clarification card (§3.15 B1)."""
 
 from __future__ import annotations
 
+import datetime as _dt
 from typing import Any
 
 from cutfinder.cutplan.preflight import check_preflight
-from cutfinder.domain.models import ClipBrief, RoughCutRequest
+from cutfinder.domain.models import ClipBrief, PendingClarification, RoughCutRequest
+
+_TODAY = _dt.date(2026, 4, 28)
 
 
 class FakeRetriever:
-    def __init__(self, briefs: list[ClipBrief]) -> None:
-        self._briefs = briefs
+    def __init__(self, days: list[str]) -> None:
+        self._briefs = [
+            ClipBrief(clip_id=i, roll="a", capture_time=f"{day}T09:00:00")
+            for i, day in enumerate(days)
+        ]
 
     def search_footage(self, **kwargs: Any) -> list[ClipBrief]:
         return self._briefs
 
-    def get_clip_detail(self, clip_id: int) -> Any:  # unused by preflight
-        return None
+
+def _card(request: RoughCutRequest, days: list[str], lang: str = "zh") -> PendingClarification | None:
+    return check_preflight(request, FakeRetriever(days), lang, today=_TODAY)
 
 
-def test_asks_date_when_missing_and_library_spans_multiple_days() -> None:
-    retr = FakeRetriever([
-        ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
-        ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
-    ])
-    pending = check_preflight(RoughCutRequest(), retr, set())
-    assert pending is not None
-    assert pending.kind == "preflight_date"
-    assert pending.options == ["2026-04-25", "2026-04-26"]
+def test_asks_all_three_at_once() -> None:
+    card = _card(RoughCutRequest(), ["2026-04-25", "2026-04-26"])
+    assert card is not None and card.kind == "preflight"
+    assert [f.key for f in card.fields] == ["date", "duration", "type"]
+    assert [o.value for o in card.fields[1].options] == ["3 分钟", "5 分钟", "10 分钟", "时长不限"]
+    assert [o.value for o in card.fields[2].options] == ["vlog", "口播"]
 
 
-def test_skips_date_question_when_library_has_one_day() -> None:
-    retr = FakeRetriever([ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00")])
-    pending = check_preflight(RoughCutRequest(), retr, set())
-    # Date isn't ambiguous with one day, so duration (also missing) is asked instead.
-    assert pending is not None
-    assert pending.kind == "preflight_duration"
+def test_date_options_are_newest_first_with_counts_and_not_truncated() -> None:
+    days = [f"2026-03-{d:02d}" for d in range(1, 13)] + ["2026-04-25", "2026-04-25"]
+    card = _card(RoughCutRequest(), days)
+    assert card is not None
+    latest, week, *specific = card.fields[0].options
+    assert (latest.value, latest.label) == ("2026-04-25", "最近一次拍摄 2026-04-25（2 个片段）")
+    assert (week.value, week.label) == ("2026-04-22 到 2026-04-28", "最近 7 天（2 个片段）")
+    assert [o.value for o in specific][:2] == ["2026-04-25", "2026-03-12"]
+    assert len(specific) == 13 and all(o.multi for o in specific)
 
 
-def test_skips_date_question_when_date_already_provided() -> None:
-    retr = FakeRetriever([
-        ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
-        ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
-    ])
-    pending = check_preflight(RoughCutRequest(date_from="2026-04-25"), retr, set())
-    assert pending is not None
-    assert pending.kind == "preflight_duration"
+def test_no_last_week_option_when_nothing_was_shot_then() -> None:
+    card = _card(RoughCutRequest(), ["2026-01-01", "2026-01-02"])
+    assert card is not None
+    assert [o.multi for o in card.fields[0].options] == [False, True, True]
 
 
-def test_asks_duration_when_missing() -> None:
-    retr = FakeRetriever([ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00")])
-    pending = check_preflight(RoughCutRequest(date_from="2026-04-25"), retr, set())
-    assert pending is not None
-    assert pending.kind == "preflight_duration"
-    assert pending.options == ["5 分钟以内", "10 分钟", "15-20 分钟", "不限长度"]
+def test_only_missing_fields_are_asked() -> None:
+    card = _card(RoughCutRequest(date_from="2026-04-25", video_type="vlog"), ["2026-04-25"])
+    assert card is not None
+    assert [f.key for f in card.fields] == ["duration"]
 
 
-def test_returns_none_when_nothing_missing() -> None:
-    retr = FakeRetriever([ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00")])
-    req = RoughCutRequest(date_from="2026-04-25", target_min_s=300, target_max_s=600)
-    assert check_preflight(req, retr, set()) is None
+def test_one_shooting_day_needs_no_date_question() -> None:
+    card = _card(RoughCutRequest(), ["2026-04-25"])
+    assert card is not None
+    assert [f.key for f in card.fields] == ["duration", "type"]
 
 
-def test_does_not_reask_a_field_already_asked() -> None:
-    retr = FakeRetriever([
-        ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00"),
-        ClipBrief(clip_id=2, roll="a", capture_time="2026-04-26T09:00:00"),
-    ])
-    # Date is missing but already asked this session, and duration is also
-    # missing but already asked → nothing left to ask.
-    pending = check_preflight(RoughCutRequest(), retr, {"date", "duration"})
-    assert pending is None
+def test_unlimited_duration_counts_as_answered() -> None:
+    req = RoughCutRequest(date_from="2026-04-25", duration_unlimited=True, video_type="talking")
+    assert _card(req, ["2026-04-25"]) is None
 
 
-def test_english_lang_uses_english_strings() -> None:
-    retr = FakeRetriever([ClipBrief(clip_id=1, roll="a", capture_time="2026-04-25T09:00:00")])
-    pending = check_preflight(RoughCutRequest(date_from="2026-04-25"), retr, set(), lang="en")
-    assert pending is not None
-    assert pending.options == ["Under 5 minutes", "10 minutes", "15-20 minutes", "Unlimited"]
+def test_english_card() -> None:
+    card = _card(RoughCutRequest(), ["2026-04-25", "2026-04-26"], lang="en")
+    assert card is not None
+    assert card.question.startswith("Before I start")
+    assert card.fields[2].options[1].value == "Talking head"

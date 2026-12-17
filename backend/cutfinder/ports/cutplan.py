@@ -132,12 +132,6 @@ class CutSessionStore(Protocol):
     def clear_session_pending(self, session_id: int) -> None:
         """Clear a session's pending clarification (answered or abandoned)."""
 
-    def get_asked(self, session_id: int) -> set[str]:
-        """Return which pre-flight fields ('date'/'duration') have already been asked this session."""
-
-    def mark_asked(self, session_id: int, field: str) -> None:
-        """Record that a pre-flight field has been asked, so it isn't asked twice."""
-
     def set_session_request(self, session_id: int, request_json: str) -> None:
         """Store the latest structured request params (JSON) for a session."""
 
