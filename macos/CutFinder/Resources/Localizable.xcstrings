@@ -527,6 +527,16 @@
         }
       }
     },
+    "排队中，当前这轮完成后处理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued, will run after the current turn"
+          }
+        }
+      }
+    },
     "全部": {
       "localizations": {
         "en": {

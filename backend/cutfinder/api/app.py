@@ -251,12 +251,15 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     from cutfinder.adapters.sqlite_cutplan import SqliteCutSessionStore
     from cutfinder.adapters.sqlite_footage import CatalogFootageRetriever
     from cutfinder.cutplan.director import CutDirector
+    from cutfinder.cutplan.prompts import message as cut_message
     from cutfinder.pipeline.cutplan_service import CutPlanService
 
     cut_store = SqliteCutSessionStore(conn)
     # Clear any rough-cut sessions left 'running' by a process that died mid-turn
     # so the UI doesn't spin on a turn that can no longer make progress.
-    n_cut_paused = cut_store.reset_interrupted_sessions()
+    n_cut_paused = cut_store.reset_interrupted_sessions(
+        note=cut_message("queued_dropped", prefs.ui_language),
+    )
     if n_cut_paused:
         logger.info("Reset %d interrupted cut session(s) at bind", n_cut_paused)
     cut_retriever = CatalogFootageRetriever(repository)

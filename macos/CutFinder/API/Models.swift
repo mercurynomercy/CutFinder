@@ -312,6 +312,7 @@ nonisolated struct CutMessage: Codable, Hashable, Sendable {
     var role: String
     var content: String
     var created_at: String?
+    var queued: Bool?           // user message whose turn has not started
 }
 
 nonisolated struct CutShot: Codable, Hashable, Sendable {

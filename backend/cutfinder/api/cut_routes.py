@@ -84,7 +84,7 @@ def _build_router(ctx: Any) -> Any:
         if session is None:
             raise HTTPException(status_code=404, detail="Session not found")
         messages = [
-            {"role": m.role, "content": m.content, "created_at": m.created_at}
+            {"role": m.role, "content": m.content, "created_at": m.created_at, "queued": m.queued}
             for m in store.get_messages(session_id)
             if m.role in ("user", "assistant")
         ]
@@ -131,9 +131,9 @@ def _build_router(ctx: Any) -> Any:
 
         # Persist the user message + mark the session running *now*, before the
         # job is enqueued — so it survives even if the worker is slow, queued, or
-        # the process restarts before the turn finishes. The service's append is
-        # idempotent, so it won't be duplicated.
-        store.append_message(session_id, ChatMessage(role="user", content=body.text))
+        # the process restarts before the turn finishes. It stays queued until
+        # the service starts its turn.
+        store.append_message(session_id, ChatMessage(role="user", content=body.text, queued=True))
         if req_obj is not None:
             import json as _j
 

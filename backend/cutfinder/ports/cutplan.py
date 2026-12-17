@@ -146,8 +146,11 @@ class CutSessionStore(Protocol):
     def append_message(self, session_id: int, message: ChatMessage) -> None:
         """Append one chat message to a session (bumps updated_at)."""
 
+    def start_message(self, session_id: int, content: str) -> bool:
+        """Un-queue the oldest queued message with *content*; ``False`` if none."""
+
     def get_messages(self, session_id: int) -> list[ChatMessage]:
-        """Return a session's messages in insertion order."""
+        """Return a session's messages in conversation order, queued ones last."""
 
     def save_plan(self, session_id: int, plan: CutPlan) -> None:
         """Store a generated plan as the session's latest."""

@@ -41,6 +41,10 @@ class CutPlanService:
         self._retriever = retriever
         self._llm = llm
         self._ui_language = ui_language
+        # Per session, messages already queued when a turn paused on a question:
+        # they were not written as its answer, so they run after the answer.
+        self._held: dict[int, list[str]] = {}
+        self._deferred: dict[int, list[tuple[str, RoughCutRequest | None]]] = {}
 
     def handle(
         self,
@@ -53,9 +57,24 @@ class CutPlanService:
         if session is None:
             raise ValueError(f"cut session {session_id} not found")
 
+        held = self._held.get(session_id, [])
+        if session.pending is not None and user_text in held:
+            held.remove(user_text)
+            self._deferred.setdefault(session_id, []).append((user_text, request))
+            return CutDirectorResult("", None)
+
         if session.pending is not None:
-            return self._resume(session, user_text)
-        return self._turn(session, user_text, request)
+            result = self._resume(session, user_text)
+        else:
+            result = self._turn(session, user_text, request)
+
+        deferred = self._deferred.get(session_id, [])
+        while deferred:
+            session = self._store.get_session(session_id)
+            if session is None or session.pending is not None:
+                break
+            result = self._turn(session, *deferred.pop(0))
+        return result
 
     def _turn(
         self,
@@ -68,9 +87,7 @@ class CutPlanService:
         session_id = session.id
         assert session_id is not None
         # Persist the user's message before running so a crash still records it.
-        existing = self._store.get_messages(session_id)
-        if not (existing and existing[-1].role == "user" and existing[-1].content == user_text):
-            self._store.append_message(session_id, ChatMessage(role="user", content=user_text))
+        self._start_message(session_id, user_text)
         self._store.set_session_status(session_id, "running")
 
         if not (session.title or "").strip():
@@ -97,7 +114,7 @@ class CutPlanService:
             ):
                 return self._pause(session_id, pending)
 
-        history = self._store.get_messages(session_id)[:-1]
+        history = [m for m in self._store.get_messages(session_id) if not m.queued][:-1]
 
         try:
             result = self._director.generate(
@@ -111,10 +128,23 @@ class CutPlanService:
         except ReasoningEffortRejected as exc:
             result = CutDirectorResult(str(exc), None)  # say why, in the chat
         except Exception:
-            self._store.set_session_status(session_id, "error")
+            self._set_failed(session_id)
             self._store.clear_session_progress(session_id)
             raise
         return self._finish(session_id, result)
+
+    def _start_message(self, session_id: int, user_text: str) -> None:
+        """The message's turn begins: un-queue it (or store it, if nobody has)."""
+        if not self._store.start_message(session_id, user_text):
+            self._store.append_message(session_id, ChatMessage(role="user", content=user_text))
+
+    def _queued(self, session_id: int) -> list[str]:
+        return [m.content for m in self._store.get_messages(session_id) if m.queued]
+
+    def _set_failed(self, session_id: int) -> None:
+        # Deferred messages have no job of their own, so they don't keep it running.
+        waiting = len(self._queued(session_id)) > len(self._deferred.get(session_id, []))
+        self._store.set_session_status(session_id, "running" if waiting else "error")
 
     def _request_from_text(
         self, session_id: int, user_text: str, *, has_plan: bool, answering: bool,
@@ -152,6 +182,10 @@ class CutPlanService:
     def _pause(self, session_id: int, pending: PendingClarification) -> CutDirectorResult:
         """Persist a paused turn: the question becomes a normal assistant message."""
         self._store.append_message(session_id, ChatMessage(role="assistant", content=pending.question))
+        held = self._queued(session_id)
+        for text, _ in self._deferred.get(session_id, []):
+            held.remove(text)
+        self._held[session_id] = held
         self._store.set_session_pending(session_id, pending)
         self._store.set_session_status(session_id, "waiting_for_input")
         self._store.clear_session_progress(session_id)
@@ -166,7 +200,7 @@ class CutPlanService:
         )
         if result.plan is not None:
             self._store.save_plan(session_id, result.plan)
-        self._store.set_session_status(session_id, "idle")
+        self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return result
 
@@ -185,9 +219,7 @@ class CutPlanService:
                 keys.discard("order")  # hidden until a type is picked
             return self._turn(session, user_text, answered=keys)
 
-        existing = self._store.get_messages(session_id)
-        if not (existing and existing[-1].role == "user" and existing[-1].content == user_text):
-            self._store.append_message(session_id, ChatMessage(role="user", content=user_text))
+        self._start_message(session_id, user_text)
         self._store.set_session_status(session_id, "running")
         req = self._load_request(session_id) or RoughCutRequest()
         prior_plan = self._store.get_latest_plan(session_id)
@@ -202,7 +234,7 @@ class CutPlanService:
         except ReasoningEffortRejected as exc:
             result = CutDirectorResult(str(exc), None)  # say why, in the chat
         except Exception:
-            self._store.set_session_status(session_id, "error")
+            self._set_failed(session_id)
             self._store.clear_session_progress(session_id)
             raise
         return self._finish(session_id, result)
