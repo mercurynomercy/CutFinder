@@ -44,10 +44,12 @@ def _escape(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
-def _shot_row(index: int, shot: Shot) -> str:
+def _shot_row(index: int, shot: Shot, host: int = 0) -> str:
     span = max(0.0, shot.out_s - shot.in_s)
     tc = f"{format_timecode(shot.in_s)} – {format_timecode(shot.out_s)}"
     roll = _ROLL_LABEL.get(shot.roll, shot.roll or "")
+    if shot.placement == "cover" and shot.cover_at_s is not None:
+        roll += f"（盖在 #{host} 上，自 {format_timecode(shot.cover_at_s)}）"
     thumb = f"![]({shot.thumb_ref})" if shot.thumb_ref else ""
     return (
         f"| {index} | {_escape(shot.clip_date)} | {tc} | {format_duration(span)} | {roll} "
@@ -91,6 +93,7 @@ def to_shotlist_markdown(plan: CutPlan) -> str:
     lines: list[str] = []
 
     index = 1
+    host = 0  # row of the last shot on the primary storyline
     failed = sorted(plan.failed_days, key=lambda f: f.date)
     for chapter, shots in _chapter_groups(plan):
         if not shots:
@@ -102,7 +105,9 @@ def to_shotlist_markdown(plan: CutPlan) -> str:
         lines.append(_HEADER)
         lines.append(_DIVIDER)
         for shot in shots:
-            lines.append(_shot_row(index, shot))
+            if shot.placement != "cover":
+                host = index
+            lines.append(_shot_row(index, shot, host))
             index += 1
         lines.append("")
 

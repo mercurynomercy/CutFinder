@@ -35,6 +35,7 @@ from ..domain.models import (
 )
 from ..localdate import local_day, local_stamp
 from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient, TruncatedReply
+from .cover import place_covers
 from .prompts import (
     CRITIC_STYLE_HEADER,
     CRITIC_SYSTEM_PROMPT_EN,
@@ -695,6 +696,8 @@ class CutDirector:
             "content": shot.content,
             "rationale": shot.rationale,
             "chapter": shot.chapter,
+            "placement": shot.placement,
+            "cover_at_s": shot.cover_at_s,
         }
 
     # ── critic pass (task 28 Part B) ─────────────────────────────────
@@ -797,7 +800,8 @@ class CutDirector:
                 dur = _as_float(s.get("out_s"), 0.0) - _as_float(s.get("in_s"), 0.0)
                 roll = str(s.get("roll") or "")
                 content = str(s.get("content") or "").replace("\n", " ")[:40]
-                lines.append(f"  {i}. {roll}-roll {dur:.0f}s {content}")
+                mark = self._t("digest_cover") if s.get("placement") == "cover" else ""
+                lines.append(f"  {i}. {roll}-roll {dur:.0f}s {mark}{content}")
         suffix = {"talking": "_talking", "other": "_other"}.get(request.video_type or "", "")
         lines.append(self._t(f"digest_footer{suffix}"))
         return "\n".join(lines)
@@ -1349,7 +1353,7 @@ class CutDirector:
         raw_shots = args.get("shots")
         shots: list[Shot] = []
         chapters: list[str] = []
-        total = 0.0
+        details: dict[int, ClipDetail] = {}
         for item in raw_shots or []:
             if not isinstance(item, dict):
                 continue
@@ -1359,6 +1363,8 @@ class CutDirector:
             in_s = _as_float(item.get("in_s"), 0.0)
             out_s = _as_float(item.get("out_s"), 0.0)
             detail = self._fetch_detail(cid, cache)
+            if detail is not None:
+                details[cid] = detail
             # Clamp in/out to the real clip duration so the model can't invent
             # timecodes past the end of the footage.
             if detail is not None and detail.duration_s:
@@ -1381,8 +1387,13 @@ class CutDirector:
                 clip_date=(local_day(detail.capture_time) or "") if detail else "",
                 thumb_ref=f"/api/clips/{cid}/thumbnail",
                 clip_path=(detail.library_path or detail.source_path) if detail else None,
+                placement="cover" if item.get("placement") == "cover" else "standalone",
+                cover_at_s=_as_float(item.get("cover_at_s"), -1.0) if item.get("cover_at_s") is not None else None,
             ))
-            total += max(0.0, out_s - in_s)
+
+        shots = place_covers(shots, details)
+        # Covered time runs under the A-roll, so it adds nothing to the duration.
+        total = sum(max(0.0, s.out_s - s.in_s) for s in shots if s.placement != "cover")
 
         within = True
         note = str(args.get("note") or "")
@@ -1407,8 +1418,8 @@ class CutDirector:
         verb = "over" if plan.total_s > hi else "under"
         return (
             f"Current total is {plan.total_s:.0f}s, which is {verb} the target "
-            f"{lo:.0f}-{hi:.0f}s. Adjust the shot selection (add/trim) and call "
-            f"emit_plan again."
+            f"{lo:.0f}-{hi:.0f}s (cover shots add no time). Adjust the shot selection "
+            f"(add/trim) and call emit_plan again."
         )
 
     @staticmethod
