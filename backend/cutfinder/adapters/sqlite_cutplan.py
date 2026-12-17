@@ -12,7 +12,7 @@ import json
 from sqlite3 import Connection as _Conn
 from typing import Any
 
-from ..domain.models import ChatMessage, CutPlan, CutSession, PendingClarification
+from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, PendingClarification
 
 _CREATE_SESSIONS = """
 CREATE TABLE IF NOT EXISTS cut_sessions (
@@ -42,6 +42,18 @@ CREATE TABLE IF NOT EXISTS cut_plans (
     created_at TEXT NOT NULL
 )"""
 
+_CREATE_EVENTS = """
+CREATE TABLE IF NOT EXISTS cut_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES cut_sessions(id) ON DELETE CASCADE,
+    turn       INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    day        TEXT,
+    text       TEXT,
+    data_json  TEXT,
+    created_at TEXT NOT NULL
+)"""
+
 
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat()
@@ -57,6 +69,8 @@ class SqliteCutSessionStore:
         # restart, which is fine — interrupted sessions are reset to idle anyway.
         self._progress: dict[int, str] = {}
         self._day_progress: dict[int, tuple[int, int]] = {}
+        # Last (turn, kind, day, text) appended per session, to drop exact repeats.
+        self._last_event: dict[int, tuple[int, str, str, str, str]] = {}
         self.execute_schema()
 
     def execute_schema(self) -> None:
@@ -64,6 +78,8 @@ class SqliteCutSessionStore:
         c.execute(_CREATE_SESSIONS)
         c.execute(_CREATE_MESSAGES)
         c.execute(_CREATE_PLANS)
+        c.execute(_CREATE_EVENTS)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_cut_events_session ON cut_events(session_id, id)")
         # Migration: older on-disk DBs predate the pause/resume feature.
         c.execute("PRAGMA table_info(cut_sessions)")
         cols = {row[1] for row in c.fetchall()}
@@ -149,10 +165,12 @@ class SqliteCutSessionStore:
         # Cascade explicitly (FK enforcement may be off on the connection).
         c.execute("DELETE FROM cut_messages WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_plans WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM cut_events WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_sessions WHERE id = ?", (session_id,))
         self._conn.commit()
         self._progress.pop(session_id, None)
         self._day_progress.pop(session_id, None)
+        self._last_event.pop(session_id, None)
 
     def set_session_title(self, session_id: int, title: str) -> None:
         c = self._conn.cursor()
@@ -220,6 +238,51 @@ class SqliteCutSessionStore:
         )
         return [
             ChatMessage(role=r[0], content=r[1] or "", tool_json=r[2], created_at=r[3])
+            for r in c.fetchall()
+        ]
+
+    # ── generation trace ─────────────────────────────────────────
+
+    def append_event(self, session_id: int, event: CutEvent) -> CutEvent:
+        """Persist one director step under the session's current turn.
+
+        The turn is the number of user messages so far, so the UI can place
+        each turn's trace next to the message that started it. An exact repeat
+        of the previous event is dropped.
+        """
+        c = self._conn.cursor()
+        c.execute(
+            "SELECT COUNT(*) FROM cut_messages WHERE session_id = ? AND role = 'user'",
+            (session_id,),
+        )
+        turn = int(c.fetchone()[0])
+        data_json = json.dumps(event.data, ensure_ascii=False, sort_keys=True) if event.data else None
+        key = (turn, event.kind, event.day, event.text, data_json or "")
+        if self._last_event.get(session_id) == key:
+            return event.model_copy(update={"turn": turn})
+        self._last_event[session_id] = key
+        now = _now()
+        c.execute(
+            "INSERT INTO cut_events (session_id, turn, kind, day, text, data_json, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, turn, event.kind, event.day, event.text, data_json, now),
+        )
+        self._conn.commit()
+        return event.model_copy(update={"id": int(c.lastrowid or 0), "turn": turn, "created_at": now})
+
+    def get_events(self, session_id: int, after: int = 0) -> list[CutEvent]:
+        """The session's trace in order; only events with id > *after*."""
+        c = self._conn.cursor()
+        c.execute(
+            "SELECT id, turn, kind, day, text, data_json, created_at FROM cut_events"
+            " WHERE session_id = ? AND id > ? ORDER BY id",
+            (session_id, after),
+        )
+        return [
+            CutEvent(
+                id=r[0], turn=r[1], kind=r[2], day=r[3] or "", text=r[4] or "",
+                data=json.loads(r[5]) if r[5] else {}, created_at=r[6],
+            )
             for r in c.fetchall()
         ]
 

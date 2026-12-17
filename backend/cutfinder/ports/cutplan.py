@@ -18,6 +18,7 @@ from typing import Any, Protocol
 
 from ..domain.models import (
     ChatMessage,
+    CutEvent,
     ClipBrief,
     ClipDetail,
     CutPlan,
@@ -153,3 +154,9 @@ class CutSessionStore(Protocol):
 
     def get_latest_plan(self, session_id: int) -> CutPlan | None:
         """Return the most recent plan for a session, if any."""
+
+    def append_event(self, session_id: int, event: CutEvent) -> CutEvent:
+        """Persist one step of the running turn's generation trace."""
+
+    def get_events(self, session_id: int, after: int = 0) -> list[CutEvent]:
+        """Return the session's generation trace (events with id > *after*)."""
