@@ -361,6 +361,7 @@ private struct ShotPanel: View {
     let notesShown: Bool
     @State private var exporting = false
     @State private var openNotes: Set<String> = []
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let m = app.cut
@@ -414,9 +415,25 @@ private struct ShotPanel: View {
         .background(Theme.mainBG)
     }
 
+    /// Too narrow for one header row: the count and date chips go on a second one.
+    private var narrow: Bool { width > 0 && width < (app.cut.busy ? 600 : 470) }
+
+    @ViewBuilder private var planInfo: some View {
+        let m = app.cut
+        if let p = m.plan {
+            Text("\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s))").font(Theme.caption).foregroundStyle(Theme.text3)
+                .fixedSize()
+            let days = p.shotDays
+            if days.count > 1 && p.video_type != "talking" {
+                DayStrip(days: days) { m.scrollToDay = $0 }
+                    .frame(maxWidth: 360)
+            }
+        }
+    }
+
     private func header(_ proxy: ScrollViewProxy) -> some View {
         let m = app.cut
-        return HStack(spacing: 10) {
+        let row = HStack(spacing: 10) {
             Text("分镜表").font(Theme.title).foregroundStyle(Theme.text)
             if m.busy {
                 HStack(spacing: 5) {
@@ -427,27 +444,9 @@ private struct ShotPanel: View {
                 .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(Capsule().fill(Theme.accentLight))
+                .fixedSize()
             }
-            if let p = m.plan {
-                Text("\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s))").font(Theme.caption).foregroundStyle(Theme.text3)
-                    .fixedSize()
-                let days = p.shotDays
-                if days.count > 1 && p.video_type != "talking" {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(days, id: \.self) { d in
-                                Button(String(d.dropFirst(5)).replacingOccurrences(of: "-", with: "/")) {
-                                    m.scrollToDay = d
-                                }
-                                .buttonStyle(.ghost)
-                                .help(String(localized: "跳到 \(Fmt.day(d))"))
-                            }
-                        }
-                    }
-                    .frame(maxWidth: 360)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            if !narrow { planInfo }
             Spacer()
             if let p = m.plan {
                 // Narrow panel (notes open at normal width): icons only.
@@ -479,7 +478,19 @@ private struct ShotPanel: View {
                 }
             }
         }
-        .padding(.horizontal, 20).frame(height: 56)
+        .frame(height: 56)
+        return VStack(spacing: 0) {
+            row
+            if narrow, m.plan != nil {
+                HStack(spacing: 10) {
+                    planInfo
+                    Spacer(minLength: 0)
+                }
+                .padding(.bottom, 8)
+            }
+        }
+        .padding(.horizontal, 20)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private func copyMarkdown(_ p: CutPlan) {
@@ -600,6 +611,66 @@ private struct ShotPanel: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
         }
+    }
+}
+
+/// Date chips that jump to a day. When they don't all fit, arrows show which
+/// way there is more and step through them.
+private struct DayStrip: View {
+    let days: [String]
+    let jump: (String) -> Void
+    @State private var width: CGFloat = 0       // the whole strip, arrows included
+    @State private var viewport: CGFloat = 0    // the scrolling part
+    @State private var content = CGRect.zero    // the chips, in viewport coordinates
+
+    var body: some View {
+        // Both arrow slots appear together, so the chips don't shift while scrolling.
+        let overflows = content.width > width + 0.5
+        ScrollViewReader { proxy in
+            HStack(spacing: 2) {
+                if overflows {
+                    arrow("chevron.left", String(localized: "查看更早的日期"), shown: content.minX < -0.5) {
+                        step(-1, proxy)
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(days, id: \.self) { d in
+                            Button(String(d.dropFirst(5)).replacingOccurrences(of: "-", with: "/")) { jump(d) }
+                                .buttonStyle(.ghost)
+                                .help(String(localized: "跳到 \(Fmt.day(d))"))
+                        }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { content = $0 }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
+                if overflows {
+                    arrow("chevron.right", String(localized: "查看更晚的日期"), shown: content.maxX > viewport + 0.5) {
+                        step(1, proxy)
+                    }
+                }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func arrow(_ icon: String, _ label: String, shown: Bool, action: @escaping () -> Void) -> some View {
+        IconButton(icon: icon, help: label, size: 22, action: action)
+            .accessibilityLabel(label)
+            .opacity(shown ? 1 : 0)
+            .disabled(!shown)
+            .accessibilityHidden(!shown)
+    }
+
+    /// Scroll up to three dates (fewer when fewer fit). Chips are equally wide.
+    private func step(_ direction: Int, _ proxy: ScrollViewProxy) {
+        guard !days.isEmpty, content.width > 0 else { return }
+        let chip = content.width / CGFloat(days.count)
+        let first = Int((-content.minX / chip).rounded())
+        let count = max(1, min(3, Int(viewport / chip)))
+        let target = min(max(first + direction * count, 0), days.count - 1)
+        withAnimation(Theme.animation) { proxy.scrollTo(days[target], anchor: .leading) }
     }
 }
 

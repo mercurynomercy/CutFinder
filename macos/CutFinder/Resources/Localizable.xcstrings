@@ -4219,6 +4219,26 @@
         }
       }
     },
+    "查看更早的日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show earlier dates"
+          }
+        }
+      }
+    },
+    "查看更晚的日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show later dates"
+          }
+        }
+      }
+    },
     "跳到 %@": {
       "localizations": {
         "en": {
