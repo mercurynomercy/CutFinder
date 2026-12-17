@@ -198,6 +198,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
     var OPENAI_API_KEY: String = ""  // "***MASKED***" when configured
     var TEXT_MODEL: String = ""
     var VISION_MODEL: String = ""
+    var reasoning_effort: String = ""  // "" = don't send one
     var cut_director_mode: String = "agent"
     var cut_max_tool_rounds: Int = 24
     var cut_critic_enabled: Bool = true
@@ -232,6 +233,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
         OPENAI_API_KEY = v(.OPENAI_API_KEY, "")
         TEXT_MODEL = v(.TEXT_MODEL, "")
         VISION_MODEL = v(.VISION_MODEL, "")
+        reasoning_effort = v(.reasoning_effort, "")
         cut_director_mode = v(.cut_director_mode, "agent")
         cut_max_tool_rounds = v(.cut_max_tool_rounds, 24)
         cut_critic_enabled = v(.cut_critic_enabled, true)

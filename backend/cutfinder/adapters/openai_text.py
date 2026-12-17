@@ -25,6 +25,7 @@ from ..config import AppConfig
 from ..domain.models import CutSuggestion, Segment, SummaryResult
 from ..ports.ai import Summarizer
 from .text_prompts import CUTS_PROMPT_ZH, CUTS_PROMPTS, SUMMARIZE_PROMPT_ZH, SUMMARIZE_PROMPTS
+from ._reasoning import chat_limits, raise_if_effort_rejected
 
 # Bound HTTP calls to the OpenAI-compatible server so a hung model server can't block the worker forever.
 # Generous read window — local MLX generation of the capped token budgets here
@@ -114,12 +115,8 @@ class OpenAITextSummarizer(Summarizer):
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=[{"role": "user", "content": prompt}],
-                    max_tokens=512,
+                    **chat_limits(self._config, 512),
                     temperature=0.7,
-                    # Disable Qwen3 thinking so the token budget goes to the JSON
-                    # answer instead of being spent on a <think> block. Passed via
-                    # the chat template (same knob OpenWebUI exposes).
-                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -129,6 +126,7 @@ class OpenAITextSummarizer(Summarizer):
                 continue  # retry on connection error
 
             except Exception as e:  # noqa: BLE001 — catch-all for unexpected LLM errors
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}"
@@ -198,15 +196,15 @@ class OpenAITextSummarizer(Summarizer):
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=[{"role": "user", "content": prompt}],
-                    max_tokens=512,
+                    **chat_limits(self._config, 512),
                     temperature=0.4,
-                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
                     raise RuntimeError(f"connection to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}") from e
                 continue
             except Exception as e:  # noqa: BLE001
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(f"request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}") from e
                 continue

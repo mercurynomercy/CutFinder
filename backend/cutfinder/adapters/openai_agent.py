@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from ..config import AppConfig
+from ._reasoning import chat_limits, raise_if_effort_rejected
 from ..ports.cutplan import AgentStep, ToolCall, TruncatedReply
 
 # Bound HTTP calls to the OpenAI-compatible server so a hung model server can't
@@ -24,7 +25,7 @@ _REQUEST_TIMEOUT_S = 600.0
 _MAX_TOKENS = 32768
 
 
-def _first_choice(response: Any) -> Any:
+def _first_choice(response: Any, max_tokens: int) -> Any:
     """``response.choices[0]``, or a clear error when the server sent none.
 
     A server can answer HTTP 200 with an ``{"error": ...}`` body instead of a
@@ -38,7 +39,7 @@ def _first_choice(response: Any) -> Any:
         raise kind(f"the OpenAI-compatible server returned no choices: {error}")
     choice = response.choices[0]
     if getattr(choice, "finish_reason", None) == "length":
-        raise TruncatedReply(f"reply truncated at max_tokens={_MAX_TOKENS} (finish_reason=length)")
+        raise TruncatedReply(f"reply truncated at max_tokens={max_tokens} (finish_reason=length)")
     return choice
 
 
@@ -68,9 +69,8 @@ class OpenAIAgentClient:
                     messages=messages,
                     tools=tools,
                     tool_choice="auto",
-                    max_tokens=_MAX_TOKENS,
                     temperature=0.7,
-                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                    **chat_limits(self._config, _MAX_TOKENS),
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -79,13 +79,15 @@ class OpenAIAgentClient:
                     ) from e
                 continue
             except Exception as e:  # noqa: BLE001 — retry unexpected LLM errors
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"agent request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}"
                     ) from e
                 continue
 
-            msg = _first_choice(response).message
+            limit = chat_limits(self._config, _MAX_TOKENS)["max_tokens"]
+            msg = _first_choice(response, limit).message
             tool_calls: list[ToolCall] = []
             for tc in (msg.tool_calls or []):
                 try:
@@ -150,11 +152,10 @@ class OpenAIAgentClient:
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=messages,  # type: ignore[arg-type]
-                    max_tokens=_MAX_TOKENS,
                     # Low temperature → more deterministic, less likely to fall
                     # into a repetition loop while emitting structured JSON.
                     temperature=0.3,
-                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                    **chat_limits(self._config, _MAX_TOKENS),
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -163,12 +164,14 @@ class OpenAIAgentClient:
                     ) from e
                 continue
             except Exception as e:  # noqa: BLE001
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}"
                     ) from e
                 continue
 
-            return _first_choice(response).message.content or ""
+            limit = chat_limits(self._config, _MAX_TOKENS)["max_tokens"]
+            return _first_choice(response, limit).message.content or ""
 
         raise RuntimeError("agent returned no completion after retries")

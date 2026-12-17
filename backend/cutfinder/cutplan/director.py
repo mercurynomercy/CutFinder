@@ -21,6 +21,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+from ..adapters._reasoning import ReasoningEffortRejected
 from ..domain.models import (
     ChatMessage,
     ClipDetail,
@@ -745,6 +746,8 @@ class CutDirector:
             })
         try:
             raw = self._llm.complete(messages)
+        except ReasoningEffortRejected:
+            raise
         except Exception as exc:  # noqa: BLE001 — one day's error must not abort the turn
             logger.warning("cutplan: generation failed for %s", day, exc_info=True)
             return None, self._error_reason(exc)
@@ -809,6 +812,8 @@ class CutDirector:
         for round_i in range(start_round, self._max_tool_rounds):
             try:
                 step = self._llm.run(messages, DAY_TOOLS)
+            except ReasoningEffortRejected:
+                raise  # every day would fail the same way
             except Exception as exc:  # noqa: BLE001 — one day's agent error must not abort the turn
                 # e.g. the server rejected a truncated emit_plan. Treat it as
                 # non-convergence so the caller falls back to staged JSON for
@@ -831,8 +836,8 @@ class CutDirector:
                 reply = (step.content or "").strip().replace("\n", " ") or "（空回复）"
                 step_cb(self._t("director_replied_text", reply=reply[:60]))
                 if prose_nudged:
-                    key = "fail_prose" if (step.content or "").strip() else "fail_empty"
-                    self._fell_back(day, self._t(key), step_cb)
+                    why = "fail_prose" if (step.content or "").strip() else "fail_empty"
+                    self._fell_back(day, self._t(why), step_cb)
                     return None, "", vision_used, findings, None
                 prose_nudged = True
                 messages.append({"role": "assistant", "content": step.content})

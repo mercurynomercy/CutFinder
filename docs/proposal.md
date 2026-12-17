@@ -179,6 +179,7 @@ Qwen4 生成「简介+标签」(OpenAI 兼容服务端)  │
 | `vad_threshold` | `0.35`（范围 0–1） | Silero VAD speech_ratio 判定阈值，≥此值判 A-roll |
 | `output_language` | `zh` | AI 简介/描述语言（中文），字幕导出也沿用此值 |
 | `ui_language` | `en` | 界面语言（EN/ZH），初剪导演内置 Prompt 与进度文案按此切换；机器全局 |
+| `reasoning_effort` | `""`（默认） | 推理强度 `low`/`medium`/`high`，应用于所有模型调用；默认不发送；机器全局 |
 | `keyframe_count` | `3`（上限 10） | 每段素材推荐的关键帧数量 |
 | `keyframe_auto` | `false` | 扫描完成后自动请求关键帧分析；默认关（最耗时的步骤） |
 | `vocal_separation` | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离 |

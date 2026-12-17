@@ -12,6 +12,7 @@ import json
 import logging
 from typing import Any
 
+from ..adapters._reasoning import ReasoningEffortRejected
 from ..cutplan.director import CutDirector, CutDirectorResult
 from ..cutplan.interpret import fields_mentioned, interpret_request
 from ..cutplan.preflight import check_preflight, shooting_days
@@ -106,6 +107,8 @@ class CutPlanService:
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
             )
+        except ReasoningEffortRejected as exc:
+            result = CutDirectorResult(str(exc), None)  # say why, in the chat
         except Exception:
             self._store.set_session_status(session_id, "error")
             self._store.clear_session_progress(session_id)
@@ -194,6 +197,8 @@ class CutPlanService:
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
             )
+        except ReasoningEffortRejected as exc:
+            result = CutDirectorResult(str(exc), None)  # say why, in the chat
         except Exception:
             self._store.set_session_status(session_id, "error")
             self._store.clear_session_progress(session_id)

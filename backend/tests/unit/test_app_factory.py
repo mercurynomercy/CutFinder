@@ -97,6 +97,7 @@ def test_create_app_with_library_serves_settings(
         "cut_default_aspect_ratio",
         "cut_critic_enabled",
         "cut_timeline_order",
+        "reasoning_effort",
         "ui_language",
         "models_dir",
         "cut_lean_token_budget",

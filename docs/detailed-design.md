@@ -365,6 +365,7 @@ cutfinder/
 - **硬约束**：全程只读编目与副本，不碰源文件、不渲染、不联网；素材须先入库。
 - **首要风险**：本地模型 function-calling 不收敛（Qwen3.6 上实测）——已退化为「分阶段受限调用」并设为默认：检索由 Director 用代码完成，再把紧凑素材清单交给模型结构化补全分镜表 JSON。
 - **按天 mini-agent**：每个拍摄日期跑一个 scoped 工具调用环——只给 `get_clip_detail`/`inspect_broll`/`emit_plan`，不给 `search_footage`（当天素材已确定性检索好喂进上下文）。开关 `cut_director_mode`（agent/staged，默认 agent）；含每日去重护栏 + round-cap 半程催收。
+- **失败日期与输出上限**：导演每次回复上限 `max_tokens=32768`（超时 600s）；`finish_reason=length` 按“被截断”报告而非空回复。某天生成失败时记入 `CutPlan.failed_days`（日期 + 简短原因），App 分镜表、Markdown 和已保存方案里标为“生成失败”，FCPXML 只导出成功的日期；再次生成该日期成功即移除标记。工具环回退原因写入日志和进度。单日内容超过一次回复上限时不分批。
 - **实时进度**：Director 把逐天/逐片段进度串与已完成日期的部分 plan 写进 store，原生 App 的 `CutplanModel` 轮询增量读取——已完成日期分镜先渲染。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
 - **审片 critic agent**（默认开 `cut_critic_enabled`）：全片拼好后跑一次 critic LLM 调用，只评主观质量（节奏松紧/叙事连贯/A-roll 主线与 B-roll 空镜配比），输出结构化修订意见。
@@ -576,6 +577,7 @@ CREATE TABLE cut_plans (
 | `worker_concurrency` | JSON / env | `1` | 顺序处理，尊重模型显存（由服务端负责换模型）|
 | `output_language` | JSON | `zh` | AI 简介/描述语言；字幕导出也沿用此值（zh=en）|
 | `ui_language` | JSON(机器全局) | `en` | 初剪导演内置 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 按实际显示的界面语言写入（启动时有变化才同步）|
+| `reasoning_effort` | JSON(机器全局) | `""` | 推理强度：空（默认，不发送）/`low`/`medium`/`high`。选定后所有 chat/completions 调用带 `reasoning_effort`、打开 thinking，并在各自 `max_tokens` 上追加 16384（thinking token 计入上限）；服务端以 400/422 拒绝该字段时直接报错，不重试。实测 OMLX 接受任意取值：`low` 思考量明显减少，`medium`/`high` 与默认几乎无差别 |
 | `subtitle_default_formats` | JSON | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|

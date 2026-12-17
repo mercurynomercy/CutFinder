@@ -95,6 +95,12 @@ struct SettingsView: View {
                                 prompt: Text(p.wrappedValue.OPENAI_API_KEY.isEmpty ? "sk-…" : "已配置（留空则保持不变）"))
                     TextField("文本模型（A-roll 简介）", text: p.TEXT_MODEL, prompt: Text("Qwen4-35B-A3B"))
                     TextField("视觉模型（B-roll 打标）", text: p.VISION_MODEL, prompt: Text("Qwen4-35B-A3B"))
+                    Picker("推理强度", selection: p.reasoning_effort) {
+                        Text("默认").tag("")
+                        Text(verbatim: "low").tag("low")
+                        Text(verbatim: "medium").tag("medium")
+                        Text(verbatim: "high").tag("high")
+                    }
                     HStack {
                         testResult
                         Spacer()
@@ -352,6 +358,7 @@ struct SettingsView: View {
             "vocal_separation": p.vocal_separation,
             "models_dir": p.models_dir,
             "ui_language": AppLanguage.backendCode,
+            "reasoning_effort": p.reasoning_effort,
             "OPENAI_BASE_URL": p.OPENAI_BASE_URL.trimmingCharacters(in: .whitespaces),
             "TEXT_MODEL": p.TEXT_MODEL.trimmingCharacters(in: .whitespaces),
             "VISION_MODEL": p.VISION_MODEL.trimmingCharacters(in: .whitespaces),
