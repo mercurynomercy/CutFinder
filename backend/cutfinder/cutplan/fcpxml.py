@@ -167,8 +167,12 @@ def _time(value: Fraction) -> str:
 
 
 def _clean(text: str) -> str:
-    """Drop characters XML 1.0 cannot carry."""
-    return "".join(c for c in text if c.isprintable() or c in "\t\n")
+    """A name Final Cut Pro accepts: no "/", ":" or line breaks, nothing XML 1.0 cannot carry.
+
+    FCP refuses the whole import otherwise ("the file name is invalid").
+    """
+    one_line = " ".join(text.replace("\t", " ").splitlines())
+    return "".join(c for c in one_line if c.isprintable()).translate(str.maketrans("/:", "--"))
 
 
 def _frame_range(shot: Shot, media: MediaInfo, seq_frame: Fraction) -> tuple[int, int]:

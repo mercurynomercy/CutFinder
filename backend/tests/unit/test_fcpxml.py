@@ -161,3 +161,18 @@ def test_missing_media_and_empty_plan_are_errors() -> None:
         build_fcpxml(CutPlan(shots=[_shot("/gone.mov", 0, 1)]), {}, "x")
     with pytest.raises(ValueError, match="empty"):
         build_fcpxml(CutPlan(), {}, "x")
+
+
+def test_names_have_no_characters_final_cut_rejects() -> None:
+    path = "/v/a:b\nc.MP4"  # ":" and newlines are legal in macOS file names
+    xml = build_fcpxml(
+        CutPlan(shots=[_shot(path, 0, 1, "07/30: 开场\r\n上午 下午")]),
+        {path: UHD},
+        "2026/07/30 ~ 2026/08/31\n2026-12-17 11.18.56",
+    )
+    root = ET.fromstring(xml.split("<!DOCTYPE fcpxml>\n", 1)[1])
+    names = [e.get("name") for e in root.iter() if e.tag in ("event", "project", "asset", "asset-clip")]
+    assert names == ["a-b c", "CutFinder", "2026-07-30 ~ 2026-08-31 2026-12-17 11.18.56", "a-b c"]
+    assert root.find(".//chapter-marker").get("value") == "07-30- 开场 上午 下午"  # type: ignore[union-attr]
+    # The media URL still points at the real file.
+    assert root.find(".//media-rep").get("src") == "file:///v/a%3Ab%0Ac.MP4"  # type: ignore[union-attr]
