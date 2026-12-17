@@ -263,7 +263,7 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
     spine = ET.SubElement(sequence, "spine")
 
     offset = Fraction(0)
-    chapters_seen: set[str] = set()
+    chapter = ""
     for shot in plan.shots:
         path = shot.clip_path or ""
         info = media[path]
@@ -288,8 +288,9 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
                 conform = ET.SubElement(element, "conform-rate", scaleEnabled="0")
                 if info.rate in _SRC_FRAME_RATES:
                     conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
-        if shot.chapter and shot.chapter not in chapters_seen:
-            chapters_seen.add(shot.chapter)
+        # On every change, not first sight: a 口播 topic can come back later.
+        if shot.chapter and shot.chapter != chapter:
+            chapter = shot.chapter
             # Marker time is in the clip's own (source) timeline.
             ET.SubElement(element, "chapter-marker", start=_time(start),
                           duration=_time(seq_frame), value=_clean(shot.chapter))

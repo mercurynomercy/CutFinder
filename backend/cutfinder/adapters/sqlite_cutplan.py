@@ -57,7 +57,6 @@ class SqliteCutSessionStore:
         # restart, which is fine — interrupted sessions are reset to idle anyway.
         self._progress: dict[int, str] = {}
         self._day_progress: dict[int, tuple[int, int]] = {}
-        self._asked: dict[int, set[str]] = {}
         self.execute_schema()
 
     def execute_schema(self) -> None:
@@ -145,13 +144,6 @@ class SqliteCutSessionStore:
         )
         self._conn.commit()
 
-    def get_asked(self, session_id: int) -> set[str]:
-        """In-memory only: only needs to survive one live conversation, not a restart."""
-        return set(self._asked.get(session_id, set()))
-
-    def mark_asked(self, session_id: int, field: str) -> None:
-        self._asked.setdefault(session_id, set()).add(field)
-
     def delete_session(self, session_id: int) -> None:
         c = self._conn.cursor()
         # Cascade explicitly (FK enforcement may be off on the connection).
@@ -161,7 +153,6 @@ class SqliteCutSessionStore:
         self._conn.commit()
         self._progress.pop(session_id, None)
         self._day_progress.pop(session_id, None)
-        self._asked.pop(session_id, None)
 
     def set_session_title(self, session_id: int, title: str) -> None:
         c = self._conn.cursor()

@@ -182,12 +182,12 @@ class PrefsOut(BaseModel):
     vocal_separation: bool = False
     cut_director_mode: str = "agent"
     cut_max_tool_rounds: int = 24
-    cut_vision_budget: int = 6
+    cut_vision_budget: int = 30
     cut_default_aspect_ratio: str = "16:9"
-    cut_critic_enabled: bool = False
+    cut_critic_enabled: bool = True
     cut_timeline_order: str = "strict"
-    cut_lean_token_budget: int = 50000
-    cut_staged_token_budget: int = 40000
+    cut_lean_token_budget: int = 200000
+    cut_staged_token_budget: int = 200000
 
 
 class SettingsOut(BaseModel):
@@ -272,6 +272,9 @@ class RoughCutRequestIn(BaseModel):
     target_max_s: Optional[float] = None
     aspect_ratio: Optional[str] = None
     style_notes: Optional[str] = None
+    video_type: Optional[Literal["vlog", "talking", "other"]] = None
+    type_description: Optional[str] = None
+    order: Optional[Literal["strict", "topic"]] = None
 
 
 class SendCutMessageRequest(BaseModel):

@@ -11,15 +11,21 @@ import json
 from typing import Any
 
 from ..config import AppConfig
-from ..ports.cutplan import AgentStep, ToolCall
+from ._reasoning import chat_limits, raise_if_effort_rejected
+from ..ports.cutplan import AgentStep, ToolCall, TruncatedReply
 
-# Bound HTTP calls to the OpenAI-compatible server so a hung model server can't stall a cut-plan turn
-# forever. Larger window than the per-clip pipeline: the director generates up
-# to ~4096 tokens per round. A stuck request times out, is retried, then errors.
-_REQUEST_TIMEOUT_S = 180.0
+# Bound HTTP calls to the OpenAI-compatible server so a hung model server can't
+# stall a cut-plan turn forever. A full-length reply takes about 5.5 minutes at
+# ~100 tokens/s. A stuck request times out, is retried, then errors.
+_REQUEST_TIMEOUT_S = 600.0
+
+# Room for one day's whole shot list: about 90 tokens a shot with its reasons,
+# plus the model's thinking, so 200+ shots fit. A reply that still overflows is
+# raised as TruncatedReply.
+_MAX_TOKENS = 32768
 
 
-def _first_choice(response: Any) -> Any:
+def _first_choice(response: Any, max_tokens: int) -> Any:
     """``response.choices[0]``, or a clear error when the server sent none.
 
     A server can answer HTTP 200 with an ``{"error": ...}`` body instead of a
@@ -28,10 +34,13 @@ def _first_choice(response: Any) -> Any:
     parses that into a response whose ``choices`` is ``None``.
     """
     if not response.choices:
-        raise RuntimeError(
-            f"the OpenAI-compatible server returned no choices: {getattr(response, 'error', None)}"
-        )
-    return response.choices[0]
+        error = getattr(response, "error", None)
+        kind = TruncatedReply if "incomplete_tool_call" in str(error) else RuntimeError
+        raise kind(f"the OpenAI-compatible server returned no choices: {error}")
+    choice = response.choices[0]
+    if getattr(choice, "finish_reason", None) == "length":
+        raise TruncatedReply(f"reply truncated at max_tokens={max_tokens} (finish_reason=length)")
+    return choice
 
 
 class OpenAIAgentClient:
@@ -60,11 +69,8 @@ class OpenAIAgentClient:
                     messages=messages,
                     tools=tools,
                     tool_choice="auto",
-                    # Must fit a whole day's emit_plan call: a truncated tool
-                    # call is unrecoverable, so the server errors instead.
-                    max_tokens=4096,
                     temperature=0.7,
-                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                    **chat_limits(self._config, _MAX_TOKENS),
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -73,13 +79,15 @@ class OpenAIAgentClient:
                     ) from e
                 continue
             except Exception as e:  # noqa: BLE001 — retry unexpected LLM errors
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"agent request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}"
                     ) from e
                 continue
 
-            msg = _first_choice(response).message
+            limit = chat_limits(self._config, _MAX_TOKENS)["max_tokens"]
+            msg = _first_choice(response, limit).message
             tool_calls: list[ToolCall] = []
             for tc in (msg.tool_calls or []):
                 try:
@@ -144,14 +152,10 @@ class OpenAIAgentClient:
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=messages,  # type: ignore[arg-type]
-                    # Staged generation runs one call per shooting date, so one
-                    # day's shot list is small; this cap is generous for that yet
-                    # stops a runaway model from looping for minutes on one call.
-                    max_tokens=8192,
                     # Low temperature → more deterministic, less likely to fall
                     # into a repetition loop while emitting structured JSON.
                     temperature=0.3,
-                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                    **chat_limits(self._config, _MAX_TOKENS),
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -160,12 +164,14 @@ class OpenAIAgentClient:
                     ) from e
                 continue
             except Exception as e:  # noqa: BLE001
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}"
                     ) from e
                 continue
 
-            return _first_choice(response).message.content or ""
+            limit = chat_limits(self._config, _MAX_TOKENS)["max_tokens"]
+            return _first_choice(response, limit).message.content or ""
 
         raise RuntimeError("agent returned no completion after retries")

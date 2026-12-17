@@ -43,6 +43,9 @@ _GLOBAL_PREF_KEYS = (
     "qwen_asr_model",
     "qwen_aligner_model",
     "qwen_max_chunk_s",
+    # low / medium / high reasoning effort on model calls ("" = not sent); it
+    # belongs with the machine-global model server settings.
+    "reasoning_effort",
     # UI language is per-device (not per-library) — one setting for the whole machine.
     "ui_language",
     # Where Whisper / Qwen / Demucs weights are stored ("" = MODELS_DIR).
@@ -211,30 +214,6 @@ def save_global_prefs(updates: dict[str, Any]) -> None:
     _write_global_file(data)
 
 
-_CUT_DIRECTOR_PROMPT_KEY = "cut_director_prompt"
-
-
-def load_cut_director_prompt() -> str | None:
-    """Return the user's custom rough-cut director prompt, or ``None``.
-
-    ``None`` means "no override — use the built-in default"; the director falls
-    back to :data:`~cutfinder.cutplan.director.DEFAULT_CUT_DIRECTOR_PROMPT`.
-    """
-    data = _read_global_file()
-    value = data.get(_CUT_DIRECTOR_PROMPT_KEY)
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def save_cut_director_prompt(prompt: str | None) -> None:
-    """Persist a custom director prompt (``None``/blank resets to the default)."""
-    data = _read_global_file()
-    if prompt and prompt.strip():
-        data[_CUT_DIRECTOR_PROMPT_KEY] = prompt
-    else:
-        data.pop(_CUT_DIRECTOR_PROMPT_KEY, None)
-    _write_global_file(data)
-
-
 def resolve_env() -> EnvSettings:
     """Resolve OpenAI-compatible server config, layering all sources.
 
@@ -295,6 +274,7 @@ class Prefs(BaseModel, frozen=True):
     output_language: Literal["zh", "en"] = "zh"
     # UI interface language — per-device (one value for the whole machine). Drives
     # which default director prompt is shown and used, as well as progress messages.
+    reasoning_effort: Literal["", "low", "medium", "high"] = ""  # "" = server default
     ui_language: Literal["en", "zh"] = "en"
     # Keyframe recommendation: max ranked cut/frame suggestions per clip, and
     # whether to auto-queue a keyframes job after each scan completes.
@@ -316,17 +296,16 @@ class Prefs(BaseModel, frozen=True):
     # Max live inspect_broll (vision model) calls per generation; 0 = unlimited.
     # Tunable because live frame inspection adds latency — weak machines should
     # cap it, strong machines can open it up.
-    cut_vision_budget: int = Field(default=6, ge=0)
+    cut_vision_budget: int = Field(default=30, ge=0)
     # Default aspect ratio when the user doesn't state one in chat.
     cut_default_aspect_ratio: str = "16:9"
-    # Off by default: after assembling the plan, run one extra critic LLM pass
+    # On by default: after assembling the plan, run one extra critic LLM pass
     # that judges subjective quality (rhythm/narrative/A-B balance) and re-does
-    # the dates it flags. Costs one more LLM call + the flagged days' redo, so
-    # the user opts in. See task 28 Part B.
-    cut_critic_enabled: bool = False
-    # Shot order within a day: "strict" = A-roll must follow capture time (the
-    # director also re-sorts it deterministically); "free" = the model may
-    # reorder by narrative/theme.
+    # the dates it flags. Costs one more LLM call + the flagged days' redo.
+    # See task 28 Part B.
+    cut_critic_enabled: bool = True
+    # No longer read: shot order now comes with each request (RoughCutRequest.order).
+    # Kept so saving settings doesn't drop the value from an existing config.json.
     cut_timeline_order: Literal["strict", "free"] = "strict"
     # Per-shooting-date catalog size caps (characters), fed to the day generator.
     # The Qwen4 model's context window is large, so these are generous on
@@ -334,8 +313,9 @@ class Prefs(BaseModel, frozen=True):
     # Counted as real tokens (via the server's /messages/count_tokens), not characters.
     # lean = agent mode (one short line per clip, transcripts fetched on demand);
     # staged = fast mode (台词 inlined since it has no tools, so it fills faster).
-    cut_lean_token_budget: int = Field(default=50000, ge=1000, le=200000)
-    cut_staged_token_budget: int = Field(default=40000, ge=1000, le=200000)
+    # The staged cap also bounds agent mode's per-day fallback.
+    cut_lean_token_budget: int = Field(default=200000, ge=1000, le=200000)
+    cut_staged_token_budget: int = Field(default=200000, ge=1000, le=200000)
     # Folder for downloaded speech/separation weights (machine-global; "" =
     # the built-in MODELS_DIR). See models_root().
     models_dir: str = ""

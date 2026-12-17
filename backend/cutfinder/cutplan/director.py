@@ -21,23 +21,32 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+from ..adapters._reasoning import ReasoningEffortRejected
 from ..domain.models import (
     ChatMessage,
     ClipDetail,
     CutPlan,
+    FailedDay,
     PendingClarification,
     RoughCutRequest,
     Shot,
 )
 from ..localdate import local_day, local_stamp
-from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient
+from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient, TruncatedReply
 from .prompts import (
+    CRITIC_STYLE_HEADER,
     CRITIC_SYSTEM_PROMPT_EN,
+    CRITIC_SYSTEM_PROMPT_OTHER_EN,
+    CRITIC_SYSTEM_PROMPT_OTHER_ZH,
+    CRITIC_SYSTEM_PROMPT_TALKING_EN,
+    CRITIC_SYSTEM_PROMPT_TALKING_ZH,
     CRITIC_SYSTEM_PROMPT_ZH,
     DAY_TOOLS,
-    DEFAULT_CUT_DIRECTOR_PROMPT_EN,
-    DEFAULT_CUT_DIRECTOR_PROMPT_ZH,
+    DIRECTOR_PROMPT_EN,
+    DIRECTOR_PROMPT_ZH,
     TOOLS,
+    TYPE_PROMPTS_EN,
+    TYPE_PROMPTS_ZH,
     message,
 )
 
@@ -71,7 +80,6 @@ class CutDirector:
         max_tool_rounds: int = 24,
         vision_budget: int = 6,
         critic_enabled: bool = False,
-        timeline_order: str = "strict",
         lean_token_budget: int = 50000,
         staged_token_budget: int = 40000,
         ui_language: str = "zh",
@@ -83,7 +91,6 @@ class CutDirector:
         self._max_tool_rounds = max(1, max_tool_rounds)
         self._vision_budget = max(0, vision_budget)
         self._critic_enabled = critic_enabled
-        self._timeline_order = timeline_order
         self._lean_token_budget = lean_token_budget
         self._staged_token_budget = staged_token_budget
         self._ui_language = ui_language
@@ -92,15 +99,32 @@ class CutDirector:
         """Look up a bilingual message for the current UI language."""
         return message(key, self._ui_language, **kw)
 
-    def _default_prompt(self) -> str:
-        """Return the default director prompt matching *ui_language*."""
-        return (DEFAULT_CUT_DIRECTOR_PROMPT_EN if self._ui_language == "en"
-                else DEFAULT_CUT_DIRECTOR_PROMPT_ZH)
+    def _type_prompt(self, request: RoughCutRequest) -> str:
+        """The cutting style for the request's video type."""
+        table = TYPE_PROMPTS_EN if self._ui_language == "en" else TYPE_PROMPTS_ZH
+        description = request.type_description.strip() or self._t("description_fallback")
+        return table[request.video_type or "vlog"].replace("{description}", description)
 
-    def _critic_system_prompt(self) -> str:
-        """Return the critic system prompt matching *ui_language*."""
-        return (CRITIC_SYSTEM_PROMPT_EN if self._ui_language == "en"
-                else CRITIC_SYSTEM_PROMPT_ZH)
+    def _critic_system_prompt(self, request: RoughCutRequest) -> str:
+        """Critic prompt for the video type, followed by that type's cutting style."""
+        en = self._ui_language == "en"
+        base = {
+            "talking": (CRITIC_SYSTEM_PROMPT_TALKING_ZH, CRITIC_SYSTEM_PROMPT_TALKING_EN),
+            "other": (CRITIC_SYSTEM_PROMPT_OTHER_ZH, CRITIC_SYSTEM_PROMPT_OTHER_EN),
+        }.get(request.video_type or "", (CRITIC_SYSTEM_PROMPT_ZH, CRITIC_SYSTEM_PROMPT_EN))[en]
+        header = CRITIC_STYLE_HEADER["en" if en else "zh"]
+        return f"{base}\n\n{header}{self._type_prompt(request)}"
+
+    def _footage(self, request: RoughCutRequest) -> list[Any]:
+        """The clips this request may cut from: date scope, then video type."""
+        clips = self._retriever.search_footage(
+            date_from=request.date_from, date_to=request.date_to,
+        )
+        if request.dates:
+            clips = [b for b in clips if local_day(b.capture_time) in request.dates]
+        if _is_talking(request) and not request.include_broll:
+            clips = [b for b in clips if b.roll == "a"]
+        return list(clips)
 
     # ── staged generation (primary path; reliable on local models) ──
 
@@ -132,14 +156,13 @@ class CutDirector:
         progress = on_progress or (lambda _s: None)
         partial = on_partial or (lambda _p: None)
         day_cb = on_day or (lambda _i, _n: None)
-        lang = self._ui_language
 
         progress(self._t("searching_footage"))
-        clips = self._retriever.search_footage(
-            date_from=request.date_from, date_to=request.date_to,
-        )
+        clips = self._footage(request)
         if not clips:
-            return CutDirectorResult(self._t("no_footage_in_range"), None)
+            talking_only = _is_talking(request) and not request.include_broll
+            key = "no_speech_in_range" if talking_only else "no_footage_in_range"
+            return CutDirectorResult(self._t(key), None)
 
         groups: dict[str, list[Any]] = defaultdict(list)
         no_date = self._t("no_date")
@@ -164,19 +187,18 @@ class CutDirector:
         # (possibly narrowed) range **merges** them over the existing timeline
         # instead of replacing the whole thing (task 28 Part A). flatten() then
         # re-orders by date so the merged plan stays a clean timeline.
-        merged: dict[str, list[dict[str, Any]]] = self._seed_merged(prior_plan, no_date)
+        merged: dict[str, list[dict[str, Any]]] = self._seed_merged(prior_plan, no_date, request)
 
         notes: list[str] = []
         n_days = len(dates)
-        pending, failed, vision_used = self._run_remaining_days(
+        failed = _seed_failed(prior_plan)
+        pending, vision_used = self._run_remaining_days(
             request, history, user_text, dates, groups, per_day, cache, merged, vision_used, notes,
+            failed,
             start_idx=1, n_days=n_days, progress=progress, partial=partial, day_cb=day_cb,
         )
         if pending is not None:
             return CutDirectorResult(pending.question, None, pending=pending)
-
-        if not self._flatten(merged):
-            return CutDirectorResult(self._t("generation_failed"), None)
 
         # Part B (task 28): an optional one-round critic over the assembled plan,
         # re-doing the dates it flags through the same per-day merge mechanism.
@@ -186,16 +208,7 @@ class CutDirector:
                 vision_used, notes, progress, partial,
             )
 
-        plan = self._build_plan(
-            {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-        )
-        if not plan.shots:
-            return CutDirectorResult(self._t("no_clips_selected"), None)
-        text = self._t("shotlist_generated")
-        if failed:
-            sep = "、" if lang == "zh" else ", "
-            text += self._t("dates_skipped", dates=sep.join(failed))
-        return CutDirectorResult(text, plan)
+        return self._final_result(request, merged, failed, notes, cache)
 
     def resume_day(
         self,
@@ -252,7 +265,7 @@ class CutDirector:
             lambda _s: None,  # per-clip step text isn't surfaced on resume (no on_step wired yet)
         )
 
-        merged = self._seed_merged(prior_plan, no_date)
+        merged = self._seed_merged(prior_plan, no_date, request)
         if pending is not None:
             pending = pending.model_copy(update={"resume_state": {
                 **pending.resume_state,
@@ -267,19 +280,17 @@ class CutDirector:
             }})
             return CutDirectorResult(pending.question, None, pending=pending)
 
-        failed: list[str] = []
+        failed = _seed_failed(prior_plan)
         # Fetch the day's own clip pool up front (also needed by the fallback
         # below) so shots can be validated against it — a hallucinated
         # clip_id from another shooting date must not leak into this day's
         # chapter (see _normalize_day).
         resumed_day_clips = [
-            b for b in self._retriever.search_footage(
-                date_from=request.date_from, date_to=request.date_to,
-            )
+            b for b in self._footage(request)
             if (local_day(getattr(b, "capture_time", None)) or no_date) == day
         ]
         resumed_day_clips.sort(key=lambda b: (getattr(b, "capture_time", None) or ""))
-        day_dicts = self._normalize_day(day_shots, day, resumed_day_clips)
+        day_dicts = self._normalize_day(day_shots, day, resumed_day_clips, request)
         if not day_dicts:
             # The resumed day's tool loop didn't converge to emit_plan (the
             # ask_user-pause case already returned above) — fall back to one
@@ -293,26 +304,22 @@ class CutDirector:
                     request, resumed_history, resumed_user_text, day, full, per_day,
                     findings=findings,
                 )
-                day_dicts = self._normalize_day(day_shots, day, resumed_day_clips)
-            if not day_dicts:
-                logger.warning(
-                    "cutplan: date %s produced no valid shots (%d clips, resumed day)",
-                    day, len(resumed_day_clips),
-                )
-                failed.append(day)
-
+                day_dicts = self._normalize_day(day_shots, day, resumed_day_clips, request)
         if day_dicts:
             merged[day] = day_dicts
+            failed.pop(day, None)
             if day_note:
                 notes.append(day_note)
-            partial(self._build_plan(
-                {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-            ))
+        elif day not in merged:
+            self._mark_failed(
+                failed, day, len(resumed_day_clips), day_note if day_shots is None else "",
+            )
+        partial(self._plan_so_far(request, merged, failed, notes, cache))
 
         remaining = [str(d) for d in resume_state.get("remaining_dates", [])]
         all_groups: dict[str, list[Any]] = {}
         if remaining or self._critic_enabled:
-            clips = self._retriever.search_footage(date_from=request.date_from, date_to=request.date_to)
+            clips = self._footage(request)
             for b in clips:
                 d = local_day(getattr(b, "capture_time", None)) or no_date
                 all_groups.setdefault(d, []).append(b)
@@ -320,21 +327,18 @@ class CutDirector:
                 day_clips.sort(key=lambda b: (getattr(b, "capture_time", None) or ""))
         if remaining:
             groups = {d: all_groups[d] for d in remaining if d in all_groups}
-            missing = [d for d in remaining if d not in groups]
-            failed.extend(missing)
+            for missing in remaining:
+                if missing not in groups and missing not in merged:
+                    self._mark_failed(failed, missing, 0, "")
             if groups:
-                pending2, failed2, vision_used = self._run_remaining_days(
+                pending2, vision_used = self._run_remaining_days(
                     request, resumed_history, resumed_user_text, list(groups.keys()), groups,
-                    per_day, cache, merged, vision_used, notes,
+                    per_day, cache, merged, vision_used, notes, failed,
                     start_idx=day_idx + 1, n_days=n_days, progress=progress, partial=partial,
                     day_cb=day_cb,
                 )
                 if pending2 is not None:
                     return CutDirectorResult(pending2.question, None, pending=pending2)
-                failed.extend(failed2)
-
-        if not self._flatten(merged):
-            return CutDirectorResult(self._t("generation_failed"), None)
 
         # Same optional critic round as generate(), so a turn that paused on
         # ask_user still gets reviewed once it finishes.
@@ -344,16 +348,43 @@ class CutDirector:
                 cache, vision_used, notes, progress, partial,
             )
 
-        plan = self._build_plan(
+        return self._final_result(request, merged, failed, notes, cache)
+
+    def _plan_so_far(
+        self, request: RoughCutRequest, merged: dict[str, list[dict[str, Any]]],
+        failed: dict[str, str], notes: list[str], cache: dict[int, ClipDetail],
+    ) -> CutPlan:
+        return self._build_plan(
             {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-        )
+        ).model_copy(update={
+            "failed_days": [FailedDay(date=d, reason=failed[d]) for d in sorted(failed)],
+        })
+
+    def _final_result(
+        self, request: RoughCutRequest, merged: dict[str, list[dict[str, Any]]],
+        failed: dict[str, str], notes: list[str], cache: dict[int, ClipDetail],
+    ) -> CutDirectorResult:
+        plan = self._plan_so_far(request, merged, failed, notes, cache)
         if not plan.shots:
+            if failed:
+                return CutDirectorResult(self._t("generation_failed"), plan)
             return CutDirectorResult(self._t("no_clips_selected"), None)
         text = self._t("shotlist_generated")
         if failed:
             sep = "、" if self._ui_language == "zh" else ", "
-            text += self._t("dates_skipped", dates=sep.join(failed))
+            text += self._t("dates_skipped", dates=sep.join(sorted(failed)))
         return CutDirectorResult(text, plan)
+
+    def _mark_failed(self, failed: dict[str, str], day: str, clips: int, reason: str) -> None:
+        failed[day] = reason or self._t("fail_no_shots")
+        logger.warning(
+            "cutplan: date %s produced no valid shots (%d clips): %s", day, clips, failed[day],
+        )
+
+    def _error_reason(self, exc: Exception) -> str:
+        if isinstance(exc, TruncatedReply):
+            return self._t("fail_truncated")
+        return self._t("fail_error", error=str(exc)[:80])
 
     # ── per-day generation + merge helpers (task 26/28) ──────────────
 
@@ -378,6 +409,9 @@ class CutDirector:
         over the **full** catalog when it doesn't converge — *unless* the day
         paused on ``ask_user``, in which case it must NOT fall back (the
         conversation is waiting on the user, not stuck).
+
+        When shots is ``None`` without a pause, the day failed and *note* holds
+        the short reason.
         """
         day_shots: list[dict[str, Any]] | None = None
         day_note = ""
@@ -406,8 +440,10 @@ class CutDirector:
 
     def _normalize_day(
         self, day_shots: list[dict[str, Any]] | None, day: str, clips: list[Any],
+        request: RoughCutRequest,
     ) -> list[dict[str, Any]]:
-        """Keep the dict shots for *day*, forcing chapter to the shooting date.
+        """Keep the dict shots for *day*, forcing chapter to the shooting date
+        (口播 keeps the model's topic chapter instead).
 
         Drops any shot whose ``clip_id`` isn't among *clips* (the day's own
         retrieved clips) — a hallucinated id from another shooting date would
@@ -416,11 +452,16 @@ class CutDirector:
         """
         by_id = {b.clip_id: b for b in clips}
         out: list[dict[str, Any]] = []
+        topic = day
         for item in day_shots or []:
             if isinstance(item, dict) and _as_int(item.get("clip_id")) in by_id:
-                item["chapter"] = day
+                if _is_talking(request):
+                    topic = str(item.get("chapter") or "").strip() or topic
+                    item["chapter"] = topic
+                else:
+                    item["chapter"] = day
                 out.append(item)
-        if self._timeline_order == "strict":
+        if _order(request) == "strict":
             out = _sort_a_roll_by_capture(out, by_id)
         return out
 
@@ -436,23 +477,21 @@ class CutDirector:
         merged: dict[str, list[dict[str, Any]]],
         vision_used: int,
         notes: list[str],
+        failed: dict[str, str],
         *,
         start_idx: int,
         n_days: int,
         progress: Callable[[str], None],
         partial: Callable[[CutPlan], None],
         day_cb: Callable[[int, int], None],
-    ) -> tuple[PendingClarification | None, list[str], int]:
+    ) -> tuple[PendingClarification | None, int]:
         """Generate ``dates``, merging each day's shots into *merged*/*notes* in place.
 
         *start_idx* is the 1-based progress index of ``dates[0]`` (so a resumed
         turn's remaining dates keep counting from where the paused day left
-        off, not from 1). Returns ``(pending, failed_dates, vision_used)``:
-        ``pending`` is set and ``failed_dates`` is empty if a day paused on
-        ask_user; otherwise ``pending`` is None and ``failed_dates`` lists dates
-        that produced nothing.
+        off, not from 1). Returns ``(pending, vision_used)``: ``pending`` is set
+        if a day paused on ask_user. *failed* (date → reason) is updated in place.
         """
-        failed: list[str] = []
         for offset, day in enumerate(dates):
             idx = start_idx + offset
             day_cb(idx, n_days)
@@ -484,30 +523,28 @@ class CutDirector:
                     "history": [m.model_dump() for m in history],
                     "user_text": user_text,
                 }})
-                return pending, [], vision_used
-            day_dicts = self._normalize_day(day_shots, day, groups[day])
+                return pending, vision_used
+            day_dicts = self._normalize_day(day_shots, day, groups[day], request)
             if not day_dicts:
                 # No fresh shots this turn. Keep the prior version of the day if we
                 # have one — refine must not drop unrelated dates; only report a
                 # date as "skipped" when there was nothing to fall back on.
                 if day not in merged:
-                    logger.warning(
-                        "cutplan: date %s produced no valid shots (%d clips)",
-                        day, len(groups[day]),
+                    self._mark_failed(
+                        failed, day, len(groups[day]), day_note if day_shots is None else "",
                     )
-                    failed.append(day)
+                    partial(self._plan_so_far(request, merged, failed, notes, cache))
                 continue
             merged[day] = day_dicts  # success → overwrite just this day
+            failed.pop(day, None)
             if day_note:
                 notes.append(day_note)
             # Surface completed dates immediately: emit the cumulative plan so the
             # UI can render finished days while the remaining ones generate.
             total_shots = sum(len(v) for v in merged.values())
             progress(self._t("day_done", idx=idx, n=n_days, day=day, shots=total_shots))
-            partial(self._build_plan(
-                {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-            ))
-        return None, failed, vision_used
+            partial(self._plan_so_far(request, merged, failed, notes, cache))
+        return None, vision_used
 
     @staticmethod
     def _salvage_plan(content: str | None) -> list[dict[str, Any]] | None:
@@ -533,13 +570,20 @@ class CutDirector:
         return out
 
     def _seed_merged(
-        self, prior_plan: CutPlan | None, no_date: str,
+        self, prior_plan: CutPlan | None, no_date: str, request: RoughCutRequest,
     ) -> dict[str, list[dict[str, Any]]]:
         """Seed the day→shots merge dict from a prior plan (refine / resume base)."""
         merged: dict[str, list[dict[str, Any]]] = {}
         if prior_plan is not None:
+            speech_only = _is_talking(request) and not request.include_broll
             for shot in prior_plan.shots:
-                key = shot.chapter or shot.clip_date or no_date
+                if speech_only and shot.roll != "a":
+                    continue
+                # 口播 chapters are topics, so only the date can key the day.
+                if prior_plan.video_type == "talking":
+                    key = shot.clip_date or no_date
+                else:
+                    key = shot.chapter or shot.clip_date or no_date
                 merged.setdefault(key, []).append(self._shot_to_dict(shot))
         return merged
 
@@ -578,7 +622,7 @@ class CutDirector:
         footage, leaves the plan untouched. Returns the updated vision budget.
         """
         progress(self._t("reviewing_cut"))
-        for rev in self._critique(merged):
+        for rev in self._critique(merged, request):
             day = str(rev.get("date") or "")
             # Only act on dates we still have footage (and a chapter) for.
             if day not in merged or day not in groups:
@@ -596,7 +640,7 @@ class CutDirector:
             # design). A day that would have paused is simply treated like a
             # failed redo: keep the original day's plan, since `day_shots` is
             # None either way.
-            day_dicts = self._normalize_day(day_shots, day, groups[day])
+            day_dicts = self._normalize_day(day_shots, day, groups[day], request)
             if not day_dicts:
                 continue  # redo failed → keep the original day
             merged[day] = day_dicts
@@ -608,14 +652,14 @@ class CutDirector:
         return vision_used
 
     def _critique(
-        self, merged: dict[str, list[dict[str, Any]]],
+        self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest,
     ) -> list[dict[str, Any]]:
         """Ask the text model to flag subjective issues by shooting date."""
         from ..adapters._jsonparse import parse_json_object
 
         messages = [
-            {"role": "system", "content": self._critic_system_prompt()},
-            {"role": "user", "content": self._plan_digest(merged)},
+            {"role": "system", "content": self._critic_system_prompt(request)},
+            {"role": "user", "content": self._plan_digest(merged, request)},
         ]
         try:
             raw = self._llm.complete(messages)
@@ -630,7 +674,9 @@ class CutDirector:
             return []
         return [r for r in revisions if isinstance(r, dict) and r.get("date")]
 
-    def _plan_digest(self, merged: dict[str, list[dict[str, Any]]]) -> str:
+    def _plan_digest(
+        self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest,
+    ) -> str:
         """Compact per-date shot summary the critic reviews (no timecodes math)."""
         lines = [self._t("digest_header")]
         for day in sorted(merged):
@@ -640,7 +686,8 @@ class CutDirector:
                 roll = str(s.get("roll") or "")
                 content = str(s.get("content") or "").replace("\n", " ")[:40]
                 lines.append(f"  {i}. {roll}-roll {dur:.0f}s {content}")
-        lines.append(self._t("digest_footer"))
+        suffix = {"talking": "_talking", "other": "_other"}.get(request.video_type or "", "")
+        lines.append(self._t(f"digest_footer{suffix}"))
         return "\n".join(lines)
 
     def _day_messages(
@@ -663,7 +710,9 @@ class CutDirector:
                 messages.append({"role": m.role, "content": m.content})
         messages.append({
             "role": "user",
-            "content": self._day_user_prompt(user_text, day, context, per_day, agent=agent),
+            "content": self._day_user_prompt(
+                user_text, day, context, per_day, agent=agent, request=request,
+            ),
         })
         return messages
 
@@ -677,7 +726,7 @@ class CutDirector:
         per_day: tuple[float, float] | None,
         findings: dict[int, str] | None = None,
     ) -> tuple[list[dict[str, Any]] | None, str]:
-        """One structured-JSON completion for a day → (shots, note) or (None, "").
+        """One structured-JSON completion for a day → (shots, note) or (None, reason).
 
         *findings* (clip_id → B-roll vision description) carries over the agent's
         on-the-spot ``inspect_broll`` look-ups when this runs as a fallback, so
@@ -695,10 +744,18 @@ class CutDirector:
                 "role": "system",
                 "content": self._t("inspected_findings_header") + block,
             })
-        raw = self._llm.complete(messages)
-        data = parse_json_object(raw) if raw else None
+        try:
+            raw = self._llm.complete(messages)
+        except ReasoningEffortRejected:
+            raise
+        except Exception as exc:  # noqa: BLE001 — one day's error must not abort the turn
+            logger.warning("cutplan: generation failed for %s", day, exc_info=True)
+            return None, self._error_reason(exc)
+        if not (raw or "").strip():
+            return None, self._t("fail_empty")
+        data = parse_json_object(raw)
         if not isinstance(data, dict) or not isinstance(data.get("shots"), list):
-            return None, ""
+            return None, self._t("fail_unparseable")
         shots = [s for s in data["shots"] if isinstance(s, dict)]
         return shots, str(data.get("note") or "")
 
@@ -755,11 +812,13 @@ class CutDirector:
         for round_i in range(start_round, self._max_tool_rounds):
             try:
                 step = self._llm.run(messages, DAY_TOOLS)
-            except Exception:  # noqa: BLE001 — one day's agent error must not abort the turn
+            except ReasoningEffortRejected:
+                raise  # every day would fail the same way
+            except Exception as exc:  # noqa: BLE001 — one day's agent error must not abort the turn
                 # e.g. the server rejected a truncated emit_plan. Treat it as
                 # non-convergence so the caller falls back to staged JSON for
                 # this day and the remaining dates still get generated.
-                logger.warning("cutplan: tool loop failed for %s", day, exc_info=True)
+                self._fell_back(day, self._error_reason(exc), step_cb, exc_info=True)
                 return None, "", vision_used, findings, None
             if not step.tool_calls:
                 # Model replied in prose instead of calling a tool. Don't bail on
@@ -777,6 +836,8 @@ class CutDirector:
                 reply = (step.content or "").strip().replace("\n", " ") or "（空回复）"
                 step_cb(self._t("director_replied_text", reply=reply[:60]))
                 if prose_nudged:
+                    why = "fail_prose" if (step.content or "").strip() else "fail_empty"
+                    self._fell_back(day, self._t(why), step_cb)
                     return None, "", vision_used, findings, None
                 prose_nudged = True
                 messages.append({"role": "assistant", "content": step.content})
@@ -890,7 +951,14 @@ class CutDirector:
                     "content": self._t("nudge_emit_now_day"),
                 })
 
+        self._fell_back(day, self._t("fail_rounds"), step_cb)
         return None, "", vision_used, findings, None
+
+    def _fell_back(
+        self, day: str, reason: str, step_cb: Callable[[str], None], *, exc_info: bool = False,
+    ) -> None:
+        logger.warning("cutplan: tool loop fell back for %s: %s", day, reason, exc_info=exc_info)
+        step_cb(self._t("loop_fell_back", reason=reason))
 
     @staticmethod
     def _per_day_target(
@@ -903,17 +971,24 @@ class CutDirector:
 
     def _day_user_prompt(
         self, user_text: str, day: str, context: str, per_day: tuple[float, float] | None,
-        *, agent: bool = False,
+        *, agent: bool = False, request: RoughCutRequest,
     ) -> str:
+        talking = _is_talking(request)
+        suffix = "_talking" if talking else ""
         if per_day is not None:
             budget = self._t("day_budget", lo=per_day[0] / 60, hi=per_day[1] / 60)
         else:
             budget = ""
-        head = self._t("day_prompt_head", user_text=user_text, day=day, budget=budget, context=context)
-        head += self._t("order_free" if self._timeline_order == "free" else "order_strict")
+        head = self._t(
+            f"day_prompt_head{suffix}", user_text=user_text, day=day, budget=budget, context=context,
+        )
+        if _order(request) == "topic":
+            head += self._t("order_free")
+        else:
+            head += self._t("order_strict_talking" if talking and not request.include_broll else "order_strict")
         if agent:
             return head + self._t("day_prompt_agent_tail")
-        return head + self._t("day_prompt_json_tail")
+        return head + self._t(f"day_prompt_json_tail{suffix}")
 
     def _build_context(
         self, clips: list[Any], cache: dict[int, ClipDetail], token_budget: int = 8000,
@@ -975,23 +1050,22 @@ class CutDirector:
             used += len(line)
         return "\n".join(kept)
 
-    def _staged_system_prompt(self, request: RoughCutRequest) -> str:
-        from ..config import load_cut_director_prompt
+    def _target_text(self, request: RoughCutRequest) -> str:
+        if request.target_min_s is None or request.target_max_s is None:
+            return ""
+        lo, hi = (f"{round(s / 60, 1):g}" for s in (request.target_min_s, request.target_max_s))
+        return self._t("target_duration", span=lo if lo == hi else f"{lo}–{hi}")
 
-        template = load_cut_director_prompt() or self._default_prompt()
-        if request.target_min_s is not None and request.target_max_s is not None:
-            target = self._t("target_duration", lo=request.target_min_s / 60, hi=request.target_max_s / 60)
-        else:
-            target = ""
-        style_fallback = self._t("style_fallback")
-        # Plain replace (not str.format) so stray braces in a custom prompt can't
-        # raise; unknown placeholders are simply left as-is.
-        return (
-            template
+    def _staged_system_prompt(self, request: RoughCutRequest) -> str:
+        common = DIRECTOR_PROMPT_EN if self._ui_language == "en" else DIRECTOR_PROMPT_ZH
+        # Plain replace (not str.format): the user's own text may contain braces.
+        common = (
+            common
             .replace("{aspect}", request.aspect_ratio)
-            .replace("{target}", target)
-            .replace("{style}", request.style_notes or style_fallback)
+            .replace("{target}", self._target_text(request))
+            .replace("{style}", request.style_notes or self._t("style_fallback"))
         )
+        return f"{common}\n\n{self._type_prompt(request)}"
 
     # ── public entry (autonomous tool loop; advanced/experimental) ──
 
@@ -1211,6 +1285,7 @@ class CutDirector:
             target_max_s=request.target_max_s,
             within_target=within,
             note=note,
+            video_type=request.video_type or "vlog",
         )
 
     @staticmethod
@@ -1230,9 +1305,7 @@ class CutDirector:
 
 
     def _system_prompt(self, request: RoughCutRequest) -> str:
-        target = ""
-        if request.target_min_s is not None and request.target_max_s is not None:
-            target = self._t("target_duration", lo=request.target_min_s / 60, hi=request.target_max_s / 60)
+        target = self._target_text(request)
         date_range = ""
         if request.date_from or request.date_to:
             unlimited = "不限" if self._ui_language == "zh" else "unlimited"
@@ -1250,6 +1323,22 @@ class CutDirector:
 
 
 # ── small parse helpers ──────────────────────────────────────────
+
+def _seed_failed(prior_plan: CutPlan | None) -> dict[str, str]:
+    """date → reason for the days still marked failed in *prior_plan*."""
+    return {f.date: f.reason for f in prior_plan.failed_days} if prior_plan else {}
+
+
+def _is_talking(request: RoughCutRequest) -> bool:
+    return request.video_type == "talking"
+
+
+def _order(request: RoughCutRequest) -> str:
+    """Effective shot order within a day; a vlog is always in shooting order."""
+    if request.video_type in (None, "vlog"):
+        return "strict"
+    return request.order or ("topic" if request.video_type == "talking" else "strict")
+
 
 def _as_int(value: Any) -> int | None:
     try:
@@ -1275,6 +1364,13 @@ def _sort_a_roll_by_capture(
     B-roll before the first A-roll stays at the head. Roll comes from the
     catalog, not the model's (possibly wrong) ``roll`` field.
     """
+    clips = [clips_by_id.get(_as_int(s.get("clip_id")) or 0) for s in shots]
+    if not any(c is not None and c.roll == "a" for c in clips):
+        times = [getattr(c, "capture_time", None) or "" for c in clips]
+        keyed = sorted(
+            zip(times, shots), key=lambda ts: (ts[0], _as_float(ts[1].get("in_s"), 0.0)),
+        )
+        return [shot for _, shot in keyed]
     head: list[dict[str, Any]] = []
     blocks: list[tuple[tuple[str, float], list[dict[str, Any]]]] = []
     for shot in shots:

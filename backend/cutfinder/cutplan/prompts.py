@@ -10,49 +10,70 @@ from __future__ import annotations
 
 from typing import Any
 
-# Built-in default director prompt for the staged generator. Editable in the UI
-# (persisted to ~/.cutfinder/config.json); the "reset" button restores this text.
-# Placeholders {aspect}/{target}/{style} are substituted per request — keep them
-# if you want the aspect ratio / target duration / style to appear in the prompt.
-# Shot *order* is not in here: it follows the cut_timeline_order pref and is
-# appended to every day prompt (order_strict / order_free below).
+# The director prompt is chosen by video type: a common part plus one type part.
+# {aspect}/{target}/{style} (and {description} for "other") are substituted per
+# request. Shot *order* is appended to every day prompt (order_strict / order_free).
 
-DEFAULT_CUT_DIRECTOR_PROMPT_ZH = (
-    "你是专业的视频初剪导演。基于给出的已编目素材，生成一份精确到片段内 in/out 的"
-    "分镜表，供用户照搬到剪辑软件。chapter 字段填拍摄日期（ISO 格式，如 2026-04-25）。\n"
-    "【A-roll】以 A-roll（有解说）的句子作为叙事主线，以台词内容（transcript）为主要依据，"
-    "in/out 落在 segment 时间边界上；工具返回的已有关键帧切点（如有）仅供参考，不作为切点依据。"
-    "以 segment 为单位精剪：跳过口误、说到一半重来、只有\"嗯/啊\"等语气词的 segment；"
-    "同一句话录了多遍时只保留最好（通常是最后）的一遍；与前文重复的内容只留一次。"
-    "同一条 A-roll 可以拆成多个镜头。\n"
-    "【B-roll】每段 A-roll 后紧跟与之同一场景/时间的 B-roll 空镜（同场景空镜比口播略早拍摄不算打乱顺序）。"
-    "B-roll 选段避开开头和结尾的起停机晃动（各约 0.5–1 秒），单个空镜一般 2–5 秒，"
-    "优先稳定、有动作或有信息量的部分。\n"
-    "【取舍】只能使用素材清单里出现的 clip_id，不要编造。"
-    "你**不必用上所有素材**：按叙事主线**主动取舍**，剔除重复、冗余、空泛或废镜；"
-    "同一场景的相似 B-roll、连拍/雷同照片**只选最好的 1–2 个**。宁缺毋滥，列出的每个镜头都要有存在理由。"
-    "总时长尽量贴近目标，但素材不够时宁可短一些，也不要用废镜凑时长。\n"
-    "画面比例 {aspect}。{target}风格/节奏：{style}"
+DIRECTOR_PROMPT_ZH = (
+    "你是专业的视频初剪导演。基于已编目素材生成分镜表，精确到片段内 in/out。\n"
+    "只使用素材清单里的 clip_id，不要编造。不必用上所有素材，剔除重复和废镜；\n"
+    "素材不够时宁可短一些。in/out 不切断句子。\n"
+    "用户在对话里提出的要求优先于下面的剪法。\n"
+    "画面比例 {aspect}。{target} 风格/节奏：{style}"
 )
 
-DEFAULT_CUT_DIRECTOR_PROMPT_EN = (
-    "You are a professional rough-cut editor. From the cataloged footage provided, produce a shot list\n"
-    "with precise in/out points within each clip so the user can load it into their editing software.\n"
-    "Set chapter to the shooting date (ISO format, e.g. 2026-04-25).\n"
-    "[A-roll] A-roll (with narration) is the narrative spine. Base cuts on transcript content and set in/out at\n"
-    "segment boundaries; existing keyframe cut points returned by tools (if any) are reference only, not cut points.\n"
-    "Trim by segment: skip flubs, restarted sentences, and filler-only segments; when a line was recorded several\n"
-    "times keep only the best (usually the last) take; keep repeated content only once. One A-roll clip may be\n"
-    "split into several shots.\n"
-    "[B-roll] Follow each A-roll with B-roll from the same scene/time (same-scene B-roll shot slightly before the\n"
-    "narration does not break the order). Avoid the camera start/stop shake at each end (~0.5–1s); a single\n"
-    "B-roll shot is usually 2–5s; prefer steady, active, or informative parts.\n"
-    "[Curation] Use only clip_ids from the catalog — do not invent. You **do not need every clip**: curate\n"
-    "actively. Drop duplicates, filler, or weak shots; for similar B-roll / burst photos from the same scene, pick\n"
-    "only 1–2. Quality over quantity. Keep total duration close to target, but if footage is short, run short\n"
-    "rather than padding with weak shots.\n"
+DIRECTOR_PROMPT_EN = (
+    "You are a professional rough-cut editor. From the cataloged footage, produce a shot list with precise\n"
+    "in/out points within each clip.\n"
+    "Use only clip_ids from the catalog; never invent one. You do not need every clip: drop repeats and weak\n"
+    "shots, and run short rather than pad when footage is thin. Never cut a sentence with an in or out point.\n"
+    "What the user asks for in the conversation overrides the cutting style below.\n"
     "Aspect ratio: {aspect}. {target} Style/rhythm: {style}"
 )
+
+TYPE_PROMPTS_ZH = {
+    "vlog": (
+        "按拍摄时间讲一段经历，chapter 填拍摄日期。\n"
+        "A-roll 是叙事主线：删口误、语气词和重复，多遍录制只留最好的一遍。\n"
+        "每段解说后接同一场景的 B-roll，单个 2–5 秒，避开开头结尾的晃动。\n"
+        "每天先交代在哪、做什么，结尾留一个收束镜头。\n"
+        "某天没有解说时，用 B-roll 按场景变化串起来。"
+    ),
+    "talking": (
+        "目标是把一件事讲清楚，只用说话的画面，chapter 填话题。\n"
+        "保留开头引子和结尾总结。删口误、语气词、重来和重复。\n"
+        "超时时整段删掉次要内容，不把论点剪碎。\n"
+        "默认不用 B-roll，用户明确要求时才加。"
+    ),
+    "other": (
+        "视频类型：{description}。先按这个类型判断结构和节奏。\n"
+        "有解说就以解说为主线，B-roll 配合内容；没有解说就按场景和动作组织画面，\n"
+        "避免连续相似镜头。开头用最能说明主题的画面，结尾要有收束。\n"
+        "chapter 填拍摄日期。"
+    ),
+}
+
+TYPE_PROMPTS_EN = {
+    "vlog": (
+        "Tell the experience in shooting-time order; set chapter to the shooting date.\n"
+        "A-roll is the narrative spine: drop flubs, filler and repeats; keep only the best of several takes.\n"
+        "Follow each narration passage with B-roll from the same scene, 2-5s each, avoiding the shake at both ends.\n"
+        "Open each day by showing where you are and what you are doing; end it on a closing shot.\n"
+        "On a day with no narration, link B-roll by how the scene changes."
+    ),
+    "talking": (
+        "The goal is to explain one thing clearly. Use speaking footage only; set chapter to the topic.\n"
+        "Keep the opening hook and the closing summary. Drop flubs, filler, restarts and repeats.\n"
+        "When over time, drop whole minor passages; do not chop an argument into pieces.\n"
+        "Use no B-roll unless the user explicitly asks for it."
+    ),
+    "other": (
+        "Video type: {description}. Decide structure and rhythm from this type first.\n"
+        "With narration, let it lead and match B-roll to what is said; without it, organize shots by scene and\n"
+        "action, avoiding similar shots back to back. Open on the image that best shows the subject and end with\n"
+        "a clear close. Set chapter to the shooting date."
+    ),
+}
 
 # Critic (task 28 Part B): a single review pass over the already-assembled plan.
 # It judges only *subjective* quality (rhythm, narrative flow, A/B-roll balance);
@@ -72,6 +93,39 @@ CRITIC_SYSTEM_PROMPT_EN = (
     "Name shooting dates that need adjustment and give actionable suggestions. Do not change durations.\n"
     "Flag only the most critical issues."
 )
+
+CRITIC_SYSTEM_PROMPT_TALKING_ZH = (
+    "你是资深视频剪辑指导，负责审口播片。只评判主观质量：是否还有口误、语气词和重复、"
+    "是否每处都留了最好的一遍、开头钩子和结尾是否保留、话题章节是否连贯。"
+    "点名需要调整的【拍摄日期】并给出可执行建议；不要改时长（系统会另行校验）。"
+    "只指出最关键的几处。"
+)
+
+CRITIC_SYSTEM_PROMPT_TALKING_EN = (
+    "You are a senior video editor reviewing a talking-head rough cut. Judge only subjective quality:\n"
+    "leftover flubs, filler or repeats, whether the best take was kept, whether the opening hook and the\n"
+    "ending survived, and whether the topic chapters flow.\n"
+    "Name shooting dates that need adjustment and give actionable suggestions. Do not change durations.\n"
+    "Flag only the most critical issues."
+)
+
+CRITIC_SYSTEM_PROMPT_OTHER_ZH = (
+    "你是资深视频剪辑指导，负责审片。只评判主观质量：结构和节奏是否符合视频类型、开头是否点题、"
+    "有没有连续相似镜头、结尾是否收束。"
+    "点名需要调整的【拍摄日期】并给出可执行建议；不要改时长（系统会另行校验）。"
+    "只指出最关键的几处。"
+)
+
+CRITIC_SYSTEM_PROMPT_OTHER_EN = (
+    "You are a senior video editor reviewing an assembled rough cut. Judge only subjective quality:\n"
+    "whether structure and rhythm suit the video type, whether the opening shows the subject, similar shots\n"
+    "back to back, and whether it ends with a clear close.\n"
+    "Name shooting dates that need adjustment and give actionable suggestions. Do not change durations.\n"
+    "Flag only the most critical issues."
+)
+
+# The critic also sees the type text the director worked from.
+CRITIC_STYLE_HEADER = {"zh": "本片应遵循的剪法：\n", "en": "The cut is meant to follow this style:\n"}
 
 # ── Tool schemas (OpenAI function-calling format) ────────────────
 
@@ -232,15 +286,28 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     ),
     "shotlist_generated": ("已生成初剪分镜表。", "Rough-cut shot list generated."),
     "dates_skipped": (
-        "（{dates} 这些日期未能生成，已跳过。)",
-        " (dates {dates} failed and were skipped).",
+        "（{dates} 这些日期生成失败，已在分镜表中标出，可以让我重新生成。）",
+        " ({dates} failed and are marked in the shot list; ask me to redo them.)",
     ),
+    # why a day failed / why the agent loop fell back
+    "fail_empty": ("模型返回空回复", "the model sent an empty reply"),
+    "fail_unparseable": ("模型回复无法解析", "the model's reply could not be parsed"),
+    "fail_truncated": ("回复超出长度上限被截断", "the reply hit the length limit and was cut off"),
+    "fail_error": ("请求出错：{error}", "request failed: {error}"),
+    "fail_no_shots": ("没有可用的镜头", "no usable shots"),
+    "fail_prose": ("模型只回复了文字", "the model only replied in prose"),
+    "fail_rounds": ("超过工具调用轮数", "too many tool rounds"),
+    "loop_fell_back": ("逐步生成失败：{reason}", "step-by-step generation failed: {reason}"),
     # critic pass
     "reviewing_cut": ("正在审片…", "Reviewing cut…"),
     "redoing_per_critic": ("按审片意见重做 {day}…", "Redoing {day} per critic feedback…"),
     "critic_feedback": (
         "{user_text}\n\n[审片意见] {day}：{issue} → {action}",
         "{user_text}\n\n[Critic feedback] {day}: {issue} → {action}",
+    ),
+    "no_speech_in_range": (
+        "该日期范围内没有口播（有台词）的素材。请换个日期范围，或改剪 vlog。",
+        "No speaking footage in that date range. Try other dates, or cut a vlog instead.",
     ),
     # plan digest (critic review)
     "digest_header": (
@@ -257,6 +324,24 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion"}]}.'
         "Use an empty array if overall fine.",
     ),
+    "digest_footer_talking": (
+        "\n请审阅主观质量（口误/语气词/重复是否删净、开头钩子和结尾是否保留、话题是否连贯），只输出 JSON："
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议"}]}。'
+        "整体良好则 revisions 用空数组。",
+        "\nReview subjective quality (leftover flubs / filler / repeats, opening hook and ending, topic flow).\n"
+        "Output only JSON: "
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion"}]}.'
+        "Use an empty array if overall fine.",
+    ),
+    "digest_footer_other": (
+        "\n请审阅主观质量（结构和节奏、开头是否点题、有无连续相似镜头、结尾是否收束），只输出 JSON："
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议"}]}。'
+        "整体良好则 revisions 用空数组。",
+        "\nReview subjective quality (structure and rhythm, opening, similar shots back to back, closing).\n"
+        "Output only JSON: "
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion"}]}.'
+        "Use an empty array if overall fine.",
+    ),
     "digest_day": ("【{day}】", "[{day}]"),
     # per-day prompt building
     "day_budget": (
@@ -268,6 +353,12 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "该日期可用素材（只能用下列 clip_id）：\n{context}\n\n",
         "{user_text}\n\nGenerate shots only for {day}, chapter = \"{day}\".{budget}\n\n"
         "Available clips for this date (use only these clip_ids):\n{context}\n\n",
+    ),
+    "day_prompt_head_talking": (
+        "{user_text}\n\n本次只处理【{day}】这一天的口播素材，chapter 填每段内容的话题小标题。{budget}\n\n"
+        "该日期可用素材（只能用下列 clip_id）：\n{context}\n\n",
+        "{user_text}\n\nCut only the speaking footage from {day}; set chapter to each passage's topic title."
+        "{budget}\n\nAvailable clips for this date (use only these clip_ids):\n{context}\n\n",
     ),
     "day_prompt_agent_tail": (
         "上面清单里 A-roll 只给了摘要，标 [有台词] 的片段**完整台词分段要用 "
@@ -293,15 +384,29 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '{"note": "optional note", "shots": [{"clip_id": int, "roll": "a" or "b",'
         '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason"}]}',
     ),
-    # shot order (cut_timeline_order pref), appended to every day prompt
+    "day_prompt_json_tail_talking": (
+        "请只输出 JSON，格式：\n"
+        '{"note": "可选备注", "shots": [{"clip_id": 整数, "roll": "a", "chapter": "话题小标题", '
+        '"in_s": 数字, "out_s": 数字, "content": "台词", "rationale": "用途理由"}]}',
+        'Output only JSON, format:\n'
+        '{"note": "optional note", "shots": [{"clip_id": int, "roll": "a", "chapter": "topic title",'
+        '"in_s": number, "out_s": number, "content": "text", "rationale": "reason"}]}',
+    ),
+    # shot order (from the request), appended to every day prompt
     "order_strict": (
         "\n【顺序·严格按拍摄时间】（此条优先于其他关于顺序的说明）A-roll（口播）必须严格按拍摄时间先后排列："
         "先拍的口播一定在前，后拍的不能提前（不要把后面的台词挪到开头做钩子）；同一条 A-roll 拆成多个镜头时按 in 点先后。"
-        "每段 A-roll 后紧跟与之同场景/同时间段的 B-roll。素材清单已按拍摄时间排好。\n",
+        "每段 A-roll 后紧跟与之同场景/同时间段的 B-roll；没有解说时 B-roll 也按拍摄时间排。素材清单已按拍摄时间排好。\n",
         "\n[Order: strict shooting time] (overrides any other ordering guidance) A-roll (narration) must follow "
         "capture time exactly: earlier narration always comes first, never move a later line up front as a hook; "
         "multiple shots from one A-roll clip go in in-point order. Follow each A-roll with B-roll from the same "
-        "scene/time. The clip list is already sorted by capture time.\n",
+        "scene/time; with no narration, B-roll follows capture time too. The clip list is already sorted by capture time.\n",
+    ),
+    "order_strict_talking": (
+        "\n【顺序·严格按拍摄时间】（此条优先于其他关于顺序的说明）口播必须按拍摄时间先后排列，不要把后面的台词挪到前面；"
+        "同一条素材拆成多个镜头时按 in 点先后。\n",
+        "\n[Order: strict shooting time] (overrides any other ordering guidance) Keep speech in capture-time "
+        "order; never move a later line earlier. Multiple shots from one clip go in in-point order.\n",
     ),
     "order_free": (
         "\n【顺序·可打乱拍摄时间】（此条优先于其他关于顺序的说明）不必拘泥拍摄时间：可以按叙事/主题重新组织这一天的镜头，"
@@ -314,22 +419,41 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "no_capture_time": ("无拍摄时间", "no capture time"),
     "has_transcript_mark": (" [有台词]", " [has transcript]"),
     # system / staged prompt fragments
-    "target_duration": ("目标时长 {lo:.0f}–{hi:.0f} 分钟。", "Target duration: {lo:.0f}–{hi:.0f} min."),
+    "target_duration": ("目标时长 {span} 分钟。", "Target duration: {span} min."),
+    "description_fallback": ("（用户未说明）", "(not specified)"),
     "style_fallback": ("（自行把握）", "(at your discretion)"),
-    # pre-flight clarification (§3.15 B1)
-    "preflight_date_question": (
-        "请指定素材的日期范围。只写月份和日期会按今年推断，建议写完整日期（如 2016/08/31）。",
-        "Please specify the footage's date range. A bare month/day is read as the current year — "
-        "give the full date (e.g. 2016/08/31).",
+    # pre-flight card (§3.15 B1): every missing parameter at once
+    "preflight_question": (
+        "开始之前请确认：{missing}。点选项或直接打字回答都可以。",
+        "Before I start, please confirm: {missing}. Pick options or just type.",
     ),
-    "preflight_duration_question": (
-        "请指定视频的目标时长。例如「10 分钟」或「不限长度」。",
-        "Please specify the target duration. For example \"10 minutes\" or \"unlimited\".",
+    "preflight_date_hint": (
+        "日期只写月和日会按今年推断。",
+        "A bare month/day is read as the current year.",
     ),
-    "duration_opt_5min": ("5 分钟以内", "Under 5 minutes"),
-    "duration_opt_10min": ("10 分钟", "10 minutes"),
-    "duration_opt_15_20min": ("15-20 分钟", "15-20 minutes"),
-    "duration_opt_unlimited": ("不限长度", "Unlimited"),
+    "field_date": ("素材日期", "footage dates"),
+    "field_duration": ("目标时长", "target length"),
+    "field_type": ("视频类型", "video type"),
+    "date_opt_latest": ("最近一次拍摄 {day}（{n} 个片段）", "Most recent shoot {day} ({n} clips)"),
+    "date_opt_week": ("最近 7 天（{n} 个片段）", "Last 7 days ({n} clips)"),
+    "date_opt_day": ("{day}（{n} 个片段）", "{day} ({n} clips)"),
+    "date_range_value": ("{df} 到 {dt}", "{df} to {dt}"),
+    "duration_opt": ("{n} 分钟", "{n} minutes"),
+    "duration_opt_unlimited": ("时长不限", "Unlimited length"),
+    "type_opt_vlog": ("vlog", "vlog"),
+    "type_opt_talking": ("口播", "Talking head"),
+    "type_opt_other": ("其他", "Other"),
+    "type_other_value": ("类型：其他", "Type: other"),
+    "type_other_template": ("类型：其他（{}）", "Type: other ({})"),
+    "type_other_hint": ("描述一下，例如：产品开箱", "Describe it, e.g. product unboxing"),
+    "duration_template": ("时长：{}", "Length: {}"),
+    "duration_hint": ("或自己填，例如：2 分钟、90 秒", "Or type it, e.g. 2 minutes, 90 seconds"),
+    "field_order": ("镜头顺序（在每一天内）", "shot order (within each day)"),
+    "order_opt_strict": ("顺序：按拍摄时间", "Order: shooting time"),
+    "order_opt_topic": ("顺序：按话题重排", "Order: by topic"),
+    "order_label_strict": ("按拍摄时间", "Shooting time"),
+    "order_label_topic": ("按话题(内容)重排", "Reorder by topic"),
+    "understanding_request": ("正在理解需求…", "Reading your request…"),
     # agent loop (per-day)
     "accepted_text_shotlist": (
         "导演直接给出文字分镜，已采纳",

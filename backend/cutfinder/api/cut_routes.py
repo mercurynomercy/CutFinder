@@ -38,7 +38,11 @@ def _build_router(ctx: Any) -> Any:
             "day_index": getattr(s, "day_index", None),
             "day_total": getattr(s, "day_total", None),
             "pending": (
-                {"kind": pending.kind, "question": pending.question, "options": list(pending.options)}
+                {
+                    "kind": pending.kind, "question": pending.question,
+                    "options": list(pending.options),
+                    "fields": [f.model_dump() for f in pending.fields],
+                }
                 if pending is not None else None
             ),
             "created_at": s.created_at, "updated_at": s.updated_at,
@@ -48,83 +52,6 @@ def _build_router(ctx: Any) -> Any:
         data = plan.model_dump()
         data["markdown"] = to_shotlist_markdown(plan)
         return data
-
-    # ── director prompt (machine-global, UI-editable) ────────────
-
-    @router.get("/prompt")
-    async def get_prompt() -> dict[str, Any]:
-        from cutfinder.config import load_cut_director_prompt
-        from cutfinder.cutplan.prompts import (
-            DEFAULT_CUT_DIRECTOR_PROMPT_EN,
-            DEFAULT_CUT_DIRECTOR_PROMPT_ZH,
-        )
-
-        custom = load_cut_director_prompt()
-        # Pick default prompt based on UI language preference.
-        lang = "zh"
-        try:
-            if getattr(ctx, "prefs", None):
-                lang = ctx.prefs.ui_language or "zh"
-        except Exception:  # noqa: BLE001 — non-fatal for this route
-            pass
-        default = DEFAULT_CUT_DIRECTOR_PROMPT_EN if lang == "en" else DEFAULT_CUT_DIRECTOR_PROMPT_ZH
-        return {
-            "prompt": custom or default,
-            "default": default,
-            "is_default": custom is None,
-        }
-
-    @router.put("/prompt")
-    async def set_prompt(request: Request) -> dict[str, Any]:
-        from cutfinder.config import load_cut_director_prompt, save_cut_director_prompt
-        from cutfinder.cutplan.prompts import (
-            DEFAULT_CUT_DIRECTOR_PROMPT_EN,
-            DEFAULT_CUT_DIRECTOR_PROMPT_ZH,
-        )
-
-        prompt = ""
-        try:
-            body = _json.loads(await request.body() or b"{}")
-            if isinstance(body, dict):
-                prompt = str(body.get("prompt") or "")
-        except _json.JSONDecodeError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        save_cut_director_prompt(prompt)
-        custom = load_cut_director_prompt()
-        lang = "zh"
-        try:
-            if getattr(ctx, "prefs", None):
-                lang = ctx.prefs.ui_language or "zh"
-        except Exception:  # noqa: BLE001 — non-fatal for this route
-            pass
-        default = DEFAULT_CUT_DIRECTOR_PROMPT_EN if lang == "en" else DEFAULT_CUT_DIRECTOR_PROMPT_ZH
-        return {
-            "prompt": custom or default,
-            "default": default,
-            "is_default": custom is None,
-        }
-
-    @router.delete("/prompt")
-    async def reset_prompt() -> dict[str, Any]:
-        from cutfinder.config import save_cut_director_prompt
-        from cutfinder.cutplan.prompts import (
-            DEFAULT_CUT_DIRECTOR_PROMPT_EN,
-            DEFAULT_CUT_DIRECTOR_PROMPT_ZH,
-        )
-
-        save_cut_director_prompt(None)
-        lang = "zh"
-        try:
-            if getattr(ctx, "prefs", None):
-                lang = ctx.prefs.ui_language or "zh"
-        except Exception:  # noqa: BLE001 — non-fatal for this route
-            pass
-        default = DEFAULT_CUT_DIRECTOR_PROMPT_EN if lang == "en" else DEFAULT_CUT_DIRECTOR_PROMPT_ZH
-        return {
-            "prompt": default,
-            "default": default,
-            "is_default": True,
-        }
 
     # ── sessions CRUD ────────────────────────────────────────────
 

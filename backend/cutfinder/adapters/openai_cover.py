@@ -27,6 +27,7 @@ from .cover_prompts import (
     TITLE_PROMPT_EN,
     TITLE_PROMPT_ZH,
 )
+from ._reasoning import chat_limits, raise_if_effort_rejected
 
 logger = logging.getLogger(__name__)
 
@@ -88,13 +89,13 @@ class OpenAICoverModel(CoverModel):
             response = client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": content}],
-                max_tokens=max_tokens,
                 temperature=temperature,
-                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                **chat_limits(self._config, max_tokens),
             )
         except APIConnectionError as e:
             raise RuntimeError(f"connection to the OpenAI-compatible server failed: {e}") from e
         except Exception as e:  # noqa: BLE001 — retried by the caller
+            raise_if_effort_rejected(e, self._config)
             logger.warning("Cover model request failed: %s", e)
             return None
         choice = response.choices[0]

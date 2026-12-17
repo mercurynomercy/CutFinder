@@ -283,6 +283,13 @@ class RoughCutRequest(BaseModel, frozen=True):
     target_max_s: float | None = None
     aspect_ratio: str = "16:9"
     style_notes: str = ""            # free-text style / rhythm description
+    video_type: str | None = None    # "vlog" | "talking" (口播) | "other"; None = vlog
+    type_description: str = ""       # "other" only: what the user calls the video
+    order: str | None = None         # "strict" (capture time) | "topic"; None = type default
+    brief: str = ""                  # request text + card answers, kept for the director
+    dates: list[str] = []            # specific shooting days, within from/to
+    duration_unlimited: bool = False  # the user said any length is fine
+    include_broll: bool = False      # 口播 only: the user asked for B-roll
 
 
 class ClipBrief(BaseModel, frozen=True):
@@ -331,6 +338,13 @@ class Shot(BaseModel, frozen=True):
     clip_path: str | None = None     # library/source path for "open file" (filled by director)
 
 
+class FailedDay(BaseModel, frozen=True):
+    """A shooting date whose generation failed, kept so it doesn't vanish."""
+
+    date: str
+    reason: str = ""                 # short, in the UI language
+
+
 class CutPlan(BaseModel, frozen=True):
     """A generated shot list with chapter grouping and a duration roll-up."""
 
@@ -341,14 +355,37 @@ class CutPlan(BaseModel, frozen=True):
     target_max_s: float | None = None
     within_target: bool = True       # False → footer flags "missed target"
     note: str = ""                   # assistant note (e.g. duration warning)
+    video_type: str = ""             # "vlog" | "talking"; "" = older plan
+    failed_days: list[FailedDay] = []
+
+
+class QuestionOption(BaseModel, frozen=True):
+    """One clickable answer. *value* is what the client sends back as text."""
+
+    label: str
+    value: str
+    multi: bool = False              # can be combined with other multi options
+    input_template: str = ""         # picking it opens a text box; "{}" takes the text
+    order_default: str = ""          # type options: preselected order; "" hides the order field
+
+
+class QuestionField(BaseModel, frozen=True):
+    """One missing parameter on the pre-flight card."""
+
+    key: str                         # "date" | "duration" | "type" | "order"
+    title: str
+    options: list[QuestionOption] = []
+    input_template: str = ""         # always-visible text box for a free answer
+    input_hint: str = ""             # placeholder for this field's text box
+    selected: str = ""               # preselected option value
 
 
 class PendingClarification(BaseModel, frozen=True):
     """A paused turn waiting on the user before the director can continue.
 
-    ``kind`` is one of ``"preflight_date"`` / ``"preflight_duration"`` (asked
-    deterministically before generation starts, no ``resume_state`` needed —
-    the answer is just parsed like a normal next message) or
+    ``kind`` is ``"preflight"`` (every missing parameter, listed in ``fields``,
+    asked at once before generation starts; no ``resume_state`` needed — the
+    answer is just parsed like a normal next message) or
     ``"day_ask_user"`` (the director's per-day tool loop paused mid-round;
     ``resume_state`` carries the serialized conversation to continue it).
     """
@@ -356,6 +393,7 @@ class PendingClarification(BaseModel, frozen=True):
     kind: str
     question: str
     options: list[str] = []
+    fields: list[QuestionField] = []
     resume_state: dict[str, Any] = {}
 
 

@@ -178,19 +178,19 @@ Qwen4 生成「简介+标签」(OpenAI 兼容服务端)  │
 | `broll_frame_count` | `5` | B-roll 均匀抽帧数量，可配置（默认 5） |
 | `vad_threshold` | `0.35`（范围 0–1） | Silero VAD speech_ratio 判定阈值，≥此值判 A-roll |
 | `output_language` | `zh` | AI 简介/描述语言（中文），字幕导出也沿用此值 |
-| `ui_language` | `en` | 界面语言（EN/ZH），初剪导演默认 Prompt 与进度文案按此切换；机器全局 |
+| `ui_language` | `en` | 界面语言（EN/ZH），初剪导演内置 Prompt 与进度文案按此切换；机器全局 |
+| `reasoning_effort` | `""`（默认） | 推理强度 `low`/`medium`/`high`，应用于所有模型调用；默认不发送；机器全局 |
 | `keyframe_count` | `3`（上限 10） | 每段素材推荐的关键帧数量 |
 | `keyframe_auto` | `false` | 扫描完成后自动请求关键帧分析；默认关（最耗时的步骤） |
 | `vocal_separation` | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离 |
 | `subtitle_default_formats` | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `cut_director_mode` | `agent` | 初剪 Agent（见 §7）生成模式：`agent`=按天 scoped 工具环 / `staged`=每天一次纯 JSON |
 | `cut_max_tool_rounds` | `24`（上限 200） | Agent 模式单天工具调用环最大轮数护栏；初剪页「初剪设置」弹窗可调 |
-| `cut_vision_budget` | `6`（0=不限） | Agent 单次生成内视觉确认调用上限；弱机宜限、强机可放开 |
-| `cut_critic_enabled` | `false` | 初剪审片复检：拼好后跑一轮 critic LLM 评主观质量并对点名日期重做 |
-| `cut_lean_token_budget` | `50000`（范围 1000–200000） | Agent 模式单日素材目录 token 上限（精简版上下文，台词按需取）；按真实 token 计 |
-| `cut_staged_token_budget` | `40000`（范围 1000–200000） | Staged 模式单日素材目录 token 上限（内联台词版，填得更快） |
+| `cut_vision_budget` | `30`（0=不限） | Agent 单次生成内视觉确认调用上限；弱机宜限、强机可放开 |
+| `cut_critic_enabled` | `true` | 初剪审片复检：拼好后跑一轮 critic LLM 评主观质量并对点名日期重做 |
+| `cut_lean_token_budget` | `200000`（范围 1000–200000） | Agent 模式单日素材目录 token 上限（精简版上下文，台词按需取）；按真实 token 计 |
+| `cut_staged_token_budget` | `200000`（范围 1000–200000） | Staged 模式单日素材目录 token 上限（内联台词版，填得更快） |
 | `cut_default_aspect_ratio` | `16:9` | 初剪 Agent 默认画面比例，用户可在对话中覆盖 |
-| `cut_director_prompt` | （自带默认） | 初剪 Agent system prompt；用户可在初剪页编辑，删除即重置回自带默认 |
 
 ---
 

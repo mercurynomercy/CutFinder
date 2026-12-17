@@ -198,13 +198,13 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
     var OPENAI_API_KEY: String = ""  // "***MASKED***" when configured
     var TEXT_MODEL: String = ""
     var VISION_MODEL: String = ""
+    var reasoning_effort: String = ""  // "" = don't send one
     var cut_director_mode: String = "agent"
     var cut_max_tool_rounds: Int = 24
-    var cut_critic_enabled: Bool = false
-    var cut_timeline_order: String = "strict"
-    var cut_vision_budget: Int = 6
-    var cut_lean_token_budget: Int = 50000
-    var cut_staged_token_budget: Int = 40000
+    var cut_critic_enabled: Bool = true
+    var cut_vision_budget: Int = 30
+    var cut_lean_token_budget: Int = 200_000
+    var cut_staged_token_budget: Int = 200_000
     var models_dir: String = ""  // "" = engine default (<repo>/models)
 
     static let masked = "***MASKED***"
@@ -233,13 +233,13 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
         OPENAI_API_KEY = v(.OPENAI_API_KEY, "")
         TEXT_MODEL = v(.TEXT_MODEL, "")
         VISION_MODEL = v(.VISION_MODEL, "")
+        reasoning_effort = v(.reasoning_effort, "")
         cut_director_mode = v(.cut_director_mode, "agent")
         cut_max_tool_rounds = v(.cut_max_tool_rounds, 24)
-        cut_critic_enabled = v(.cut_critic_enabled, false)
-        cut_timeline_order = v(.cut_timeline_order, "strict")
-        cut_vision_budget = v(.cut_vision_budget, 6)
-        cut_lean_token_budget = v(.cut_lean_token_budget, 50000)
-        cut_staged_token_budget = v(.cut_staged_token_budget, 40000)
+        cut_critic_enabled = v(.cut_critic_enabled, true)
+        cut_vision_budget = v(.cut_vision_budget, 30)
+        cut_lean_token_budget = v(.cut_lean_token_budget, 200_000)
+        cut_staged_token_budget = v(.cut_staged_token_budget, 200_000)
         models_dir = v(.models_dir, "")
     }
 }
@@ -277,6 +277,23 @@ nonisolated struct CutPending: Codable, Hashable, Sendable {
     var kind: String
     var question: String
     var options: [String]
+    var fields: [CutField]?     // pre-flight card: every missing parameter
+}
+
+nonisolated struct CutField: Codable, Hashable, Sendable {
+    struct Option: Codable, Hashable, Sendable {
+        var label: String
+        var value: String       // sent back as message text
+        var multi: Bool
+        var input_template: String  // non-empty: picking it opens a text box; "{}" takes the text
+        var order_default: String   // type options: preselected order; "" hides the order field
+    }
+    var key: String
+    var title: String
+    var options: [Option]
+    var input_template: String      // non-empty: an always-visible text box
+    var input_hint: String
+    var selected: String            // preselected option value
 }
 
 nonisolated struct CutSession: Codable, Identifiable, Hashable, Sendable {
@@ -319,6 +336,13 @@ nonisolated struct CutPlan: Codable, Hashable, Sendable {
     var within_target: Bool
     var note: String
     var markdown: String
+    var video_type: String?     // "vlog" | "talking"
+    var failed_days: [FailedDay]?
+}
+
+nonisolated struct FailedDay: Codable, Hashable, Sendable {
+    var date: String
+    var reason: String
 }
 
 nonisolated struct CutSessionDetail: Codable, Sendable {
@@ -328,12 +352,6 @@ nonisolated struct CutSessionDetail: Codable, Sendable {
 }
 
 nonisolated struct CutSessionsResponse: Codable, Sendable { var sessions: [CutSession] }
-
-nonisolated struct CutPromptResponse: Codable, Sendable {
-    var prompt: String
-    var `default`: String
-    var is_default: Bool
-}
 
 // MARK: - Subtitles
 

@@ -447,12 +447,12 @@
         }
       }
     },
-    "例如：用 2026/04/25–2026/05/11 的素材剪一条 15–20 分钟、叙事/轻快/有节奏的 vlog，16:9": {
+    "想剪什么？例如：帮我剪一条 vlog（没说的信息我会问你）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "e.g. Cut a 15–20 minute narrative, upbeat, rhythmic vlog from 2026/04/25–2026/05/11 footage, 16:9"
+            "value": "What should I cut? e.g. Cut me a vlog (I'll ask for anything you leave out)"
           }
         }
       }
@@ -799,16 +799,6 @@
         }
       }
     },
-    "占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The placeholders {aspect}, {target} and {style} are filled in on every request."
-          }
-        }
-      }
-    },
     "原始文件（只读）": {
       "localizations": {
         "en": {
@@ -1109,46 +1099,6 @@
         }
       }
     },
-    "镜头顺序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shot order"
-          }
-        }
-      }
-    },
-    "严格按拍摄时间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strict shooting time"
-          }
-        }
-      }
-    },
-    "可打乱时间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Free order"
-          }
-        }
-      }
-    },
-    "严格：A-roll 口播一定按拍摄时间先后排列（生成后系统还会再按时间校正一遍），B-roll 跟着所属的口播走。可打乱：允许按叙事/主题重新组织当天的镜头。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strict: A-roll narration always follows capture time (the system re-sorts it after generation as well); B-roll moves with the narration it covers. Free: the day's shots may be reorganized by narrative or theme."
-          }
-        }
-      }
-    },
     "审片复检": {
       "localizations": {
         "en": {
@@ -1215,16 +1165,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Export subtitles"
-          }
-        }
-      }
-    },
-    "导演 Prompt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Director prompt"
           }
         }
       }
@@ -1533,16 +1473,6 @@
         }
       }
     },
-    "恢复默认 prompt 失败": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't restore the default prompt"
-          }
-        }
-      }
-    },
     "所有处理都在本机完成。": {
       "localizations": {
         "en": {
@@ -1743,12 +1673,12 @@
         }
       }
     },
-    "描述你想要的初剪——日期范围（写完整年月日，例如 2026/04/25）、时长、风格、节奏。": {
+    "描述你想要的初剪。素材日期、时长、视频类型没说的话，导演会先问你。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Describe the rough cut you want: date range (full dates, e.g. 2026/04/25), length, style, pacing."
+            "value": "Describe the rough cut you want. The director asks first about footage dates, length or video type you leave out."
           }
         }
       }
@@ -2265,26 +2195,6 @@
         }
       }
     },
-    "正在使用自定义 prompt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using a custom prompt"
-          }
-        }
-      }
-    },
-    "正在使用默认 prompt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using the default prompt"
-          }
-        }
-      }
-    },
     "正在准备运行环境": {
       "localizations": {
         "en": {
@@ -2305,12 +2215,12 @@
         }
       }
     },
-    "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。每次都会让服务端换模型，弱机会变慢。": {
+    "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。次数越多看得越细，也越慢。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Max times per shot list the director looks at B-roll frames (0 = unlimited). Each look makes the server swap models, which is slow on smaller Macs."
+            "value": "Max times per shot list the director looks at B-roll frames (0 = unlimited). More looks mean a closer cut, but a slower one."
           }
         }
       }
@@ -3807,6 +3717,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "New set"
+          }
+        }
+      }
+    },
+    "指定日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specific days"
+          }
+        }
+      }
+    },
+    "用这些选项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use these"
+          }
+        }
+      }
+    },
+    "生成失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation failed: %@"
+          }
+        }
+      }
+    },
+    "推理强度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reasoning effort"
+          }
+        }
+      }
+    },
+    "默认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
           }
         }
       }

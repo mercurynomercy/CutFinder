@@ -8,6 +8,7 @@ import re
 from ..config import AppConfig
 from ..ports.speech import SegmenterUnavailable
 from .text_prompts import SEGMENT_PROMPT_ZH
+from ._reasoning import chat_limits, raise_if_effort_rejected
 
 logger = logging.getLogger(__name__)
 
@@ -39,13 +40,14 @@ class OpenAICueSegmenter:
                 model=self._model,
                 messages=[{"role": "user", "content": SEGMENT_PROMPT_ZH.format(text=text)}],
                 temperature=0,
-                max_tokens=max(512, 3 * len(text)),
-                # Reasoning models return no content unless thinking is disabled.
-                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                # Reasoning models return no content unless thinking is disabled
+                # or given room (a chosen effort adds it).
+                **chat_limits(self._config, max(512, 3 * len(text))),
             )
         except APIConnectionError as exc:  # also covers APITimeoutError
             raise SegmenterUnavailable(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - soft failure, caller falls back to rules
+            raise_if_effort_rejected(exc, self._config)
             logger.warning("cue segmenter request failed: %s", exc)
             return None
 

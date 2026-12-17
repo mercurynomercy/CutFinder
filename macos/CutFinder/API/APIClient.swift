@@ -77,11 +77,6 @@ nonisolated struct APIClient: Sendable {
         try await send("POST", "cut/sessions/\(id)/messages", body: ["text": text])
     }
     func cutFCPXML(_ id: Int) async throws -> Data { try await send("GET", "cut/sessions/\(id)/fcpxml") }
-    func cutPrompt() async throws -> CutPromptResponse { try await get("cut/prompt") }
-    func setCutPrompt(_ prompt: String) async throws -> CutPromptResponse {
-        try await decode(send("PUT", "cut/prompt", body: ["prompt": prompt]))
-    }
-    func resetCutPrompt() async throws -> CutPromptResponse { try await decode(send("DELETE", "cut/prompt")) }
 
     // MARK: Subtitles
 

@@ -32,6 +32,7 @@ from .vision_prompts import (
     VISION_PROMPT_ZH,
     VISION_PROMPTS,
 )
+from ._reasoning import chat_limits, raise_if_effort_rejected
 
 # Bound HTTP calls to the OpenAI-compatible server so a hung model server can't block the worker forever.
 # Generous read window — local MLX generation of the capped token budgets here
@@ -134,7 +135,7 @@ class OpenAIVisionTagger(VisionTagger):
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=[{"role": "user", "content": content}],  # type: ignore[list-item,misc]  # the server accepts plain dict messages
-                    max_tokens=512,
+                    **chat_limits(self._config, 512, no_thinking=False),
                     temperature=0.7,
                 )
 
@@ -146,6 +147,7 @@ class OpenAIVisionTagger(VisionTagger):
                 continue  # retry on connection error
 
             except Exception as e:  # noqa: BLE001 — catch-all for unexpected LLM errors
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(
                         f"request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}"
@@ -227,7 +229,7 @@ class OpenAIVisionTagger(VisionTagger):
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=[{"role": "user", "content": content}],  # type: ignore[list-item,misc]
-                    max_tokens=512,
+                    **chat_limits(self._config, 512, no_thinking=False),
                     temperature=0.4,
                 )
             except APIConnectionError as e:
@@ -235,6 +237,7 @@ class OpenAIVisionTagger(VisionTagger):
                     raise RuntimeError(f"connection to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}") from e
                 continue
             except Exception as e:  # noqa: BLE001
+                raise_if_effort_rejected(e, self._config)
                 if attempt == max_retries:
                     raise RuntimeError(f"request to the OpenAI-compatible server failed after {1 + max_retries} attempt(s): {e}") from e
                 continue

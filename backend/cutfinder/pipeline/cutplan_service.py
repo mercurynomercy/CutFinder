@@ -12,11 +12,14 @@ import json
 import logging
 from typing import Any
 
+from ..adapters._reasoning import ReasoningEffortRejected
 from ..cutplan.director import CutDirector, CutDirectorResult
-from ..cutplan.preflight import check_preflight
+from ..cutplan.interpret import fields_mentioned, interpret_request
+from ..cutplan.preflight import check_preflight, shooting_days
+from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
 from ..domain.models import ChatMessage, CutSession, PendingClarification, RoughCutRequest
-from ..ports.cutplan import CutSessionStore
+from ..ports.cutplan import CutSessionStore, LLMAgentClient
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +33,13 @@ class CutPlanService:
         director: CutDirector,
         *,
         retriever: Any | None = None,
+        llm: LLMAgentClient | None = None,
         ui_language: str = "zh",
     ) -> None:
         self._store = store
         self._director = director
         self._retriever = retriever
+        self._llm = llm
         self._ui_language = ui_language
 
     def handle(
@@ -50,7 +55,18 @@ class CutPlanService:
 
         if session.pending is not None:
             return self._resume(session, user_text)
+        return self._turn(session, user_text, request)
 
+    def _turn(
+        self,
+        session: CutSession,
+        user_text: str,
+        request: RoughCutRequest | None = None,
+        answered: set[str] | None = None,
+    ) -> CutDirectorResult:
+        """A fresh director turn; *answered* lists the fields of the card just replied to."""
+        session_id = session.id
+        assert session_id is not None
         # Persist the user's message before running so a crash still records it.
         existing = self._store.get_messages(session_id)
         if not (existing and existing[-1].role == "user" and existing[-1].content == user_text):
@@ -60,44 +76,77 @@ class CutPlanService:
         if not (session.title or "").strip():
             self._store.set_session_title(session_id, _derive_title(user_text, lang=self._ui_language))
 
-        if request is not None:
-            req = request
-        else:
-            stored = self._load_request(session_id) or RoughCutRequest()
-            parsed = parse_request_fields(user_text)
-            req = stored.model_copy(update=parsed) if parsed else stored
-            if not (parsed.keys() & {"date_from", "date_to"}) and (
-                self._store.get_latest_plan(session_id) is None
-            ) and "date" not in self._store.get_asked(session_id):
-                req = req.model_copy(update={"date_from": None, "date_to": None})
+        prior_plan = self._store.get_latest_plan(session_id)
+        req = request if request is not None else self._request_from_text(
+            session_id, user_text, has_plan=prior_plan is not None, answering=answered is not None,
+        )
+        # The director must see the original request, not just the card answers.
+        director_text = f"{req.brief}\n{user_text}" if answered is not None and req.brief else user_text
+        req = req.model_copy(update={"brief": director_text})
         self._store.set_session_request(
             session_id, json.dumps(req.model_dump(), ensure_ascii=False),
         )
 
-        if self._retriever is not None:
-            pending = check_preflight(
-                req, self._retriever, self._store.get_asked(session_id), lang=self._ui_language,
-            )
-            if pending is not None:
-                self._store.mark_asked(session_id, pending.kind.removeprefix("preflight_"))
+        # A plan already exists → its parameters are settled; don't re-ask.
+        if self._retriever is not None and prior_plan is None:
+            pending = check_preflight(req, self._retriever, lang=self._ui_language)
+            # Re-ask only while answers make progress: a reply that settles
+            # nothing ("随便") means go ahead with what we have.
+            if pending is not None and not (
+                answered and answered <= {f.key for f in pending.fields}
+            ):
                 return self._pause(session_id, pending)
 
         history = self._store.get_messages(session_id)[:-1]
-        prior_plan = self._store.get_latest_plan(session_id)
 
         try:
             result = self._director.generate(
-                req, history, user_text,
+                req, history, director_text,
                 prior_plan=prior_plan,
                 on_progress=lambda text: self._store.set_session_progress(session_id, text),
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
             )
+        except ReasoningEffortRejected as exc:
+            result = CutDirectorResult(str(exc), None)  # say why, in the chat
         except Exception:
             self._store.set_session_status(session_id, "error")
             self._store.clear_session_progress(session_id)
             raise
         return self._finish(session_id, result)
+
+    def _request_from_text(
+        self, session_id: int, user_text: str, *, has_plan: bool, answering: bool,
+    ) -> RoughCutRequest:
+        """Merge what *user_text* says over the session's remembered params."""
+        stored = self._load_request(session_id) or RoughCutRequest()
+        parsed = parse_request_fields(user_text, has_plan=has_plan)
+        # Dates from a turn that produced nothing (e.g. no footage in range)
+        # must not stick to the next, unrelated message.
+        if not has_plan and not answering:
+            stored = stored.model_copy(update={"date_from": None, "date_to": None, "dates": []})
+        # Switching type brings that type's default order. An order given before
+        # any type was chosen stays.
+        if stored.video_type and parsed.get("video_type", stored.video_type) != stored.video_type:
+            stored = stored.model_copy(update={"order": None, "type_description": ""})
+        req = stored.model_copy(update=parsed)
+
+        if self._llm is None or self._retriever is None:
+            return req
+        settled = {
+            "date": "date_from" in parsed or (not has_plan and req.date_from is not None),
+            "duration": "duration_unlimited" in parsed or (
+                not has_plan and (req.target_min_s is not None or req.duration_unlimited)
+            ),
+        }
+        wanted = {f for f in fields_mentioned(user_text, has_plan=has_plan) if not settled[f]}
+        if not wanted:
+            return req
+        self._store.set_session_progress(
+            session_id, message("understanding_request", self._ui_language),
+        )
+        days = [d for d, _ in shooting_days(self._retriever)]
+        return req.model_copy(update=interpret_request(self._llm, user_text, wanted, days))
 
     def _pause(self, session_id: int, pending: PendingClarification) -> CutDirectorResult:
         """Persist a paused turn: the question becomes a normal assistant message."""
@@ -129,9 +178,11 @@ class CutPlanService:
         assert pending is not None
         self._store.clear_session_pending(session_id)
 
-        if pending.kind in ("preflight_date", "preflight_duration"):
-            self._store.set_session_status(session_id, "idle")
-            return self.handle(session_id, user_text)
+        if pending.kind.startswith("preflight"):
+            keys = {f.key for f in pending.fields}
+            if "type" in keys:
+                keys.discard("order")  # hidden until a type is picked
+            return self._turn(session, user_text, answered=keys)
 
         existing = self._store.get_messages(session_id)
         if not (existing and existing[-1].role == "user" and existing[-1].content == user_text):
@@ -146,6 +197,8 @@ class CutPlanService:
                 on_partial=lambda plan: self._store.save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
             )
+        except ReasoningEffortRejected as exc:
+            result = CutDirectorResult(str(exc), None)  # say why, in the chat
         except Exception:
             self._store.set_session_status(session_id, "error")
             self._store.clear_session_progress(session_id)

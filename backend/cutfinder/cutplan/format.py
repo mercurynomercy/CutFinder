@@ -7,7 +7,9 @@ when the total misses the requested target window.
 
 from __future__ import annotations
 
-from ..domain.models import CutPlan, Shot
+from itertools import groupby
+
+from ..domain.models import CutPlan, FailedDay, Shot
 
 # Output language is Chinese by default (matches the project), but the static
 # labels are kept terse so the table stays readable in any editor.
@@ -66,15 +68,35 @@ def _ordered_chapters(plan: CutPlan) -> list[str]:
     return seen or [""]
 
 
+def _chapter_groups(plan: CutPlan) -> list[tuple[str, list[Shot]]]:
+    """(chapter, shots) pairs in display order.
+
+    口播 chapters are topics, so a title can legitimately come back later;
+    grouping consecutive runs keeps the spoken order. Date chapters are unique.
+    """
+    if plan.video_type == "talking":
+        return [(ch, list(run)) for ch, run in groupby(plan.shots, key=lambda s: s.chapter or "")]
+    return [
+        (chapter, [s for s in plan.shots if (s.chapter or "") == (chapter or "")])
+        for chapter in _ordered_chapters(plan)
+    ]
+
+
+def _failed_section(day: FailedDay) -> list[str]:
+    return [f"## {day.date}", "", f"**生成失败**：{day.reason}", ""]
+
+
 def to_shotlist_markdown(plan: CutPlan) -> str:
     """Render *plan* as a chapter-grouped Markdown shot list with a footer."""
     lines: list[str] = []
 
     index = 1
-    for chapter in _ordered_chapters(plan):
-        shots = [s for s in plan.shots if (s.chapter or "") == (chapter or "")]
+    failed = sorted(plan.failed_days, key=lambda f: f.date)
+    for chapter, shots in _chapter_groups(plan):
         if not shots:
             continue
+        while failed and failed[0].date < shots[0].clip_date:
+            lines += _failed_section(failed.pop(0))
         lines.append(f"## {chapter}" if chapter else "## 未分章")
         lines.append("")
         lines.append(_HEADER)
@@ -83,6 +105,9 @@ def to_shotlist_markdown(plan: CutPlan) -> str:
             lines.append(_shot_row(index, shot))
             index += 1
         lines.append("")
+
+    for day in failed:
+        lines += _failed_section(day)
 
     # Duration roll-up footer.
     total = format_duration(plan.total_s)
