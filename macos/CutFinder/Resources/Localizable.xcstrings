@@ -4209,6 +4209,16 @@
         }
       }
     },
+    "覆盖 #%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Covers #%lld"
+          }
+        }
+      }
+    },
     "跳到 %@": {
       "localizations": {
         "en": {

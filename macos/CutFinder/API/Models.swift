@@ -326,6 +326,8 @@ nonisolated struct CutShot: Codable, Hashable, Sendable {
     var clip_date: String
     var clip_path: String?
     var thumb_ref: String?
+    var placement: String?      // "cover" | "standalone"; nil on older plans
+    var cover_at_s: Double?     // cover only: A-roll source time where it starts
 }
 
 nonisolated struct CutPlan: Codable, Hashable, Sendable {
@@ -339,6 +341,20 @@ nonisolated struct CutPlan: Codable, Hashable, Sendable {
     var video_type: String?     // "vlog" | "talking"
     var failed_days: [FailedDay]?
     var day_notes: [DayNote]?   // nil on plans made before per-day notes
+
+    /// Cover shot number → number of the shot it sits on (1-based), as in the Markdown shot list.
+    var coverHosts: [Int: Int] {
+        var out: [Int: Int] = [:]
+        var host = 0
+        for (i, shot) in shots.enumerated() {
+            if shot.placement != "cover" {
+                host = i + 1
+            } else if shot.cover_at_s != nil {
+                out[i + 1] = host
+            }
+        }
+        return out
+    }
 }
 
 /// The director's current note for one shooting date.

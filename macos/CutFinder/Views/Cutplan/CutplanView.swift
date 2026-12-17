@@ -369,6 +369,7 @@ private struct ShotPanel: View {
                 header(proxy)
                 Rectangle().fill(Theme.divider).frame(height: 1)
                 if let plan = m.plan {
+                    let hosts = plan.coverHosts
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
                             if !notesShown { todoBanner(plan) }
@@ -385,7 +386,8 @@ private struct ShotPanel: View {
                                                 .textSelection(.enabled)
                                         }
                                         ForEach(section.shots, id: \.0) { n, shot in
-                                            ShotRow(index: n, shot: shot, showChapter: plan.video_type != "talking")
+                                            ShotRow(index: n, shot: shot, host: hosts[n], showChapter: plan.video_type != "talking")
+                                                .padding(.leading, hosts[n] == nil ? 0 : 24)
                                         }
                                     }
                                     .id("day-\(section.day)")
@@ -605,6 +607,7 @@ private struct ShotRow: View {
     @Environment(AppState.self) private var app
     let index: Int
     let shot: CutShot
+    var host: Int?  // set → a cover laid over that shot number
     var showChapter = true
     @State private var hovering = false
 
@@ -618,6 +621,11 @@ private struct ShotRow: View {
                     Text(shot.roll == "a" ? "A-roll" : shot.roll == "b" ? "B-roll" : shot.roll == "photo" ? String(localized: "照片") : shot.roll)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(shot.roll == "a" ? Theme.rollA : shot.roll == "b" ? Theme.rollB : Theme.rollPhoto)
+                    if let host {
+                        Text("覆盖 #\(host)").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.text2)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
+                    }
                     Text("\(tc(shot.in_s)) – \(tc(shot.out_s))")
                         .font(.system(size: 11, weight: .medium).monospaced()).foregroundStyle(Theme.text2)
                     Text("· \(Fmt.clock(max(0, shot.out_s - shot.in_s)))")
