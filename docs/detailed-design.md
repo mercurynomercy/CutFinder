@@ -359,7 +359,7 @@ cutfinder/
 - **护栏**：最大工具轮数 `cut_max_tool_rounds`（默认 24）；时长校验 `sum(out_s-in_s)` ∈ `[target_min_s, target_max_s]`，超/欠回灌一轮；视觉调用预算 `cut_vision_budget`（默认 30，设 0 = 不限）。时长累计与区间校验全走代码。
 - **纯逻辑格式化**（`cutplan/format.py`，无 IO）：按章节（=拍摄日期）分组输出 Markdown 分镜表。
 - **B-roll 盖口播 / 单独成段**（`cutplan/cover.py`，纯函数）：模型对每个 B-roll 给 `placement`（`cover`/`standalone`）和 `cover_at_s`（A-roll 片段内时间）；分镜表里 cover 紧跟它起始所在的 A-roll 镜头。Python 强制：连续的同日 A-roll 为一段，首个 cover 前先露出说话人 2 秒；cover 互不重叠、不跨日期、可跨段内接缝；放不下时依次后移/截短、前移（下限 2 秒，原本更短则按原长），仍放不下就改为紧接该段之后的单独镜头（不静默丢素材）。cover 不计总时长。双机位：覆盖时刻 B 正在录制时按内嵌 `capture_time`（录制开始时刻，整秒精度，不校正相机钟差）对齐 B 的 in 点。旧方案缺省 `standalone`。
-- **FCPXML 导出**（`cutplan/fcpxml.py`，纯函数：CutPlan + ffprobe 数据 → FCPXML 1.11）：仅硬切，`standalone` 镜头按分镜表顺序放在主故事情节，`cover` 镜头是所属 A-roll 片段的连接片段（`lane="1"`、`srcEnable="video"` 静音，offset 用父片段的源时间），每章首镜头打章节标记；项目名 = 会话标题 + 生成时间。时间全部用有理数并对齐整帧、限制在素材时长内；起始时间码按时间码轨自身帧率换算（含丢帧；DJI 50p 素材按 25 fps 计时间码）。序列分辨率/帧率取占镜头时长最多的格式，其他帧率的镜头抽帧适配而不变速。照片按静帧处理。任一素材缺失即整体报错并列出文件名；源文件只读。
+- **FCPXML 导出**（`cutplan/fcpxml.py`，纯函数：CutPlan + ffprobe 数据 → FCPXML 1.11）：仅硬切，`standalone` 镜头按分镜表顺序放在主故事情节，`cover` 镜头是所属 A-roll 片段的连接片段（`lane="1"`、`srcEnable="video"` 静音，offset 用父片段的源时间，并对齐**父片段**的帧格；章节标记同理，spine 的 offset 与所有 duration 对齐序列帧格），每章首镜头打章节标记；项目名 = 会话标题 + 生成时间。时间全部用有理数并对齐整帧、限制在素材时长内；起始时间码按时间码轨自身帧率换算（含丢帧；DJI 50p 素材按 25 fps 计时间码）。序列分辨率/帧率取占镜头时长最多的格式，其他帧率的镜头抽帧适配而不变速。照片按静帧处理。任一素材缺失即整体报错并列出文件名；源文件只读。
 - **编排**：`handle_message(session_id, user_text)` 跑工具调用环 + 护栏，产 `CutPlan`；refine 轮把既有 plan + 对话历史作为上下文重跑相关步骤。
 - **会话持久化**：新表 `cut_sessions`/`cut_messages`/`cut_plans`/`cut_events`（见 §5），可重开、可删除。
 - **Worker**：新增 job kind `cutplan`，经 SSE 推工具活动 + 助手 token + plan ready 事件。
