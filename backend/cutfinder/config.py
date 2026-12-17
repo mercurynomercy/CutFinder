@@ -316,14 +316,14 @@ class Prefs(BaseModel, frozen=True):
     # Max live inspect_broll (vision model) calls per generation; 0 = unlimited.
     # Tunable because live frame inspection adds latency — weak machines should
     # cap it, strong machines can open it up.
-    cut_vision_budget: int = Field(default=6, ge=0)
+    cut_vision_budget: int = Field(default=30, ge=0)
     # Default aspect ratio when the user doesn't state one in chat.
     cut_default_aspect_ratio: str = "16:9"
-    # Off by default: after assembling the plan, run one extra critic LLM pass
+    # On by default: after assembling the plan, run one extra critic LLM pass
     # that judges subjective quality (rhythm/narrative/A-B balance) and re-does
-    # the dates it flags. Costs one more LLM call + the flagged days' redo, so
-    # the user opts in. See task 28 Part B.
-    cut_critic_enabled: bool = False
+    # the dates it flags. Costs one more LLM call + the flagged days' redo.
+    # See task 28 Part B.
+    cut_critic_enabled: bool = True
     # Shot order within a day: "strict" = A-roll must follow capture time (the
     # director also re-sorts it deterministically); "free" = the model may
     # reorder by narrative/theme.
@@ -334,8 +334,9 @@ class Prefs(BaseModel, frozen=True):
     # Counted as real tokens (via the server's /messages/count_tokens), not characters.
     # lean = agent mode (one short line per clip, transcripts fetched on demand);
     # staged = fast mode (台词 inlined since it has no tools, so it fills faster).
-    cut_lean_token_budget: int = Field(default=50000, ge=1000, le=200000)
-    cut_staged_token_budget: int = Field(default=40000, ge=1000, le=200000)
+    # The staged cap also bounds agent mode's per-day fallback.
+    cut_lean_token_budget: int = Field(default=200000, ge=1000, le=200000)
+    cut_staged_token_budget: int = Field(default=200000, ge=1000, le=200000)
     # Folder for downloaded speech/separation weights (machine-global; "" =
     # the built-in MODELS_DIR). See models_root().
     models_dir: str = ""
