@@ -217,12 +217,11 @@ def test_cover_is_a_muted_connected_clip_in_the_parents_source_time() -> None:
 
     cover, still = first[0], first[1]
     assert (cover.get("lane"), cover.get("srcEnable"), still.get("lane")) == ("1", "video", "1")
-    rel = round(4 / FD) * FD  # 6.0s in the source is 4.0s into the A-roll shot, on the parent's grid
-    assert _t(cover.get("offset", "")) == _t(first.get("start", "")) + rel
+    # 6.0s in the source is 4.0s into the A-roll shot; snapped to the sequence grid.
+    assert _t(cover.get("offset", "")) == round((_t(first.get("start", "")) + 4) / FD) * FD
     # The cover runs past the jump cut; the next one starts where it ends.
-    assert _t(cover.get("duration", "")) > _t(first.get("duration", "")) - rel
-    gap = _t(still.get("offset", "")) - _t(cover.get("offset", "")) - _t(cover.get("duration", ""))
-    assert 0 <= gap < FD
+    assert _t(cover.get("duration", "")) > _t(first.get("duration", "")) - (_t(cover.get("offset", "")) - _t(first.get("start", "")))
+    assert _t(still.get("offset", "")) == _t(cover.get("offset", "")) + _t(cover.get("duration", ""))
     # Covered time adds nothing to the timeline.
     assert _t(root.find("event/project/sequence").get("duration", "")) == (  # type: ignore[union-attr]
         _t(first.get("duration", "")) + _t(second.get("duration", "")))
@@ -248,9 +247,9 @@ def test_cover_export_is_dtd_valid(tmp_path: Path) -> None:
 def _assert_on_frame_grids(root: ET.Element) -> None:
     """Final Cut Pro rejects times off an edit frame boundary (the DTD does not check this).
 
-    Each time is measured on the timeline it lives in: positions on the spine
-    and all clip durations in sequence frames; a clip's ``start``, and whatever
-    is attached inside it (connected clip offsets, markers), in that clip's own frames.
+    Verified by importing into Final Cut Pro: every offset (spine and connected)
+    and every clip duration counts sequence frames, even inside a rate-conformed
+    parent. A clip's ``start`` and its markers count that clip's own frames.
     """
     frame = {f.get("id"): _t(f.get("frameDuration", "0s")) for f in root.findall("resources/format")}
     sequence = root.find("event/project/sequence")
@@ -261,9 +260,9 @@ def _assert_on_frame_grids(root: ET.Element) -> None:
         value = _t(element.get(attr, "0s"))
         assert (value / grid).denominator == 1, f"{element.tag} {element.get('name')} {attr}={value} / {grid}"
 
-    def walk(item: ET.Element, container: Fraction) -> None:
+    def walk(item: ET.Element) -> None:
         own = frame.get(item.get("format", ""), Fraction(0))  # 0: a still has no grid of its own
-        check(item, "offset", container)
+        check(item, "offset", seq_frame)
         check(item, "duration", seq_frame)
         if own:
             check(item, "start", own)
@@ -271,14 +270,14 @@ def _assert_on_frame_grids(root: ET.Element) -> None:
             assert item.get("start") == "0s"
         for child in item:
             if child.get("lane"):
-                walk(child, own)
+                walk(child)
             elif child.tag == "chapter-marker":
                 check(child, "start", own)
                 check(child, "duration", own)
 
     check(sequence, "duration", seq_frame)
     for item in sequence.findall("spine/*"):
-        walk(item, seq_frame)
+        walk(item)
 
 
 # A-roll whose frame grid differs from the sequence's (which the longest footage sets).
@@ -297,10 +296,18 @@ def test_every_time_is_on_its_frame_grid(a_roll: MediaInfo, main: MediaInfo) -> 
     ], media)
     _assert_on_frame_grids(root)
 
-    # Still one lane: no overlaps, and back-to-back covers leave under one sequence frame.
-    seq_frame = Fraction(1, 50) if main is DJI else FD
+    # Back-to-back covers touch exactly: no gap, no overlap.
     covers = root.find("event/project/sequence/spine")[0].findall("*[@lane='1']")  # type: ignore[index]
     assert len(covers) == 3
     for before, after in zip(covers, covers[1:]):
-        gap = _t(after.get("offset", "")) - _t(before.get("offset", "")) - _t(before.get("duration", ""))
-        assert 0 <= gap < seq_frame
+        assert _t(after.get("offset", "")) == _t(before.get("offset", "")) + _t(before.get("duration", ""))
+
+
+def test_cover_at_the_start_of_a_later_shot_stays_inside_its_parent() -> None:
+    a = MediaInfo(3840, 2160, NTSC, frames=2997, start=Fraction(7, 1) * FD)  # start off the 50p grid
+    media = {"/v/a.MP4": a, "/v/main.MP4": DJI, "/v/b.MOV": PHONE}
+    root = _build([_shot("/v/a.MP4", 1.0, 5.0), _cover("/v/b.MOV", 1.0, 2.0),
+                   _shot("/v/main.MP4", 0.0, 9.0)], media)
+    first = root.find("event/project/sequence/spine")[0]  # type: ignore[index]
+    lead = _t(first[-1].get("offset", "")) - _t(first.get("start", ""))
+    assert 0 <= lead < Fraction(1, 50)

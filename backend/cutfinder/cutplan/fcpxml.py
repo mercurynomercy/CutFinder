@@ -6,10 +6,9 @@ shot is a muted connected clip on lane 1 of the A-roll shot listed before it.
 
 All times are exact rationals (``Fraction``); Final Cut Pro rejects edits that
 do not land on a frame boundary, so nothing here goes through float seconds
-once a value has been snapped to a frame. Which frame depends on the timeline a
-time lives in: spine offsets and all durations count sequence frames; a clip's
-``start`` and whatever is attached inside it (connected clip offsets, markers)
-count that clip's own frames, which differ when the clip is rate-conformed.
+once a value has been snapped to a frame. All offsets (spine and connected) and
+all durations count sequence frames; a clip's ``start`` and its markers count
+that clip's own frames, which differ when the clip is rate-conformed.
 """
 
 from __future__ import annotations
@@ -306,7 +305,6 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
     # The A-roll shot covers attach to: (element, shot, offset, source start, index).
     host: tuple[ET.Element, Shot, Fraction, Fraction, int] | None = None
     covered_to = Fraction(0)  # timeline end of the last cover
-    last_cover: tuple[ET.Element, int] | None = None  # (element, sequence frames it could run to)
     for index, shot in enumerate(plan.shots):
         if shot.placement == "cover" and host is not None and shot.cover_at_s is not None:
             parent, a_shot, a_offset, a_start, a_index = host
@@ -318,34 +316,19 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
                 if later.roll != "a" or later.clip_date != a_shot.clip_date:
                     break
                 limit += frames(later)[1] * seq_frame
-            # A connected clip's offset is in its parent's source timeline, so it
-            # must sit on the *parent's* frame grid.
-            host_rate = media[a_shot.clip_path or ""].rate
-            assert host_rate is not None  # A-roll is always video
-            grid = 1 / host_rate
+            # A connected clip's offset is in its parent's source timeline, but it
+            # counts *sequence* frames even when the parent is rate-conformed
+            # (verified in Final Cut Pro).
             wanted = a_start + Fraction(max(0.0, shot.cover_at_s - a_shot.in_s))
-            at = round(wanted / grid) * grid
-            # First grid point at or after the previous cover's end.
-            free = math.ceil((a_start + covered_to - a_offset) / grid) * grid
-            pushed = at < free
-            at = max(at, free, a_start)
+            # Not before the parent's first frame, nor the previous cover's end.
+            free = a_start + max(covered_to - a_offset, Fraction(0))
+            at = max(round(wanted / seq_frame), math.ceil(free / seq_frame)) * seq_frame
             begin = a_offset + at - a_start
             length = min(frames(shot)[1], math.floor((limit - begin) / seq_frame))
             if length < 1:
                 continue
-            if pushed and last_cover is not None:
-                # The two grids rarely meet: stretch the previous cover over the
-                # whole sequence frames left, so no frame of A-roll flashes through.
-                previous, room = last_cover
-                held = int(Fraction(previous.get("duration", "0s")[:-1]) / seq_frame)
-                extra = min(math.floor((begin - covered_to) / seq_frame), room - held)
-                if extra > 0:
-                    previous.set("duration", _time((held + extra) * seq_frame))
             covered_to = begin + length * seq_frame
-            element, start = add_clip(parent, shot, at, length, lane="1")
-            info = media[shot.clip_path or ""]
-            last_cover = element, (math.floor((info.frames / info.rate - (start - info.start)) / seq_frame)
-                                   if info.rate else length + 1_000)
+            element, _ = add_clip(parent, shot, at, length, lane="1")
             # DTD order: connected clips come before the parent's markers.
             marker = parent.find("chapter-marker")
             if marker is not None:
