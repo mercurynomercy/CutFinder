@@ -447,12 +447,12 @@
         }
       }
     },
-    "例如：用 2026/04/25–2026/05/11 的素材剪一条 15–20 分钟、叙事/轻快/有节奏的 vlog，16:9": {
+    "想剪什么？例如：帮我剪一条 vlog（没说的信息我会问你）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "e.g. Cut a 15–20 minute narrative, upbeat, rhythmic vlog from 2026/04/25–2026/05/11 footage, 16:9"
+            "value": "What should I cut? e.g. Cut me a vlog (I'll ask for anything you leave out)"
           }
         }
       }
@@ -799,16 +799,6 @@
         }
       }
     },
-    "占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。vlog / 口播的类型规则会追加在后面，冲突时以类型规则为准。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "{aspect}, {target} and {style} are filled in on every request. The vlog / talking-head rules are appended after it and win on conflict."
-          }
-        }
-      }
-    },
     "原始文件（只读）": {
       "localizations": {
         "en": {
@@ -1109,46 +1099,6 @@
         }
       }
     },
-    "镜头顺序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shot order"
-          }
-        }
-      }
-    },
-    "严格按拍摄时间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strict shooting time"
-          }
-        }
-      }
-    },
-    "可打乱时间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Free order"
-          }
-        }
-      }
-    },
-    "严格：A-roll 口播一定按拍摄时间先后排列（生成后系统还会再按时间校正一遍），B-roll 跟着所属的口播走。可打乱：允许按叙事/主题重新组织当天的镜头。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strict: A-roll narration always follows capture time (the system re-sorts it after generation as well); B-roll moves with the narration it covers. Free: the day's shots may be reorganized by narrative or theme."
-          }
-        }
-      }
-    },
     "审片复检": {
       "localizations": {
         "en": {
@@ -1215,16 +1165,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Export subtitles"
-          }
-        }
-      }
-    },
-    "导演 Prompt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Director prompt"
           }
         }
       }
@@ -1529,16 +1469,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restore default"
-          }
-        }
-      }
-    },
-    "恢复默认 prompt 失败": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't restore the default prompt"
           }
         }
       }
@@ -2261,26 +2191,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloading the speech model…"
-          }
-        }
-      }
-    },
-    "正在使用自定义 prompt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using a custom prompt"
-          }
-        }
-      }
-    },
-    "正在使用默认 prompt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using the default prompt"
           }
         }
       }

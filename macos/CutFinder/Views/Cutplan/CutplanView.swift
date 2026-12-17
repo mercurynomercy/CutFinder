@@ -149,7 +149,7 @@ private struct ChatPanel: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("例如：用 2026/04/25–2026/05/11 的素材剪一条 15–20 分钟、叙事/轻快/有节奏的 vlog，16:9",
+            TextField("想剪什么？例如：帮我剪一条 vlog（没说的信息我会问你）",
                       text: $input, axis: .vertical)
                 .textFieldStyle(.plain).font(Theme.body)
                 .lineLimit(2...6)

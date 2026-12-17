@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// Director generation options (library prefs) + the machine-global director prompt.
+/// Director generation options (library prefs).
 struct CutplanSettingsSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var prefs = Prefs()
-    @State private var prompt = ""
-    @State private var promptIsDefault = true
     @State private var loaded = false
     @State private var saving = false
 
@@ -15,8 +13,6 @@ struct CutplanSettingsSheet: View {
             HStack {
                 Text("粗剪导演设置").font(Theme.title)
                 Spacer()
-                Text(promptIsDefault ? "正在使用默认 prompt" : "正在使用自定义 prompt")
-                    .font(Theme.caption).foregroundStyle(promptIsDefault ? Theme.text3 : Theme.accent)
             }
             .padding(.horizontal, 20).frame(height: 52)
             Divider()
@@ -43,32 +39,12 @@ struct CutplanSettingsSheet: View {
                             }
                             hint(String(localized: "快速模式会把台词内联进目录，所以比 Agent 模式填得更快。越大送进模型的台词越完整，本地推理开销也越高。"))
                         }
-                        Picker("镜头顺序", selection: $prefs.cut_timeline_order) {
-                            Text("严格按拍摄时间").tag("strict")
-                            Text("可打乱时间").tag("free")
-                        }
-                        hint(String(localized: "严格：A-roll 口播一定按拍摄时间先后排列（生成后系统还会再按时间校正一遍），B-roll 跟着所属的口播走。可打乱：允许按叙事/主题重新组织当天的镜头。"))
                         Toggle("审片复检", isOn: $prefs.cut_critic_enabled)
                         hint(String(localized: "分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。"))
                         Stepper(value: $prefs.cut_vision_budget, in: 0...100) {
                             LabeledContent(String(localized: "视觉确认次数"), value: prefs.cut_vision_budget == 0 ? String(localized: "不限") : "\(prefs.cut_vision_budget)")
                         }
                         hint(String(localized: "每份分镜表里现场看 B-roll 画面的最大次数（0 = 不限）。次数越多看得越细，也越慢。"))
-                    }
-                    Section {
-                        TextEditor(text: $prompt)
-                            .font(.system(size: 12, design: .monospaced))
-                            .frame(minHeight: 260)
-                            .scrollContentBackground(.hidden)
-                    } header: {
-                        Text("导演 Prompt")
-                    } footer: {
-                        HStack {
-                            Text("占位符 {aspect}、{target}、{style} 会在每次请求时自动替换。vlog / 口播的类型规则会追加在后面，冲突时以类型规则为准。")
-                                .font(Theme.caption).foregroundStyle(Theme.text3)
-                            Spacer()
-                            Button("恢复默认") { Task { await resetPrompt() } }.disabled(promptIsDefault)
-                        }
                     }
                 }
                 .formStyle(.grouped)
@@ -84,7 +60,7 @@ struct CutplanSettingsSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 640, height: 720)
+        .frame(width: 640, height: 560)
         .task { await load() }
     }
 
@@ -94,10 +70,7 @@ struct CutplanSettingsSheet: View {
 
     private func load() async {
         do {
-            async let p = app.api.cutPrompt()
-            async let s = app.api.settings()
-            let (pr, st) = try await (p, s)
-            prompt = pr.prompt; promptIsDefault = pr.is_default; prefs = st.prefs
+            prefs = try await app.api.settings().prefs
             loaded = true
         } catch {
             app.report(error, String(localized: "读取导演设置失败"))
@@ -105,24 +78,14 @@ struct CutplanSettingsSheet: View {
         }
     }
 
-    private func resetPrompt() async {
-        do {
-            let r = try await app.api.resetCutPrompt()
-            prompt = r.prompt; promptIsDefault = r.is_default
-        } catch { app.report(error, String(localized: "恢复默认 prompt 失败")) }
-    }
-
     private func save() async {
         saving = true
         defer { saving = false }
         do {
-            let r = try await app.api.setCutPrompt(prompt)
-            promptIsDefault = r.is_default
             try await app.api.putSettings([
                 "cut_director_mode": prefs.cut_director_mode,
                 "cut_max_tool_rounds": prefs.cut_max_tool_rounds,
                 "cut_critic_enabled": prefs.cut_critic_enabled,
-                "cut_timeline_order": prefs.cut_timeline_order,
                 "cut_vision_budget": prefs.cut_vision_budget,
                 "cut_lean_token_budget": prefs.cut_lean_token_budget,
                 "cut_staged_token_budget": prefs.cut_staged_token_budget,
