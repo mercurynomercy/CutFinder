@@ -151,6 +151,11 @@ class FfmpegProbe:
             has_audio=has_audio,
         )
 
+    def probe_json(self, path: Path) -> dict[str, Any]:
+        """Raw ``-show_format -show_streams`` output (FCPXML export needs more than ``probe``)."""
+        data: dict[str, Any] = json.loads(self._run_probe(path).stdout)
+        return data
+
     # ── internal helpers (overridable for testing) ───────────────────
 
     def _run_probe(self, path: Path) -> subprocess.CompletedProcess[str]:

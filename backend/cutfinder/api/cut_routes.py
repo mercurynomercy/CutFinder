@@ -8,9 +8,12 @@ service + director, reached via the worker queue.
 from __future__ import annotations
 
 import json as _json
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from fastapi import Request  # module-level: FastAPI resolves annotations via globalns
+from fastapi import Request, Response  # module-level: FastAPI resolves annotations via globalns
+from fastapi.concurrency import run_in_threadpool
 
 
 def _build_router(ctx: Any) -> Any:
@@ -217,7 +220,55 @@ def _build_router(ctx: Any) -> Any:
         plan = store.get_latest_plan(session_id)
         return {"plan": _plan_dict(plan) if plan is not None else None}
 
+    # ── Final Cut Pro export ─────────────────────────────────────
+
+    @router.get("/sessions/{session_id}/fcpxml")
+    async def get_fcpxml(session_id: int) -> Response:
+        store = _store()
+        session = store.get_session(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        plan = store.get_latest_plan(session_id)
+        if plan is None or not plan.shots:
+            raise HTTPException(status_code=404, detail="No shot list to export yet")
+        stamp = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
+        project = f"{session.title or '粗剪'} {stamp}"
+        xml = await run_in_threadpool(_export_fcpxml, plan, project)
+        return Response(content=xml, media_type="application/xml")
+
     return router
+
+
+def _export_fcpxml(plan: Any, project_name: str) -> str:
+    """Probe every file the plan references (read-only) and render the FCPXML."""
+    from fastapi import HTTPException
+
+    from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
+    from cutfinder.adapters.pillow_image import image_size
+    from cutfinder.cutplan.fcpxml import MediaInfo, build_fcpxml, parse_probe
+
+    missing = sorted({
+        s.clip_path or f"clip #{s.clip_id}"
+        for s in plan.shots
+        if not (s.clip_path and Path(s.clip_path).is_absolute() and Path(s.clip_path).is_file())
+    })
+    if missing:
+        raise HTTPException(status_code=409, detail="找不到这些素材文件，未导出：\n" + "\n".join(missing))
+
+    probe = FfmpegProbe()
+    media: dict[str, MediaInfo] = {}
+    for shot in plan.shots:
+        path = shot.clip_path
+        if path in media:
+            continue
+        try:
+            if shot.roll == "photo":
+                media[path] = MediaInfo(*image_size(Path(path)))
+            else:
+                media[path] = parse_probe(probe.probe_json(Path(path)))
+        except Exception as exc:  # noqa: BLE001 — name the file that can't be read
+            raise HTTPException(status_code=422, detail=f"无法读取素材信息：{path}（{exc}）") from exc
+    return build_fcpxml(plan, media, project_name)
 
 
 __all__: list[str] = []
