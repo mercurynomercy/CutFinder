@@ -276,6 +276,7 @@ private struct ProgressCard: View {
 
 private struct ShotPanel: View {
     @Environment(AppState.self) private var app
+    @State private var exporting = false
 
     var body: some View {
         let m = app.cut
@@ -301,6 +302,9 @@ private struct ShotPanel: View {
                         app.notify(.success, String(localized: "已拷贝 Markdown 分镜表"))
                     } label: { Label("拷贝 Markdown", systemImage: "doc.on.doc") }
                     .buttonStyle(.ghost)
+                    Button { sendToFinalCut() } label: { Label("发送到 Final Cut Pro", systemImage: "film.stack") }
+                    .buttonStyle(.ghost)
+                    .disabled(exporting || m.busy)
                 }
             }
             .padding(.horizontal, 20).frame(height: 56)
@@ -330,6 +334,31 @@ private struct ShotPanel: View {
             }
         }
         .background(Theme.mainBG)
+    }
+
+    /// Ask the engine for an FCPXML of the latest plan and hand it to Final Cut Pro,
+    /// which asks for a library and creates a new project.
+    private func sendToFinalCut() {
+        guard let id = app.cut.activeID else { return }
+        let ids = ["com.apple.FinalCut", "com.apple.FinalCutApp"]
+        guard let fcp = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first else {
+            app.notify(.error, String(localized: "未找到 Final Cut Pro"))
+            return
+        }
+        exporting = true
+        Task {
+            defer { exporting = false }
+            do {
+                let data = try await app.api.cutFCPXML(id)
+                let file = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("CutFinder-\(id)-\(Int(Date().timeIntervalSince1970)).fcpxml")
+                try data.write(to: file)
+                _ = try await NSWorkspace.shared.open([file], withApplicationAt: fcp, configuration: NSWorkspace.OpenConfiguration())
+                app.notify(.success, String(localized: "已发送到 Final Cut Pro"))
+            } catch {
+                app.report(error, String(localized: "发送到 Final Cut Pro 失败"))
+            }
+        }
     }
 
     private func summary(_ p: CutPlan) -> some View {
