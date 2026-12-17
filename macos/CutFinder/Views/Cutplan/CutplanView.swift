@@ -688,27 +688,18 @@ private struct ShotRow: View {
                 .frame(width: 22, alignment: .trailing).padding(.top, 2)
             thumb
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(shot.roll == "a" ? "A-roll" : shot.roll == "b" ? "B-roll" : shot.roll == "photo" ? String(localized: "照片") : shot.roll)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(shot.roll == "a" ? Theme.rollA : shot.roll == "b" ? Theme.rollB : Theme.rollPhoto)
-                    if let host {
-                        Text("覆盖 #\(host)").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.text2)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
+                // One line when it fits; otherwise whole items wrap, never their text.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        tags
+                        chapterTag
+                        Spacer(minLength: 8)
+                        fileName
                     }
-                    Text("\(tc(shot.in_s)) – \(tc(shot.out_s))")
-                        .font(.system(size: 11, weight: .medium).monospaced()).foregroundStyle(Theme.text2)
-                    Text("· \(Fmt.clock(max(0, shot.out_s - shot.in_s)))")
-                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.text3)
-                    if showChapter, !shot.chapter.isEmpty, shot.chapter != shot.clip_date {
-                        Text(shot.chapter).font(.system(size: 10)).foregroundStyle(Theme.text2)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
-                    }
-                    Spacer(minLength: 8)
-                    if !shot.clip_label.isEmpty {
-                        Text(shot.clip_label).font(.system(size: 10).monospaced()).foregroundStyle(Theme.text3).lineLimit(1)
+                    FlowLayout(spacing: 6) {
+                        tags
+                        chapterTag
+                        fileName
                     }
                 }
                 if !shot.content.isEmpty {
@@ -732,6 +723,40 @@ private struct ShotRow: View {
                 Button("在 Finder 中显示") { app.reveal(p) }
             }
             Button("在素材库中查看") { app.tab = .library; app.selectedClipID = shot.clip_id }
+        }
+    }
+
+    /// Roll, cover badge, timecode and length.
+    @ViewBuilder private var tags: some View {
+        Text(shot.roll == "a" ? "A-roll" : shot.roll == "b" ? "B-roll" : shot.roll == "photo" ? String(localized: "照片") : shot.roll)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(shot.roll == "a" ? Theme.rollA : shot.roll == "b" ? Theme.rollB : Theme.rollPhoto)
+            .fixedSize()
+        if let host {
+            Text("覆盖 #\(host)").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.text2)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
+                .fixedSize()
+        }
+        Text("\(tc(shot.in_s)) – \(tc(shot.out_s))")
+            .font(.system(size: 11, weight: .medium).monospaced()).foregroundStyle(Theme.text2)
+            .fixedSize()
+        Text("· \(Fmt.clock(max(0, shot.out_s - shot.in_s)))")
+            .font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.text3)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var chapterTag: some View {
+        if showChapter, !shot.chapter.isEmpty, shot.chapter != shot.clip_date {
+            Text(shot.chapter).font(.system(size: 10)).foregroundStyle(Theme.text2).lineLimit(1)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
+        }
+    }
+
+    @ViewBuilder private var fileName: some View {
+        if !shot.clip_label.isEmpty {
+            Text(shot.clip_label).font(.system(size: 10).monospaced()).foregroundStyle(Theme.text3).lineLimit(1)
         }
     }
 
