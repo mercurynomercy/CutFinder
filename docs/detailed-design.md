@@ -371,8 +371,8 @@ cutfinder/
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
 - **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。
-- **开剪前一次问齐**：素材日期、目标时长、视频类型缺哪个就在一张卡片里一起问（`PendingClarification(kind="preflight", fields=[...])`）。先用正则解析（`request_parse.py`），「上周末」「两三分钟」等由本地模型理解（`interpret.py`，仅在消息提到日期/时长时调用），日期与数值由代码校验。回答完全没有进展时按现有参数直接开剪；已有分镜表的追问不再弹卡片。
-- **视频类型**：请求字段 `video_type`（`vlog` / `talking`，存于 `request_json`，无库表变更）。类型规则追加在导演 prompt（含自定义 prompt）之后并声明优先，agent / staged / critic 重做均适用。`talking`（口播）只取 A-roll、按话题分章、默认不加 B-roll（用户明确要求时除外）。
+- **开剪前一次问齐**：素材日期、目标时长、视频类型缺哪个就在一张卡片里一起问（`PendingClarification(kind="preflight", fields=[...])`）；口播/其他还带「镜头顺序」项（口播预选按话题、其他预选按拍摄时间，类型未定时由 App 在选了对应类型后显示）。时长可点按钮或自由填写（如「90 秒」），「其他」需填描述。卡片答案以普通消息文本发回，先用正则解析（`request_parse.py`），「上周末」「两分钟」等由本地模型理解（`interpret.py`），日期与数值由代码校验。原始请求与卡片答案一起（`brief`）交给导演。
+- **视频类型**：请求字段 `video_type`（`vlog` / `talking` / `other`）、`type_description`、`order`（`strict` / `topic`），存于 `request_json`，无库表变更。导演 prompt 内置 = 通用部分 + 类型部分（`prompts.py`，中英文），不可编辑；旧版保存的 `cut_director_prompt` 被忽略但保留在配置文件中。`talking` 只取 A-roll、按话题分章、默认不加 B-roll；`vlog` 恒为拍摄时间顺序；重排只在单天内（按天生成）。critic 按类型使用不同审片标准。
 - **双语支持**：`ui_language`（默认 `en`）控制界面语言与初剪文案；导演/critic prompt 按 `_ZH`/`_EN` 两版切换。
 - **独立测**：格式化用黄金串（章节/缩略图引用/时长尾注）；Director 注入假 LLMAgentClient + 假工具，断言 A/B 选段、时长护栏回灌、按天 agent 收口 + 回落、refine 合并。分镜质量不可自动化验收——靠真机抽查。
 
@@ -510,9 +510,6 @@ CREATE TABLE cut_plans (
 | POST | `/api/cut/sessions/{id}/messages` | 发用户消息；body `{text, request?}`→ 入队 `cutplan` job |
 | GET | `/api/cut/sessions/{id}/plan` | 最近 plan(含 markdown 分镜表渲染) |
 | GET | `/api/cut/sessions/{id}/fcpxml` | 最近 plan 导出为 FCPXML（缺素材返回 409 并列出文件） |
-| GET | `/api/cut/prompt` | 当前导演 Prompt(自定义或自带默认)：`{prompt, default, is_default}` |
-| PUT | `/api/cut/prompt` | body `{prompt}` → 存自定义导演 Prompt(机器全局) |
-| DELETE | `/api/cut/prompt` | 重置为自带默认(删除自定义键) |
 
 - API 层**薄**：只做参数校验(pydantic)、调用编排/仓储、序列化。
 - 纠正 `roll_type` 写入 `roll_source='manual'`，重扫不被自动判定覆盖（"记住纠正"）。
@@ -531,7 +528,7 @@ CREATE TABLE cut_plans (
 | `Views/Library` | 筛选栏（类型/月份日期/标签）、搜索、日期分组缩略图墙（缩略图直接读磁盘）、扫描进度条 |
 | `Views/Detail` | 右侧详情面板：预览、拍摄时间（回退文件时间时提示）、改 A/B、标签增删、剪辑点建议、转写、文件信息、重新分析 |
 | `Views/Jobs` · `Views/Logs` | 任务队列（暂停/恢复/重试/删除）；后端日志实时尾随与级别过滤 |
-| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（进度轨迹、澄清选项）/ 按日期分组分镜表 / 拷贝 Markdown / 发送到 Final Cut Pro；导演设置弹窗（生成参数 + Prompt） |
+| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（进度轨迹、澄清选项）/ 按日期分组分镜表 / 拷贝 Markdown / 发送到 Final Cut Pro；导演设置弹窗（生成参数） |
 | `Views/Subtitles` (§3.13) | 选成片与输出目录（NSOpenPanel）、勾选 iTT/SRT、阶段化进度、产出列表；重启后挂接运行中的导出任务 |
 | `App/AppLanguage` + `Resources/Localizable.xcstrings` | 界面语言：源语言 zh-Hans + 英文翻译（String Catalog）。设置 →「界面语言」（跟随系统/中文/English）写入 App 自己的 `AppleLanguages`，重启后生效；与「AI 输出语言」独立。`String` 类型的文案（模型层标签、toast 等）用 `String(localized:)`，SwiftUI 字面量自动本地化 |
 | `Views/Settings` | ⌘, 设置窗口：素材库/源文件夹/扩展名、AI 模型服务（含测试连接）、语音引擎、分析参数、维护 |
@@ -578,7 +575,7 @@ CREATE TABLE cut_plans (
 | `vad_threshold` | JSON | `0.15` | speech_ratio ≥ 阈值判 A-roll（范围 0~1）|
 | `worker_concurrency` | JSON / env | `1` | 顺序处理，尊重模型显存（由服务端负责换模型）|
 | `output_language` | JSON | `zh` | AI 简介/描述语言；字幕导出也沿用此值（zh=en）|
-| `ui_language` | JSON(机器全局) | `en` | 初剪导演默认 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 按实际显示的界面语言写入（启动时有变化才同步）|
+| `ui_language` | JSON(机器全局) | `en` | 初剪导演内置 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 按实际显示的界面语言写入（启动时有变化才同步）|
 | `subtitle_default_formats` | JSON | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
@@ -589,7 +586,6 @@ CREATE TABLE cut_plans (
 | `cut_lean_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文）；范围 1000–200000 |
 | `cut_staged_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词）；范围 1000–200000 |
 | `cut_default_aspect_ratio` | JSON(初剪页弹窗) | `16:9` | 初剪 Agent 默认画面比例（用户可在对话中覆盖）|
-| `cut_director_prompt` | JSON(机器全局) | （自带默认 `_ZH`/`_EN`） | 初剪 Agent 导演 system prompt；用户可编辑，删除即重置回默认。含 `{aspect}/{target}/{style}` 占位符 |
 
 ---
 

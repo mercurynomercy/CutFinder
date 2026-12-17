@@ -178,7 +178,7 @@ Qwen4 生成「简介+标签」(OpenAI 兼容服务端)  │
 | `broll_frame_count` | `5` | B-roll 均匀抽帧数量，可配置（默认 5） |
 | `vad_threshold` | `0.35`（范围 0–1） | Silero VAD speech_ratio 判定阈值，≥此值判 A-roll |
 | `output_language` | `zh` | AI 简介/描述语言（中文），字幕导出也沿用此值 |
-| `ui_language` | `en` | 界面语言（EN/ZH），初剪导演默认 Prompt 与进度文案按此切换；机器全局 |
+| `ui_language` | `en` | 界面语言（EN/ZH），初剪导演内置 Prompt 与进度文案按此切换；机器全局 |
 | `keyframe_count` | `3`（上限 10） | 每段素材推荐的关键帧数量 |
 | `keyframe_auto` | `false` | 扫描完成后自动请求关键帧分析；默认关（最耗时的步骤） |
 | `vocal_separation` | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离 |
@@ -190,7 +190,6 @@ Qwen4 生成「简介+标签」(OpenAI 兼容服务端)  │
 | `cut_lean_token_budget` | `200000`（范围 1000–200000） | Agent 模式单日素材目录 token 上限（精简版上下文，台词按需取）；按真实 token 计 |
 | `cut_staged_token_budget` | `200000`（范围 1000–200000） | Staged 模式单日素材目录 token 上限（内联台词版，填得更快） |
 | `cut_default_aspect_ratio` | `16:9` | 初剪 Agent 默认画面比例，用户可在对话中覆盖 |
-| `cut_director_prompt` | （自带默认） | 初剪 Agent system prompt；用户可在初剪页编辑，删除即重置回自带默认 |
 
 ---
 
