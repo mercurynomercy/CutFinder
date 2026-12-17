@@ -58,6 +58,7 @@ class CatalogFootageRetriever:
             roll=clip.roll_type,
             duration_s=clip.duration_s,
             capture_time=clip.capture_time.isoformat() if clip.capture_time else None,
+            date_source=clip.date_source,
             source_path=clip.source_path,
             library_path=clip.library_path,
             summary=clip.summary,

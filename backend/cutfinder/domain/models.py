@@ -313,6 +313,7 @@ class ClipDetail(BaseModel, frozen=True):
     roll: str
     duration_s: float | None = None
     capture_time: str | None = None        # ISO capture time (shooting date source)
+    date_source: str = "file"              # "embedded" | "file" (only embedded times sync)
     source_path: str | None = None         # read-only original
     library_path: str | None = None        # organised copy (for the file label)
     summary: str | None = None
@@ -336,6 +337,9 @@ class Shot(BaseModel, frozen=True):
     clip_date: str = ""              # ISO shooting date YYYY-MM-DD (filled by director)
     thumb_ref: str | None = None     # thumbnail URL (filled by the director)
     clip_path: str | None = None     # library/source path for "open file" (filled by director)
+    placement: str = "standalone"    # "standalone" (primary storyline) | "cover" (over A-roll)
+    cover_at_s: float | None = None  # cover only: A-roll source time where it starts; the
+                                     # covered shot is the nearest preceding non-cover one
 
 
 class FailedDay(BaseModel, frozen=True):
