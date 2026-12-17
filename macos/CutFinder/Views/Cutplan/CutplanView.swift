@@ -283,8 +283,19 @@ private struct ShotSection: Identifiable {
     let id: Int
     let title: String
     var shots: [(Int, CutShot)]
+    var failure: String? = nil  // set → a day that failed to generate
 
+    /// Shot sections with the failed days slotted in by date.
     static func sections(of plan: CutPlan) -> [ShotSection] {
+        var out = shotSections(of: plan)
+        for (n, f) in (plan.failed_days ?? []).sorted(by: { $0.date < $1.date }).enumerated() {
+            let at = out.firstIndex { ($0.shots.first?.1.clip_date ?? "") > f.date } ?? out.endIndex
+            out.insert(ShotSection(id: -1 - n, title: Fmt.day(f.date), shots: [], failure: f.reason), at: at)
+        }
+        return out
+    }
+
+    private static func shotSections(of plan: CutPlan) -> [ShotSection] {
         let numbered = plan.shots.enumerated().map { ($0.offset + 1, $0.element) }
         guard plan.video_type == "talking" else {
             let days = Dictionary(grouping: numbered) { $0.1.clip_date }
@@ -334,7 +345,7 @@ private struct ShotPanel: View {
                     .buttonStyle(.ghost)
                     Button { sendToFinalCut() } label: { Label("发送到 Final Cut Pro", systemImage: "film.stack") }
                     .buttonStyle(.ghost)
-                    .disabled(exporting || m.busy)
+                    .disabled(exporting || m.busy || p.shots.isEmpty)
                 }
             }
             .padding(.horizontal, 20).frame(height: 56)
@@ -345,6 +356,12 @@ private struct ShotPanel: View {
                         ForEach(ShotSection.sections(of: plan)) { section in
                             Section {
                                 VStack(spacing: 8) {
+                                    if let reason = section.failure {
+                                        Label("生成失败：\(reason)", systemImage: "exclamationmark.triangle.fill")
+                                            .font(Theme.caption).foregroundStyle(Theme.error)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .textSelection(.enabled)
+                                    }
                                     ForEach(section.shots, id: \.0) { n, shot in
                                         ShotRow(index: n, shot: shot, showChapter: plan.video_type != "talking")
                                     }

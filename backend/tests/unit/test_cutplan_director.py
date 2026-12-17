@@ -649,7 +649,8 @@ def test_generate_bad_json_returns_retry_message() -> None:
         FakeRetriever([ClipBrief(clip_id=1, roll="a")], _details()),
     )
     result = director.generate(RoughCutRequest(), [], "go")
-    assert result.plan is None
+    assert result.plan is not None and result.plan.shots == []
+    assert [f.reason for f in result.plan.failed_days] == ["模型回复无法解析"]
     assert "重试" in result.assistant_text or "失败" in result.assistant_text
 
 

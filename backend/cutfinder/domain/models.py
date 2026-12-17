@@ -338,6 +338,13 @@ class Shot(BaseModel, frozen=True):
     clip_path: str | None = None     # library/source path for "open file" (filled by director)
 
 
+class FailedDay(BaseModel, frozen=True):
+    """A shooting date whose generation failed, kept so it doesn't vanish."""
+
+    date: str
+    reason: str = ""                 # short, in the UI language
+
+
 class CutPlan(BaseModel, frozen=True):
     """A generated shot list with chapter grouping and a duration roll-up."""
 
@@ -349,6 +356,7 @@ class CutPlan(BaseModel, frozen=True):
     within_target: bool = True       # False → footer flags "missed target"
     note: str = ""                   # assistant note (e.g. duration warning)
     video_type: str = ""             # "vlog" | "talking"; "" = older plan
+    failed_days: list[FailedDay] = []
 
 
 class QuestionOption(BaseModel, frozen=True):

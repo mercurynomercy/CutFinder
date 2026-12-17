@@ -3740,6 +3740,16 @@
           }
         }
       }
+    },
+    "生成失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation failed: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

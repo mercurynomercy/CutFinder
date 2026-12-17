@@ -286,9 +286,18 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     ),
     "shotlist_generated": ("已生成初剪分镜表。", "Rough-cut shot list generated."),
     "dates_skipped": (
-        "（{dates} 这些日期未能生成，已跳过。)",
-        " (dates {dates} failed and were skipped).",
+        "（{dates} 这些日期生成失败，已在分镜表中标出，可以让我重新生成。）",
+        " ({dates} failed and are marked in the shot list; ask me to redo them.)",
     ),
+    # why a day failed / why the agent loop fell back
+    "fail_empty": ("模型返回空回复", "the model sent an empty reply"),
+    "fail_unparseable": ("模型回复无法解析", "the model's reply could not be parsed"),
+    "fail_truncated": ("回复超出长度上限被截断", "the reply hit the length limit and was cut off"),
+    "fail_error": ("请求出错：{error}", "request failed: {error}"),
+    "fail_no_shots": ("没有可用的镜头", "no usable shots"),
+    "fail_prose": ("模型只回复了文字", "the model only replied in prose"),
+    "fail_rounds": ("超过工具调用轮数", "too many tool rounds"),
+    "loop_fell_back": ("逐步生成失败：{reason}", "step-by-step generation failed: {reason}"),
     # critic pass
     "reviewing_cut": ("正在审片…", "Reviewing cut…"),
     "redoing_per_critic": ("按审片意见重做 {day}…", "Redoing {day} per critic feedback…"),

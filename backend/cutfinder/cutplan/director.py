@@ -25,12 +25,13 @@ from ..domain.models import (
     ChatMessage,
     ClipDetail,
     CutPlan,
+    FailedDay,
     PendingClarification,
     RoughCutRequest,
     Shot,
 )
 from ..localdate import local_day, local_stamp
-from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient
+from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient, TruncatedReply
 from .prompts import (
     CRITIC_STYLE_HEADER,
     CRITIC_SYSTEM_PROMPT_EN,
@@ -154,7 +155,6 @@ class CutDirector:
         progress = on_progress or (lambda _s: None)
         partial = on_partial or (lambda _p: None)
         day_cb = on_day or (lambda _i, _n: None)
-        lang = self._ui_language
 
         progress(self._t("searching_footage"))
         clips = self._footage(request)
@@ -190,15 +190,14 @@ class CutDirector:
 
         notes: list[str] = []
         n_days = len(dates)
-        pending, failed, vision_used = self._run_remaining_days(
+        failed = _seed_failed(prior_plan)
+        pending, vision_used = self._run_remaining_days(
             request, history, user_text, dates, groups, per_day, cache, merged, vision_used, notes,
+            failed,
             start_idx=1, n_days=n_days, progress=progress, partial=partial, day_cb=day_cb,
         )
         if pending is not None:
             return CutDirectorResult(pending.question, None, pending=pending)
-
-        if not self._flatten(merged):
-            return CutDirectorResult(self._t("generation_failed"), None)
 
         # Part B (task 28): an optional one-round critic over the assembled plan,
         # re-doing the dates it flags through the same per-day merge mechanism.
@@ -208,16 +207,7 @@ class CutDirector:
                 vision_used, notes, progress, partial,
             )
 
-        plan = self._build_plan(
-            {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-        )
-        if not plan.shots:
-            return CutDirectorResult(self._t("no_clips_selected"), None)
-        text = self._t("shotlist_generated")
-        if failed:
-            sep = "、" if lang == "zh" else ", "
-            text += self._t("dates_skipped", dates=sep.join(failed))
-        return CutDirectorResult(text, plan)
+        return self._final_result(request, merged, failed, notes, cache)
 
     def resume_day(
         self,
@@ -289,7 +279,7 @@ class CutDirector:
             }})
             return CutDirectorResult(pending.question, None, pending=pending)
 
-        failed: list[str] = []
+        failed = _seed_failed(prior_plan)
         # Fetch the day's own clip pool up front (also needed by the fallback
         # below) so shots can be validated against it — a hallucinated
         # clip_id from another shooting date must not leak into this day's
@@ -314,20 +304,16 @@ class CutDirector:
                     findings=findings,
                 )
                 day_dicts = self._normalize_day(day_shots, day, resumed_day_clips, request)
-            if not day_dicts:
-                logger.warning(
-                    "cutplan: date %s produced no valid shots (%d clips, resumed day)",
-                    day, len(resumed_day_clips),
-                )
-                failed.append(day)
-
         if day_dicts:
             merged[day] = day_dicts
+            failed.pop(day, None)
             if day_note:
                 notes.append(day_note)
-            partial(self._build_plan(
-                {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-            ))
+        elif day not in merged:
+            self._mark_failed(
+                failed, day, len(resumed_day_clips), day_note if day_shots is None else "",
+            )
+        partial(self._plan_so_far(request, merged, failed, notes, cache))
 
         remaining = [str(d) for d in resume_state.get("remaining_dates", [])]
         all_groups: dict[str, list[Any]] = {}
@@ -340,21 +326,18 @@ class CutDirector:
                 day_clips.sort(key=lambda b: (getattr(b, "capture_time", None) or ""))
         if remaining:
             groups = {d: all_groups[d] for d in remaining if d in all_groups}
-            missing = [d for d in remaining if d not in groups]
-            failed.extend(missing)
+            for missing in remaining:
+                if missing not in groups and missing not in merged:
+                    self._mark_failed(failed, missing, 0, "")
             if groups:
-                pending2, failed2, vision_used = self._run_remaining_days(
+                pending2, vision_used = self._run_remaining_days(
                     request, resumed_history, resumed_user_text, list(groups.keys()), groups,
-                    per_day, cache, merged, vision_used, notes,
+                    per_day, cache, merged, vision_used, notes, failed,
                     start_idx=day_idx + 1, n_days=n_days, progress=progress, partial=partial,
                     day_cb=day_cb,
                 )
                 if pending2 is not None:
                     return CutDirectorResult(pending2.question, None, pending=pending2)
-                failed.extend(failed2)
-
-        if not self._flatten(merged):
-            return CutDirectorResult(self._t("generation_failed"), None)
 
         # Same optional critic round as generate(), so a turn that paused on
         # ask_user still gets reviewed once it finishes.
@@ -364,16 +347,43 @@ class CutDirector:
                 cache, vision_used, notes, progress, partial,
             )
 
-        plan = self._build_plan(
+        return self._final_result(request, merged, failed, notes, cache)
+
+    def _plan_so_far(
+        self, request: RoughCutRequest, merged: dict[str, list[dict[str, Any]]],
+        failed: dict[str, str], notes: list[str], cache: dict[int, ClipDetail],
+    ) -> CutPlan:
+        return self._build_plan(
             {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-        )
+        ).model_copy(update={
+            "failed_days": [FailedDay(date=d, reason=failed[d]) for d in sorted(failed)],
+        })
+
+    def _final_result(
+        self, request: RoughCutRequest, merged: dict[str, list[dict[str, Any]]],
+        failed: dict[str, str], notes: list[str], cache: dict[int, ClipDetail],
+    ) -> CutDirectorResult:
+        plan = self._plan_so_far(request, merged, failed, notes, cache)
         if not plan.shots:
+            if failed:
+                return CutDirectorResult(self._t("generation_failed"), plan)
             return CutDirectorResult(self._t("no_clips_selected"), None)
         text = self._t("shotlist_generated")
         if failed:
             sep = "、" if self._ui_language == "zh" else ", "
-            text += self._t("dates_skipped", dates=sep.join(failed))
+            text += self._t("dates_skipped", dates=sep.join(sorted(failed)))
         return CutDirectorResult(text, plan)
+
+    def _mark_failed(self, failed: dict[str, str], day: str, clips: int, reason: str) -> None:
+        failed[day] = reason or self._t("fail_no_shots")
+        logger.warning(
+            "cutplan: date %s produced no valid shots (%d clips): %s", day, clips, failed[day],
+        )
+
+    def _error_reason(self, exc: Exception) -> str:
+        if isinstance(exc, TruncatedReply):
+            return self._t("fail_truncated")
+        return self._t("fail_error", error=str(exc)[:80])
 
     # ── per-day generation + merge helpers (task 26/28) ──────────────
 
@@ -398,6 +408,9 @@ class CutDirector:
         over the **full** catalog when it doesn't converge — *unless* the day
         paused on ``ask_user``, in which case it must NOT fall back (the
         conversation is waiting on the user, not stuck).
+
+        When shots is ``None`` without a pause, the day failed and *note* holds
+        the short reason.
         """
         day_shots: list[dict[str, Any]] | None = None
         day_note = ""
@@ -463,23 +476,21 @@ class CutDirector:
         merged: dict[str, list[dict[str, Any]]],
         vision_used: int,
         notes: list[str],
+        failed: dict[str, str],
         *,
         start_idx: int,
         n_days: int,
         progress: Callable[[str], None],
         partial: Callable[[CutPlan], None],
         day_cb: Callable[[int, int], None],
-    ) -> tuple[PendingClarification | None, list[str], int]:
+    ) -> tuple[PendingClarification | None, int]:
         """Generate ``dates``, merging each day's shots into *merged*/*notes* in place.
 
         *start_idx* is the 1-based progress index of ``dates[0]`` (so a resumed
         turn's remaining dates keep counting from where the paused day left
-        off, not from 1). Returns ``(pending, failed_dates, vision_used)``:
-        ``pending`` is set and ``failed_dates`` is empty if a day paused on
-        ask_user; otherwise ``pending`` is None and ``failed_dates`` lists dates
-        that produced nothing.
+        off, not from 1). Returns ``(pending, vision_used)``: ``pending`` is set
+        if a day paused on ask_user. *failed* (date → reason) is updated in place.
         """
-        failed: list[str] = []
         for offset, day in enumerate(dates):
             idx = start_idx + offset
             day_cb(idx, n_days)
@@ -511,30 +522,28 @@ class CutDirector:
                     "history": [m.model_dump() for m in history],
                     "user_text": user_text,
                 }})
-                return pending, [], vision_used
+                return pending, vision_used
             day_dicts = self._normalize_day(day_shots, day, groups[day], request)
             if not day_dicts:
                 # No fresh shots this turn. Keep the prior version of the day if we
                 # have one — refine must not drop unrelated dates; only report a
                 # date as "skipped" when there was nothing to fall back on.
                 if day not in merged:
-                    logger.warning(
-                        "cutplan: date %s produced no valid shots (%d clips)",
-                        day, len(groups[day]),
+                    self._mark_failed(
+                        failed, day, len(groups[day]), day_note if day_shots is None else "",
                     )
-                    failed.append(day)
+                    partial(self._plan_so_far(request, merged, failed, notes, cache))
                 continue
             merged[day] = day_dicts  # success → overwrite just this day
+            failed.pop(day, None)
             if day_note:
                 notes.append(day_note)
             # Surface completed dates immediately: emit the cumulative plan so the
             # UI can render finished days while the remaining ones generate.
             total_shots = sum(len(v) for v in merged.values())
             progress(self._t("day_done", idx=idx, n=n_days, day=day, shots=total_shots))
-            partial(self._build_plan(
-                {"shots": self._flatten(merged), "note": " ".join(notes)}, request, cache,
-            ))
-        return None, failed, vision_used
+            partial(self._plan_so_far(request, merged, failed, notes, cache))
+        return None, vision_used
 
     @staticmethod
     def _salvage_plan(content: str | None) -> list[dict[str, Any]] | None:
@@ -716,7 +725,7 @@ class CutDirector:
         per_day: tuple[float, float] | None,
         findings: dict[int, str] | None = None,
     ) -> tuple[list[dict[str, Any]] | None, str]:
-        """One structured-JSON completion for a day → (shots, note) or (None, "").
+        """One structured-JSON completion for a day → (shots, note) or (None, reason).
 
         *findings* (clip_id → B-roll vision description) carries over the agent's
         on-the-spot ``inspect_broll`` look-ups when this runs as a fallback, so
@@ -734,10 +743,16 @@ class CutDirector:
                 "role": "system",
                 "content": self._t("inspected_findings_header") + block,
             })
-        raw = self._llm.complete(messages)
-        data = parse_json_object(raw) if raw else None
+        try:
+            raw = self._llm.complete(messages)
+        except Exception as exc:  # noqa: BLE001 — one day's error must not abort the turn
+            logger.warning("cutplan: generation failed for %s", day, exc_info=True)
+            return None, self._error_reason(exc)
+        if not (raw or "").strip():
+            return None, self._t("fail_empty")
+        data = parse_json_object(raw)
         if not isinstance(data, dict) or not isinstance(data.get("shots"), list):
-            return None, ""
+            return None, self._t("fail_unparseable")
         shots = [s for s in data["shots"] if isinstance(s, dict)]
         return shots, str(data.get("note") or "")
 
@@ -794,11 +809,11 @@ class CutDirector:
         for round_i in range(start_round, self._max_tool_rounds):
             try:
                 step = self._llm.run(messages, DAY_TOOLS)
-            except Exception:  # noqa: BLE001 — one day's agent error must not abort the turn
+            except Exception as exc:  # noqa: BLE001 — one day's agent error must not abort the turn
                 # e.g. the server rejected a truncated emit_plan. Treat it as
                 # non-convergence so the caller falls back to staged JSON for
                 # this day and the remaining dates still get generated.
-                logger.warning("cutplan: tool loop failed for %s", day, exc_info=True)
+                self._fell_back(day, self._error_reason(exc), step_cb, exc_info=True)
                 return None, "", vision_used, findings, None
             if not step.tool_calls:
                 # Model replied in prose instead of calling a tool. Don't bail on
@@ -816,6 +831,8 @@ class CutDirector:
                 reply = (step.content or "").strip().replace("\n", " ") or "（空回复）"
                 step_cb(self._t("director_replied_text", reply=reply[:60]))
                 if prose_nudged:
+                    key = "fail_prose" if (step.content or "").strip() else "fail_empty"
+                    self._fell_back(day, self._t(key), step_cb)
                     return None, "", vision_used, findings, None
                 prose_nudged = True
                 messages.append({"role": "assistant", "content": step.content})
@@ -929,7 +946,14 @@ class CutDirector:
                     "content": self._t("nudge_emit_now_day"),
                 })
 
+        self._fell_back(day, self._t("fail_rounds"), step_cb)
         return None, "", vision_used, findings, None
+
+    def _fell_back(
+        self, day: str, reason: str, step_cb: Callable[[str], None], *, exc_info: bool = False,
+    ) -> None:
+        logger.warning("cutplan: tool loop fell back for %s: %s", day, reason, exc_info=exc_info)
+        step_cb(self._t("loop_fell_back", reason=reason))
 
     @staticmethod
     def _per_day_target(
@@ -1294,6 +1318,11 @@ class CutDirector:
 
 
 # ── small parse helpers ──────────────────────────────────────────
+
+def _seed_failed(prior_plan: CutPlan | None) -> dict[str, str]:
+    """date → reason for the days still marked failed in *prior_plan*."""
+    return {f.date: f.reason for f in prior_plan.failed_days} if prior_plan else {}
+
 
 def _is_talking(request: RoughCutRequest) -> bool:
     return request.video_type == "talking"

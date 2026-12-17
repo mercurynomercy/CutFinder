@@ -335,6 +335,12 @@ nonisolated struct CutPlan: Codable, Hashable, Sendable {
     var note: String
     var markdown: String
     var video_type: String?     // "vlog" | "talking"
+    var failed_days: [FailedDay]?
+}
+
+nonisolated struct FailedDay: Codable, Hashable, Sendable {
+    var date: String
+    var reason: String
 }
 
 nonisolated struct CutSessionDetail: Codable, Sendable {
