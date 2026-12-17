@@ -124,4 +124,14 @@ def to_shotlist_markdown(plan: CutPlan) -> str:
         lines.append("")
         lines.append(plan.note)
 
+    todo = [(n.date, t) for n in plan.day_notes for t in n.todo]
+    if todo:
+        lines += ["", "## 需要你处理", ""]
+        lines += [f"- {date}：{t}" for date, t in todo]
+    notes = [n for n in plan.day_notes if n.text]
+    if notes:
+        lines += ["", "## 导演笔记"]
+        for n in notes:
+            lines += ["", f"**{n.date}**", "", n.text]
+
     return "\n".join(lines).rstrip() + "\n"

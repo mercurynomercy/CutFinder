@@ -195,7 +195,18 @@ TOOLS: list[dict[str, Any]] = [
                             "required": ["clip_id", "roll", "in_s", "out_s"],
                         },
                     },
-                    "note": {"type": "string", "description": "optional closing note to the user"},
+                    "note": {
+                        "type": "string",
+                        "description": "optional: how this cut is built (structure, what was dropped and why)",
+                    },
+                    "todo": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "optional: things the user must act on — missing shots, unused footage, "
+                            "things to confirm. One short sentence each; omit when there are none."
+                        ),
+                    },
                 },
                 "required": ["shots"],
             },
@@ -276,6 +287,13 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "第 {idx}/{n} 天（{day}）完成 · 已选 {shots} 个镜头",
         "Day {idx}/{n} ({day}) done · {shots} shots selected",
     ),
+    "day_failed": (
+        "第 {idx}/{n} 天（{day}）生成失败：{reason}", "Day {idx}/{n} ({day}) failed: {reason}",
+    ),
+    "day_kept": (
+        "第 {idx}/{n} 天（{day}）没有生成新结果，保留上一版",
+        "Day {idx}/{n} ({day}) produced nothing new; kept the earlier version",
+    ),
     "generation_failed": (
         "生成分镜表失败（模型未返回有效结果），请重试或把需求说得更具体。",
         "Shot list generation failed (no valid output). Retry or refine your request.",
@@ -300,6 +318,14 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "loop_fell_back": ("逐步生成失败：{reason}", "step-by-step generation failed: {reason}"),
     # critic pass
     "reviewing_cut": ("正在审片…", "Reviewing cut…"),
+    "review_no_issues": ("审片通过，没有要改的地方", "Review passed, nothing to change"),
+    "critic_issue": ("审片意见 · {day}：{issue} → {action}", "Review · {day}: {issue} → {action}"),
+    "critic_redo_done": (
+        "已按审片意见重做 {day} · 本天 {shots} 个镜头", "Redid {day} per review · {shots} shots",
+    ),
+    "critic_redo_failed": (
+        "按审片意见重做 {day} 失败，保留原来的版本", "Redoing {day} per review failed; kept the earlier version",
+    ),
     "redoing_per_critic": ("按审片意见重做 {day}…", "Redoing {day} per critic feedback…"),
     "critic_feedback": (
         "{user_text}\n\n[审片意见] {day}：{issue} → {action}",
@@ -366,31 +392,48 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "请**只通过工具推进**：用 get_clip_detail 读取你想用的 A-roll 台词、"
         "必要时用 inspect_broll 现场看 B-roll 画面（尽量少用），"
         "**最后必须调用 emit_plan 工具**给出这一天的最终分镜表，不要用纯文字回答。"
+        "emit_plan 的 note 写这一天的结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
+        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。"
         "如果这一天的素材存在你无法从目录信息判断的真正歧义（而不是你自己该做的创作判断），"
         "可以调用 ask_user 工具向用户提问，但请谨慎使用。",
         "The list above gives only summaries for A-roll. For clips marked [has transcript],\n"
         "**use get_clip_detail(clip_id) to fetch full transcripts**, then set in/out at segment boundaries.\n"
         "**Use tools only**: get_clip_detail for A-roll transcripts, inspect_broll to check B-roll frames (sparingly),\n"
         "and **finally call emit_plan** to submit today's shot list. Do not reply in plain text. "
+        "In emit_plan, note covers the day's structure and what was dropped; todo lists, one sentence "
+        "each, only what the user must do or confirm (missing shots, unused footage, open questions) "
+        "and is omitted when there is nothing. "
         "If the day's footage presents a genuine ambiguity you can't resolve from the catalog "
         "(not a creative judgment call you should make yourself), you may call ask_user to ask — "
         "use it sparingly.",
     ),
     "day_prompt_json_tail": (
         "请只输出 JSON，格式：\n"
-        '{"note": "可选备注", "shots": [{"clip_id": 整数, "roll": "a"或"b", '
-        '"in_s": 数字, "out_s": 数字, "content": "台词或画面", "rationale": "用途理由"}]}',
+        '{"note": "可选：这一天怎么剪的", "todo": ["可选：需要用户处理的事"], '
+        '"shots": [{"clip_id": 整数, "roll": "a"或"b", '
+        '"in_s": 数字, "out_s": 数字, "content": "台词或画面", "rationale": "用途理由"}]}'
+        "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
+        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。",
         'Output only JSON, format:\n'
-        '{"note": "optional note", "shots": [{"clip_id": int, "roll": "a" or "b",'
-        '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason"}]}',
+        '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
+        '"shots": [{"clip_id": int, "roll": "a" or "b",'
+        '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason"}]}'
+        "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
+        "do or confirm (missing shots, unused footage, open questions); omit when there are none.",
     ),
     "day_prompt_json_tail_talking": (
         "请只输出 JSON，格式：\n"
-        '{"note": "可选备注", "shots": [{"clip_id": 整数, "roll": "a", "chapter": "话题小标题", '
-        '"in_s": 数字, "out_s": 数字, "content": "台词", "rationale": "用途理由"}]}',
+        '{"note": "可选：这一天怎么剪的", "todo": ["可选：需要用户处理的事"], '
+        '"shots": [{"clip_id": 整数, "roll": "a", "chapter": "话题小标题", '
+        '"in_s": 数字, "out_s": 数字, "content": "台词", "rationale": "用途理由"}]}'
+        "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
+        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。",
         'Output only JSON, format:\n'
-        '{"note": "optional note", "shots": [{"clip_id": int, "roll": "a", "chapter": "topic title",'
-        '"in_s": number, "out_s": number, "content": "text", "rationale": "reason"}]}',
+        '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
+        '"shots": [{"clip_id": int, "roll": "a", "chapter": "topic title",'
+        '"in_s": number, "out_s": number, "content": "text", "rationale": "reason"}]}'
+        "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
+        "do or confirm (missing shots, unused footage, open questions); omit when there are none.",
     ),
     # shot order (from the request), appended to every day prompt
     "order_strict": (
