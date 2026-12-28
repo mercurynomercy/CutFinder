@@ -371,6 +371,14 @@ cutfinder/
 - **导演笔记（按天）**：每天的 `note`（怎么剪的）和可选 `todo`（需要用户处理的事：缺镜头、没用上的素材、要确认的地方）存进 `CutPlan.day_notes`，每天只留当前版本——审片或 refine 重做某天就替换那天的笔记，旧笔记作为 `note_replaced` 事件留在生成过程里。`CutPlan.note` 不再拼接每天的笔记（旧方案仍保留它，App 照常显示）。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
 - **审片 critic agent**（默认开 `cut_critic_enabled`）：全片拼好后跑一次 critic LLM 调用，只评主观质量（节奏松紧/叙事连贯/A-roll 主线与 B-roll 空镜配比），输出结构化修订意见。
+- **综艺特效**（默认开 `cut_effects_enabled`，`EffectsService`）：每轮结束、状态转 idle 之前执行；失败只记进生成过程，不影响分镜表。
+  - **不存进 `CutPlan`**（plan 每轮重建）：存 `cut_effects` 表，锚定 `clip_id` + 源时间。每次按当前分镜表重新定位，放不下的暂不导出、镜头恢复后再回来；`seen` 记录看过的台词，只有新台词才问模型。
+  - **选点**：文本模型按台词挑（B-roll 用画面描述），优先用特效库；库里没有才在某个内置模板上新建外观（贴纸字、颜色、缩放），先入库再渲染。视觉模型再看每处一帧，可换可弃。
+  - **摆放规则全走代码**（`effects/placement.py`）：必须整段落在一个主线镜头内、不被 cover 盖住，两处间隔 ≥ 4 秒，任意一分钟 ≤ 4 处，同一特效 40 秒内不重复。
+  - **渲染**：叠加层 ProRes 4444（lane 2，在 cover 之上）；缩放和震屏是镜头自身的 `adjust-transform` 关键帧；定格是不透明叠加层，不改时间线长度，原声继续。缺人脸/人物，或 HDR 素材上需要复制画面的特效，退回「推镜+花字」。
+  - **特效库**：`effects/index.json` + `library/builtin/`（定义在 `effects/catalog.py`，每次加载刷新）+ `library/custom/`（只增不改）。内置特效不带预览，首次使用时在本机生成，所以仓库和 App 包里没有任何人的画面。
+  - **产物**：`<library>/<date>/effects/<clip>/{applied.json,overlays,previews}`，按内容哈希复用。没有对话再用的会清理；导出过的（`exported_at`）保留，因为 FCP 工程按路径链接它们。
+  - **音效**只按路径引用 Final Cut Pro 自带文件，缺失就跳过并在发送后提示。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
 - **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。
@@ -598,6 +606,7 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `cut_max_tool_rounds` | JSON(初剪页弹窗) | `24` | 初剪 Agent 单天工具调用环最大轮数（仅 agent 模式）|
 | `cut_vision_budget` | JSON(初剪页弹窗) | `30` | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
 | `cut_critic_enabled` | JSON(初剪页弹窗) | `true` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
+| `cut_effects_enabled` | JSON(初剪页弹窗) | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
 | `cut_lean_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文）；范围 1000–200000 |
 | `cut_staged_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词）；范围 1000–200000 |
 | `cut_default_aspect_ratio` | JSON(初剪页弹窗) | `16:9` | 初剪 Agent 默认画面比例（用户可在对话中覆盖）|
