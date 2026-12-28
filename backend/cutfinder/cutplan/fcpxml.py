@@ -308,7 +308,7 @@ class Resources:
 # What the DTD wants after a clip's connected clips.
 _AFTER_CONNECTED = {
     "marker", "chapter-marker", "rating", "keyword", "analysis-marker", "hidden-clip-marker",
-    "audio-channel-source", "filter-video", "filter-video-mask", "filter-audio", "metadata",
+    "audio-channel-source", "audio-role-source", "sync-source", "filter-video", "filter-video-mask", "filter-audio", "metadata",
 }
 # ... and before its transform.
 _BEFORE_TRANSFORM = {
@@ -316,7 +316,7 @@ _BEFORE_TRANSFORM = {
 }
 
 
-def _attach(parent: ET.Element, element: ET.Element) -> None:
+def attach(parent: ET.Element, element: ET.Element) -> None:
     """Connect *element* to *parent*, in the place the DTD wants."""
     after = next((i for i, child in enumerate(parent) if child.tag in _AFTER_CONNECTED), len(parent))
     parent.insert(after, element)
@@ -351,7 +351,7 @@ def connect_effect(
         conform = ET.SubElement(overlay, "conform-rate", scaleEnabled="0")
         if info.rate in _SRC_FRAME_RATES:
             conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
-    _attach(host, overlay)
+    attach(host, overlay)
     for number, (path, delay, gain) in enumerate(effect.sounds):
         sound = sounds[path]
         sound_at = at + round(delay * rate) * frame
@@ -365,7 +365,7 @@ def connect_effect(
         })
         ET.SubElement(clip, "note").text = note
         ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
-        _attach(host, clip)
+        attach(host, clip)
     moves: list[tuple[Fraction, float, float, float]] = []
     for t, scale, x, y in effect.keys:
         key_at = min(at + round(t * rate) * frame, end - frame)
@@ -509,7 +509,7 @@ def build_fcpxml(
             covered_to = begin + length * seq_frame
             element, _ = add_clip(parent, shot, at, length, lane="1")
             parent.remove(element)
-            _attach(parent, element)
+            attach(parent, element)
             continue
         length = frames(shot)[1]
         element, start = add_clip(spine, shot, offset, length)

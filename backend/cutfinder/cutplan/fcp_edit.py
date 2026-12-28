@@ -110,16 +110,46 @@ def next_version(name: str, taken: Iterable[str], lang: str = "zh") -> str:
 
 
 _COUNTED = {
-    "asset-clip", "ref-clip", "mc-clip", "sync-clip", "clip", "video", "audio", "title", "caption", "audition", "gap",
-    "transition", "filter-video", "filter-audio", "marker", "chapter-marker", "timeMap",
-    "adjust-volume", "adjust-transform", "adjust-crop",
+    "gap", "filter-video", "filter-audio", "timeMap", "adjust-volume", "adjust-transform", "adjust-crop",
+    "marker", "chapter-marker",
 }
+_Place = tuple[int, Fraction, Fraction, Fraction]
 
 
-def lost(sent: ET.Element, arrived: ET.Element) -> list[str]:
-    """Names of what is in the project *sent* but not in the one that *arrived*."""
+def lost(sent: Timeline, arrived: Timeline, slack: Fraction = Fraction(1, 2)) -> list[str]:
+    """Names of what is in the project *sent* but missing in the one that *arrived*, or more than *slack* frames
+    away from its place there.
+
+    Final Cut Pro says nothing when it drops a transition for lack of footage or shifts clips onto its frames.
+    """
     def count(project: ET.Element) -> Counter[tuple[str, str]]:
         return Counter((e.tag, e.get("name") or e.get("value") or "") for e in project.iter() if e.tag in _COUNTED)
 
-    return sorted({name or tag for tag, name in count(sent) - count(arrived)})
+    names = {name or tag for tag, name in count(sent.project) - count(arrived.project)}
+    there = _places(arrived)
+    for key, places in _places(sent).items():
+        left = there.get(key, [])
+        for place in places:
+            match = next((p for p in left if p[0] == place[0] and all(
+                abs(a - b) <= slack * sent.frame for a, b in zip(p[1:], place[1:]))), None)
+            if match is None:
+                names.add(key[1] or key[0])
+            else:
+                left.remove(match)
+    return sorted(names)
 
+
+def _places(timeline: Timeline) -> dict[tuple[str, str], list[_Place]]:
+    """(kind, name) → lane, start, duration and first own time of all that is on the timeline."""
+    out: dict[tuple[str, str], list[_Place]] = {}
+    for clip in timeline.clips:
+        for element, lane, start, dur, first in [
+            (clip.element, 0, clip.start, clip.dur, clip.local),
+            *((e, lane, at, dur, timeline.first(e)) for e, lane, at, dur in timeline.connected(clip)),
+        ]:
+            # A gap's own time means nothing.
+            out.setdefault((element.tag, element.get("name") or ""), []).append(
+                (lane, start, dur, Fraction(0) if element.tag == "gap" else first))
+    for start, end in timeline.transitions:
+        out.setdefault(("transition", ""), []).append((0, start, end - start, Fraction(0)))
+    return out

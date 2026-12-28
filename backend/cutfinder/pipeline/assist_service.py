@@ -156,8 +156,8 @@ class AssistService:
         on_step(self._say("fcp_sending"))
         arrived_root = self._fcp.send(document, library, tmp)
         self._effects.mark_exported(work.clips)
-        arrived, sent = open_project(arrived_root, target.event, name), document.find("event/project")
-        missing = lost(sent, arrived.project) if arrived is not None and sent is not None else []
+        arrived, sent = open_project(arrived_root, target.event, name), open_project(document, target.event, name)
+        missing = lost(sent, arrived) if arrived is not None and sent is not None else []
         if missing:
             work.warnings.append(self._say("fcp_lost", names="、".join(missing)))
         self._store.add_edit(session_id, edit.model_copy(update={

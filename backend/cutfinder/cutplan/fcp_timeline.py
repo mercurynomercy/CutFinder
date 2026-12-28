@@ -161,20 +161,33 @@ class Timeline:
         for child in clip.element:
             if child.get("lane"):
                 at = clip.start + seconds(child.get("offset")) - clip.local
-                yield child, int(child.get("lane", "0")), at, self._length(child)
+                yield child, int(child.get("lane", "0")), at, self.length(child)
 
-    def _length(self, element: ET.Element) -> Fraction:
+    def first(self, element: ET.Element) -> Fraction:
+        """The element's own time at its first frame."""
+        if element.get("start"):
+            return seconds(element.get("start"))
+        if element.tag in ("ref-clip", "mc-clip"):
+            media = next((m for m in self.root.iterfind("resources/media") if m.get("id") == element.get("ref")), None)
+            inside = media[0] if media is not None and len(media) else None
+            return seconds(inside.get("tcStart")) if inside is not None else Fraction(0)
+        if element.tag in ("clip", "sync-clip"):
+            return seconds(element.get("tcStart"))
+        asset = self.asset(element) if element.tag == "asset-clip" else None
+        return seconds(asset.get("start")) if asset is not None else Fraction(0)
+
+    def length(self, element: ET.Element) -> Fraction:
         if element.get("duration"):
             return seconds(element.get("duration"))
         if element.tag == "audition":
-            return self._length(element[0]) if len(element) else Fraction(0)
+            return self.length(element[0]) if len(element) else Fraction(0)
         if element.tag == "spine":
-            return max((seconds(c.get("offset")) + self._length(c) for c in element if c.tag != "transition"),
+            return max((seconds(c.get("offset")) + self.length(c) for c in element if c.tag != "transition"),
                        default=Fraction(0))
         asset = self.asset(element)
         return seconds(asset.get("duration")) if asset is not None else Fraction(0)
 
-    def _shows_picture(self, element: ET.Element) -> bool:
+    def shows_picture(self, element: ET.Element) -> bool:
         if element.tag not in _PICTURES or element.get("enabled") == "0" or element.get("srcEnable") == "audio":
             return False
         asset = self.asset(element) if element.tag == "asset-clip" else None
@@ -216,7 +229,7 @@ class Timeline:
         blocked += [(e.start, e.end, TAKEN) for e in effects]
         for clip in self.clips:
             blocked += [(at, at + dur, HIDDEN) for element, lane, at, dur in self.connected(clip)
-                        if lane > 0 and id(element) not in ours and self._shows_picture(element)]
+                        if lane > 0 and id(element) not in ours and self.shows_picture(element)]
         out: list[Piece] = []
         problems: set[str] = set()
         for clip in self.clips:
@@ -278,16 +291,21 @@ def open_project(root: ET.Element, event: str, name: str) -> Timeline | None:
     """The project called *name*, or ``None``."""
     project = next((p for e in root.iter("event") if e.get("name") == event
                     for p in e.findall("project") if p.get("name") == name), None)
-    sequence = project.find("sequence") if project is not None else None
-    if project is None or sequence is None:
+    if project is None or project.find("sequence") is None:
         return None
+    return read_project(root, project)
+
+
+def read_project(root: ET.Element, project: ET.Element) -> Timeline:
+    sequence = project.find("sequence")
+    assert sequence is not None
     formats = {f.get("id"): f for f in root.iterfind("resources/format")}
     frame = seconds(formats[sequence.get("format")].get("frameDuration", "1/30s"))
     timeline = Timeline(root, project, sequence, frame)
     cursor = tc_start = timeline.tc_start
     for element in sequence.iterfind("spine/*"):
         start = seconds(element.get("offset")) if element.get("offset") else cursor
-        length = timeline._length(element)
+        length = timeline.length(element)
         if element.tag == "transition":
             timeline.transitions.append((start - tc_start, start - tc_start + length))
             continue
@@ -297,7 +315,7 @@ def open_project(root: ET.Element, event: str, name: str) -> Timeline | None:
         problem = _problem(element, asset)
         timeline.clips.append(Clip(
             element, start - tc_start, length,
-            seconds(element.get("start")) if element.get("start") else media_start,
+            timeline.first(element),
             None if problem else media_path(asset), media_start, problem,
         ))
     return timeline
