@@ -539,6 +539,11 @@ _MESSAGES: dict[str, tuple[str, str]] = {
                      "{n} effects were left out because their overlay files are gone. Send another message to make them again."),
     "effects_no_sound": ("这台 Mac 上没有这些 Final Cut Pro 自带音效，已跳过：{names}",
                          "Left out sounds that Final Cut Pro has not installed on this Mac: {names}"),
+    "effect_preview_no_clips": ("预览要用你自己的素材来做，素材库里还没有可用的视频。",
+                                "Previews are made from your own footage, and this library has no usable video yet."),
+    "effect_preview_no_fit": ("试了 {n} 条素材，画面都不符合这个特效的限制，暂时做不了预览。",
+                              "None of the {n} clips tried meets this effect's limits, so a preview can't be made yet."),
+    "effect_preview_failed": ("制作预览时出错：{reason}", "Making the preview failed: {reason}"),
     # agent loop (per-day)
     "accepted_text_shotlist": (
         "导演直接给出文字分镜，已采纳",

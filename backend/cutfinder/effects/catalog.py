@@ -37,7 +37,7 @@ class Template:
     keywords: tuple[str, ...]
     dur_s: float
     anchor: str = "start"            # the quote's "start" or "end" triggers it
-    needs: tuple[str, ...] = ()      # "face" | "person_mask"
+    needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption"
     captioned: bool = True           # draws the caption the model wrote
     copies_picture: bool = False     # the overlay carries footage, so its colours must match
     params: Mapping[str, Any] = field(default_factory=dict)
@@ -86,10 +86,10 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              2.2, needs=("face",), params={"color": "#F2461D"},
              sfx=_sfx(("Weapons/Flame Thrower.caf", 0, -8))),
     Template("kettle-steam", "头顶水壶冒气", "head", ("气炸", "憋着火", "不耐烦"), ("气炸", "受不了", "忍不了", "等太久"),
-             2.4, needs=("face",), params={"color": "#F2A33A"},
+             2.4, needs=("face", "headroom"), params={"color": "#F2A33A"},
              sfx=_sfx(("Motions & Transitions/Cartoon Accent 05.caf", 0, -8), ("Mech:Tech/Steam FX 01.caf", .4, -4))),
     Template("gloom-cloud", "头顶乌云", "head", ("郁闷", "发懵", "倒霉", "没精神"), ("郁闷", "好累", "懵", "倒霉"),
-             2.6, needs=("face",), params={"color": "#6A4E9C"},
+             2.6, needs=("face", "headroom"), params={"color": "#6A4E9C"},
              sfx=_sfx(("Ambience/Thunder and Lightning 1.caf", .1, -8))),
     Template("snot-bubble", "鼻涕泡", "head", ("呆住", "冷", "犯困"), ("好困", "好冷", "发呆", "睡"),
              2.4, needs=("face",), params={"color": "#9ADCF5"},
@@ -98,7 +98,7 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              2.4, needs=("person_mask",), params={"color": "#F0703C"},
              sfx=_sfx(("People/Oh-No Cartoon 1.caf", .1, -6))),
     Template("giant-word", "超大字砸屏（花字限 1–4 个字）", "caption", ("强调情绪", "一个字的反应"), ("痛", "绝", "爽", "饿"),
-             1.7, params={"color": "#FFFFFF"},
+             1.7, needs=("short_caption",), params={"color": "#FFFFFF"},
              sfx=_sfx(("Impacts & Crashes/Impact Knock.caf", WORD_FIRST_S, -4),
                       ("Impacts & Crashes/Impact Hit.caf", WORD_LAST_S, -6))),
 )}

@@ -3,6 +3,7 @@
     <root>/index.json                 what a rough cut searches first
     <root>/library/builtin/<id>/      shipped with CutFinder; refreshed from the code
     <root>/library/custom/<id>/       everything added later; never changed or removed here
+    <root>/disabled.json              ids the user switched off, apart from the refreshed files
 
 Each effect folder holds ``effect.json`` plus a preview and poster made on this
 Mac the first time the effect is used, so nothing CutFinder ships shows anyone.
@@ -15,6 +16,8 @@ import json
 import logging
 import os
 import shutil
+import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +30,19 @@ logger = logging.getLogger(__name__)
 
 BUILTIN = "builtin"
 CUSTOM = "custom"
+# The effects page and a rough cut may use the folder at the same time.
+_LOCK = threading.RLock()
+
+
+@dataclass(frozen=True)
+class LibraryEntry:
+    """One effect with its place on disk, for browsing."""
+
+    effect: EffectDef
+    source: str                      # BUILTIN | CUSTOM
+    enabled: bool
+    preview: Path | None
+    poster: Path | None
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -52,6 +68,35 @@ class EffectLibrary:
 
     def load(self) -> list[EffectDef]:
         """Every usable effect, built-in first. Also refreshes the built-ins and the index."""
+        with _LOCK:
+            return [effect for _, effect in self._refresh()]
+
+    def entries(self) -> list[LibraryEntry]:
+        """The same effects with their samples and whether they are switched on."""
+        with _LOCK:
+            off, out = self.disabled(), []
+            for source, effect in self._refresh():
+                folder = self._folders / source / effect.id
+                preview, poster = folder / "preview.mp4", folder / "poster.jpg"
+                out.append(LibraryEntry(effect, source, effect.id not in off, preview if preview.is_file() else None,
+                                        poster if poster.is_file() else None))
+            return out
+
+    def disabled(self) -> set[str]:
+        """Ids of the effects the user switched off."""
+        ids = read_json(self.root / "disabled.json").get("disabled")
+        return {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+
+    def set_enabled(self, effect_id: str, enabled: bool) -> None:
+        """Switch one effect on or off; ``KeyError`` when the library has no such effect."""
+        with _LOCK:
+            if all(effect.id != effect_id for effect in self.load()):
+                raise KeyError(effect_id)
+            off = self.disabled()
+            off = off - {effect_id} if enabled else off | {effect_id}
+            write_json(self.root / "disabled.json", {"schema_version": 1, "disabled": sorted(off)})
+
+    def _refresh(self) -> list[tuple[str, EffectDef]]:
         self._migrate_flat_layout()
         effects: list[tuple[str, EffectDef]] = []
         for template in TEMPLATES.values():
@@ -70,7 +115,7 @@ class EffectLibrary:
             if custom is not None and custom.id not in TEMPLATES:
                 effects.append((CUSTOM, custom))
         self._write_index(effects)
-        return [effect for _, effect in effects]
+        return effects
 
     def add(self, effect: EffectDef) -> None:
         """Store a new custom effect; one with this id that is already there stays as it is."""

@@ -50,6 +50,13 @@ def test_pick_offers_the_library_and_reads_the_reply(language: str) -> None:
     assert "speechless-dots: 无语六个点" in prompt and " 4" in prompt     # one minute of lines
 
 
+def test_new_effects_build_on_offered_templates_only() -> None:
+    llm = FakeLLM({"moments": []})
+    _picker(llm).pick(LINES, [e for e in EFFECTS if e.id != "exclaim-head"])
+    assert "template（只能是：bighead-track, " in llm.seen[0] and "- exclaim-head:" not in llm.seen[0]
+    assert "question-head, exclaim-head" not in llm.seen[0]
+
+
 def test_pick_without_json_is_an_error() -> None:
     with pytest.raises(RuntimeError, match="not usable JSON"):
         _picker(FakeLLM("好的")).pick(LINES, EFFECTS)
