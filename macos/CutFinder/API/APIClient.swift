@@ -82,6 +82,7 @@ nonisolated struct APIClient: Sendable {
     func cutFCPXML(_ id: Int) async throws -> Data { try await send("GET", "cut/sessions/\(id)/fcpxml") }
 
     func cutEffects(_ id: Int) async throws -> CutEffects { try await get("cut/sessions/\(id)/effects") }
+    func deleteCutEffect(_ id: Int, key: String) async throws { try await send("DELETE", "cut/sessions/\(id)/effects/\(key)") }
 
     // MARK: Effects library
 

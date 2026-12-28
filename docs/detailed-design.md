@@ -385,6 +385,7 @@ cutfinder/
     - 关掉的特效不给模型看，也不作兜底（包括「推镜+花字」）或新特效的模板；已有粗剪里的保留记录，但不摆放、不导出，重新打开就恢复。
     - 缺预览时可以按需制作：`EffectsService.make_preview` 从当前素材库均匀挑最多 12 条视频（先 A-roll）依次试，用同一个渲染器出图；都不满足限制就返回原因。
   - **用户的决定优先**：`EffectCue.origin = "user"` 的特效在素材离开分镜表时也保留，叠加层丢失时按原样重做，画面不合适也不退回「推镜+花字」；摆放时先于自动特效，不受间隔、每分钟 4 处和 40 秒不重复限制，但不能和其他特效重叠。删除（`DELETE /api/cut/sessions/{id}/effects/{key}`，生成中返回 409）会把那段时间记进 `SessionEffects.blocked`，以后不再自动加。`GET .../effects` 的 `items` 和导出用同一段摆放代码。
+  - **分镜表里的特效**（`CutplanView.swift::EffectTag`）：每个镜头下列出特效名、成片时间和花字，标题栏显示总数；点标签循环播放预览，可在那里删除，不再二次确认。生成中分镜变了就先不显示，这一轮结束后再取。
   - **产物**：`<library>/<date>/effects/<clip>/{applied.json,overlays,previews}`，按内容哈希复用。没有对话再用的会清理；导出过的（`exported_at`）保留，因为 FCP 工程按路径链接它们。
   - **音效**只按路径引用 Final Cut Pro 自带文件，缺失就跳过并在发送后提示。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。

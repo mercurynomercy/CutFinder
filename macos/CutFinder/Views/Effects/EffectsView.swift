@@ -231,13 +231,16 @@ private struct EffectCard: View {
     }
 
     private var builtin: Bool { effect.source == "builtin" }
-    private var name: String { builtin ? EffectText.translated(effect.name) : effect.name }
+    private var name: String { EffectText.name(effect.name, source: effect.source) }
 }
 
 /// Wording for what the engine sends as ids, plus the built-in effects' own Chinese texts.
-private enum EffectText {
+enum EffectText {
     /// Built-in names and scenes are string catalog keys; without a translation they stay as they are.
     static func translated(_ s: String) -> String { Bundle.main.localizedString(forKey: s, value: s, table: nil) }
+
+    /// An effect's name as shown: only the built-in ones have translations.
+    static func name(_ name: String, source: String) -> String { source == "builtin" ? translated(name) : name }
 
     static func category(_ id: String) -> String {
         switch id {
@@ -270,7 +273,7 @@ private enum EffectText {
 }
 
 /// A short silent clip played over and over, without controls.
-private struct LoopingVideo: NSViewRepresentable {
+struct LoopingVideo: NSViewRepresentable {
     let url: URL
 
     final class Coordinator { var looper: AVPlayerLooper? }

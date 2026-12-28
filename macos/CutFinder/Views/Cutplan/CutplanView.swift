@@ -41,7 +41,11 @@ struct CutplanView: View {
             .animation(Theme.animation, value: sessions)
             .animation(Theme.animation, value: notes)
         }
-        .task { await m.load(app.api) }
+        .task {
+            await m.load(app.api)
+            await m.refreshEffects(app.api)  // effects may have been switched on or off meanwhile
+        }
+        .onChange(of: app.showCutSettings) { _, open in if !open { Task { await m.refreshEffects(app.api) } } }
     }
 }
 
@@ -386,6 +390,7 @@ private struct ShotPanel: View {
                 Rectangle().fill(Theme.divider).frame(height: 1)
                 if let plan = m.plan {
                     let hosts = plan.coverHosts
+                    let effects = Dictionary(grouping: m.effects, by: \.shot)
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
                             if !notesShown { todoBanner(plan) }
@@ -402,7 +407,7 @@ private struct ShotPanel: View {
                                                 .textSelection(.enabled)
                                         }
                                         ForEach(section.shots, id: \.0) { n, shot in
-                                            ShotRow(index: n, shot: shot, host: hosts[n], showChapter: plan.video_type != "talking")
+                                            ShotRow(index: n, shot: shot, host: hosts[n], effects: effects[n] ?? [], showChapter: plan.video_type != "talking")
                                                 .padding(.leading, hosts[n] == nil ? 0 : 24)
                                         }
                                     }
@@ -436,8 +441,13 @@ private struct ShotPanel: View {
     @ViewBuilder private var planInfo: some View {
         let m = app.cut
         if let p = m.plan {
-            Text("\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s))").font(Theme.caption).foregroundStyle(Theme.text3)
-                .fixedSize()
+            let effects = m.effects.count
+            Group {
+                if effects > 0 { Text("\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s)) · \(effects) 处特效") }
+                else { Text("\(p.shots.count) 个镜头 · \(Fmt.clock(p.total_s))") }
+            }
+            .font(Theme.caption).foregroundStyle(Theme.text3)
+            .fixedSize()
             let days = p.shotDays
             if days.count > 1 && p.video_type != "talking" {
                 DayStrip(days: days) { m.scrollToDay = $0 }
@@ -699,6 +709,7 @@ private struct ShotRow: View {
     let index: Int
     let shot: CutShot
     var host: Int?  // set → a cover laid over that shot number
+    var effects: [CutEffectItem] = []
     var showChapter = true
     @State private var hovering = false
 
@@ -729,6 +740,10 @@ private struct ShotRow: View {
                 if !shot.rationale.isEmpty {
                     Text(shot.rationale).font(Theme.caption).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if !effects.isEmpty {
+                    FlowLayout(spacing: 6) { ForEach(effects) { EffectTag(effect: $0) } }
+                        .textSelection(.disabled)
                 }
             }
             .textSelection(.enabled)
@@ -804,5 +819,74 @@ private struct ShotRow: View {
     private func tc(_ s: Double) -> String {
         let t = Int(max(0, s).rounded())
         return String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
+    }
+}
+
+/// An effect on a shot: its name, when it starts in the finished video and its
+/// caption. A click plays the preview, where it can be deleted.
+private struct EffectTag: View {
+    @Environment(AppState.self) private var app
+    let effect: CutEffectItem
+    @State private var deleting = false
+
+    /// Without the "(1–4 words)" hints some names carry for the model.
+    private var name: String {
+        let full = EffectText.name(effect.name, source: effect.source)
+        let short = full.prefix { $0 != "（" && $0 != "(" }.trimmingCharacters(in: .whitespaces)
+        return short.isEmpty ? full : short
+    }
+    private var details: String {
+        [Fmt.clock(effect.timeline_s.rounded(.down)), effect.text].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let m = app.cut
+        Button { m.openEffect = effect.key } label: {
+            Label("\(name) · \(details)", systemImage: "wand.and.stars")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent).lineLimit(1)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(Theme.accentLight))
+        }
+        .buttonStyle(.plain)
+        .help("播放特效预览")
+        .popover(isPresented: Binding(get: { m.openEffect == effect.key }, set: { if !$0, m.openEffect == effect.key { m.openEffect = nil } })) {
+            preview
+        }
+    }
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Group {
+                if let path = effect.preview { LoopingVideo(url: URL(fileURLWithPath: path)) }
+                else {
+                    Text("预览文件不见了").font(Theme.caption).foregroundStyle(Theme.text3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.thumbBG)
+                }
+            }
+            .frame(width: 360, height: 202)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.rSmall))
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(details).font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button { delete() } label: { Label("删除特效", systemImage: "trash") }
+                    .buttonStyle(.ghost).disabled(deleting || app.cut.busy).fixedSize()
+                    .help(app.cut.busy ? "生成完成后才能删除" : "删除后不会再自动加回来")
+            }
+        }
+        .padding(12)
+        .frame(width: 384)
+    }
+
+    private func delete() {
+        deleting = true
+        Task {
+            defer { deleting = false }
+            do { try await app.cut.deleteEffect(effect.key, app.api) } catch {
+                app.report(error, String(localized: "删除特效失败"))
+            }
+        }
     }
 }

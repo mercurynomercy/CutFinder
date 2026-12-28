@@ -344,6 +344,19 @@ nonisolated extension [CutShot] {
 nonisolated struct CutEffects: Codable, Sendable {
     var count: Int
     var notes: [String]
+    var items: [CutEffectItem]
+}
+
+/// One effect of the rough cut, on the shot it lies on.
+nonisolated struct CutEffectItem: Codable, Hashable, Identifiable, Sendable {
+    var key: String
+    var shot: Int            // 1-based, as numbered in the shot list
+    var name: String
+    var source: String       // "builtin" | "custom"
+    var timeline_s: Double   // where it starts in the finished video
+    var text: String         // caption; empty when the effect shows none
+    var preview: String?
+    var id: String { key }
 }
 
 nonisolated struct CutPlan: Codable, Hashable, Sendable {

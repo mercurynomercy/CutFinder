@@ -11,6 +11,7 @@ import AppKit
 ///   cuttrace:<turn> | cutphase:<turn>/<phase id> | cutnotes:on|off | cutsessions:on|off
 ///   subvideo:<path> | subout:<dir> | subexport
 ///   covervideo:<path> | covertitle:<main> | coversubtitle:<sub> | covercount:<n> | covergen | coverexport:<dir>
+///   cuteffect:<n> (open the nth effect of the shot list) | cuteffectdelete:<n> | snapshot-popover:/path.png
 ///   effectplay:<id> | effectpreview:<id>
 enum DebugHooks {
     private static var installed = false
@@ -60,6 +61,15 @@ enum DebugHooks {
         case "covercount": if let n = Int(arg) { app.covers.count = n }
         case "covergen": Task { await app.covers.generate(app.api) }
         case "coverexport": Task { await app.covers.export(app.api, to: arg, indexes: nil) }
+        case "cuteffect":
+            if let n = Int(arg), app.cut.effects.indices.contains(n - 1) { app.cut.openEffect = app.cut.effects[n - 1].key }
+        case "cuteffectdelete":
+            if let n = Int(arg), app.cut.effects.indices.contains(n - 1) {
+                let key = app.cut.effects[n - 1].key
+                Task { try? await app.cut.deleteEffect(key, app.api) }
+            }
+        case "snapshot-popover":
+            if let w = NSApp.windows.first(where: { $0.isVisible && $0.className.contains("Popover") }) { write(w, to: arg) }
         case "effectplay": app.effects.playing = arg
         case "effectpreview": Task { await app.effects.makePreview(arg, app.api) }
         default: break
@@ -78,7 +88,11 @@ enum DebugHooks {
         let target: NSWindow? = settings
             ? windows.first { $0.frame.width < 900 && $0.frame.height > 300 }
             : windows.first { $0.frame.width > 900 }
-        guard let w = target, let view = w.contentView?.superview ?? w.contentView,
+        if let target { write(target, to: path) }
+    }
+
+    private static func write(_ w: NSWindow, to path: String) {
+        guard let view = w.contentView?.superview ?? w.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

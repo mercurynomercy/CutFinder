@@ -5706,6 +5706,76 @@
           }
         }
       }
+    },
+    "%lld 个镜头 · %@ · %lld 处特效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld shots · %2$@ · %3$lld effects"
+          }
+        }
+      }
+    },
+    "播放特效预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play the effect's preview"
+          }
+        }
+      }
+    },
+    "预览文件不见了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The preview file is gone"
+          }
+        }
+      }
+    },
+    "删除特效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete effect"
+          }
+        }
+      }
+    },
+    "生成完成后才能删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for the rough cut to finish"
+          }
+        }
+      }
+    },
+    "删除后不会再自动加回来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It won't be added again automatically"
+          }
+        }
+      }
+    },
+    "删除特效失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't delete the effect"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

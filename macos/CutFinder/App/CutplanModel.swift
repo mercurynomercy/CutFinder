@@ -19,6 +19,10 @@ final class CutplanModel {
     /// absent → the phase's default.
     var phaseToggles: [String: Bool] = [:]
     var pending: CutPending?
+    /// The effects on the shot list, and the shots they were numbered for.
+    private var placedEffects: (items: [CutEffectItem], shots: [CutShot]) = ([], [])
+    /// Effect whose preview is open.
+    var openEffect: String?
     var dayIndex: Int?
     var dayTotal: Int?
     var loaded = false
@@ -34,6 +38,9 @@ final class CutplanModel {
     /// (odd = in flight). A poll overlapping one may predate the stored message,
     /// so it must not replace the messages or end the turn.
     private var sends = 0
+
+    /// Empty while a running turn shows newer shots than the effects were placed on.
+    var effects: [CutEffectItem] { plan?.shots == placedEffects.shots ? placedEffects.items : [] }
 
     var dayFraction: Double? {
         guard let i = dayIndex, let n = dayTotal, n > 0 else { return nil }
@@ -67,6 +74,7 @@ final class CutplanModel {
         activeID = id
         UserDefaults.standard.set(id, forKey: Self.activeKey)
         messages = []; plan = nil; busy = false; events = []; pending = nil
+        placedEffects = ([], []); openEffect = nil
         openTraces = []; phaseToggles = [:]
         dayIndex = nil; dayTotal = nil
         guard let d = try? await api.cutSession(id), token == pollToken else { return }
@@ -74,10 +82,25 @@ final class CutplanModel {
         plan = d.plan
         events = d.events ?? []
         pending = d.session.status == "waiting_for_input" ? d.session.pending : nil
+        await refreshEffects(api)
+        guard token == pollToken else { return }
         if d.session.status == "running" {
             busy = true; openTraces.insert(currentTurn)
             await poll(id, token, api)
         }
+    }
+
+    func refreshEffects(_ api: APIClient) async {
+        guard let id = activeID, let shots = plan?.shots else { return }
+        guard let r = try? await api.cutEffects(id), id == activeID else { return }
+        placedEffects = (r.items, shots)
+    }
+
+    func deleteEffect(_ key: String, _ api: APIClient) async throws {
+        guard let id = activeID else { return }
+        try await api.deleteCutEffect(id, key: key)
+        openEffect = nil
+        await refreshEffects(api)
     }
 
     func newSession(_ api: APIClient) async {
@@ -160,6 +183,9 @@ final class CutplanModel {
                 if current, d.session.status != "running" {
                     plan = d.plan
                     pending = d.session.pending
+                    await refreshEffects(api)
+                    guard token == pollToken else { return }
+                    if before != sends { continue }  // a message sent meanwhile keeps the session running
                     finish()
                     return
                 }
