@@ -169,6 +169,16 @@ def test_a_named_effect_is_never_swapped_silently(world: SimpleNamespace) -> Non
     assert world.model.offered == ["fire-eyes"] and world.fcp.sent == [] and world.store.get_edits(world.sid) == []
 
 
+def test_disliked_effects_are_left_out(world: SimpleNamespace) -> None:
+    world.effects._habits = lambda: ["我不喜欢感叹号大头"]
+    world.model.ideas = [Suggestion(0, "exclaim-head", "", "太硬了！"), Suggestion(0, "fire-eyes", "", "气")]
+    world.say("0:05–0:10 加个特效")
+    assert "exclaim-head" not in world.model.offered and world.renderer.jobs[0].template == "fire-eyes"
+    world.model.asked = Instruction("add", effect="exclaim-head")      # named in this request: that wins
+    world.say("0:05–0:10 加个感叹号大头")
+    assert world.renderer.jobs[-1].template == "exclaim-head"
+
+
 def test_several_only_when_asked(world: SimpleNamespace) -> None:
     world.model.asked = Instruction("add", count=5)
     world.model.ideas = [Suggestion(0, "punch-in", "", "哇")]

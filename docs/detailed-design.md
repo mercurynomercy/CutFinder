@@ -395,6 +395,7 @@ cutfinder/
   - **执行指令**（`pipeline/assist_service.py`）：对话绑定了项目后，消息交给助手而不是导演（“重新生成粗剪…”仍走导演）。时间先用规则解析（`cutplan/assist_parse.py`），操作、点名的特效、花字由文本模型转成 JSON；再从时间线算出素材位置，取台词 + 抽帧，由视觉模型排出 3–4 个方案，依次渲染到成功为止，都不行就用不挑画面的特效兜底。点名的特效做不出来时直接说明，不换成别的。默认一段只加一个。用户调过色的片段不用复制画面的特效，缩放/移动/裁剪过的片段不用跟踪人脸的特效，也不加推镜。
   - **“换一个”**：去掉上次加的，在同一段再选，已试过的不再用（`AssistEdit.rejected`）。每次修改记在 `cut_edits` 表。
   - **版本**：默认在助手最新的版本上改；若别的版本在那之后又被改过，先问用哪个（`FcpTarget.known` 记录上次看到的修改时间）。
+  - **记忆**（`adapters/assistant_memory.py`、`cutplan/habits.py`）：用户明说“记住…”或“以后…”才存，由规则识别，不靠模型猜；存在 `~/Library/Application Support/CutFinder/assistant-memory.json`，所有素材库共用。加特效和粗剪的提示词都带上这些内容；点名说不喜欢的特效由代码直接排除（这次点名要用的除外）；粗剪的时长、类型、画面比例、顺序会作默认值，不再反问。`/api/assist/memory` 可列出、添加、修改、删除，对应 App 里的“记忆”窗口。
   - **没入库的素材**（`adapters/footage_lines.py`）：先按路径、再按指纹查素材库；查不到就只截取用到的几秒转写，结果只在内存里缓存，不入库、不复制。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。

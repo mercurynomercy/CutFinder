@@ -92,6 +92,13 @@ nonisolated struct APIClient: Sendable {
         try await decode(send("POST", "fcp/projects", body: ["library": library], timeout: 600))
     }
 
+    func memory() async throws -> [MemoryEntry] { (try await get("assist/memory") as MemoryResponse).entries }
+    func addMemory(_ text: String) async throws -> MemoryEntry {
+        try await decode(send("POST", "assist/memory", body: ["text": text]))
+    }
+    func changeMemory(_ id: Int, text: String) async throws { try await send("PUT", "assist/memory/\(id)", body: ["text": text]) }
+    func deleteMemory(_ id: Int) async throws { try await send("DELETE", "assist/memory/\(id)") }
+
     // MARK: Effects library
 
     func effects() async throws -> EffectsResponse { try await get("effects") }

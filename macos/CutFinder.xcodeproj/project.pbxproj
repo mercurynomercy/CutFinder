@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0771A939BE4D09D0BEEDA392 /* ClipCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39F59F4FC9FA20CF89FD077F /* ClipCard.swift */; };
+		14EBECE1CE930499FA9F575E /* MemorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2B13F5A73A0BCCA9A6D341 /* MemorySheet.swift */; };
 		1D129DDFD315237B20E651A7 /* SubtitlesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */; };
 		28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2406478ABB7258A120CA92E7 /* IconRail.swift */; };
 		34CA15D7E25B9A0F6A5F1DAF /* CoversView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7CD10AD7B22BEFB5BD49C4B /* CoversView.swift */; };
@@ -68,6 +69,7 @@
 		42711BB5C87527BFA487E81D /* BackendStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendStatusView.swift; sourceTree = "<group>"; };
 		5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		5BA6C82B4380DDEEAAAD878F /* JobsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobsView.swift; sourceTree = "<group>"; };
+		5C2B13F5A73A0BCCA9A6D341 /* MemorySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemorySheet.swift; sourceTree = "<group>"; };
 		5C36A14B8FA7FC3CF8711B19 /* CutFinder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CutFinder.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutplanModel.swift; sourceTree = "<group>"; };
 		68C77245E00B4D4B43469118 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -239,6 +241,7 @@
 				212A1EFB9389F813BA73787F /* CutplanView.swift */,
 				FFB0F803EE61239F737B8885 /* DirectorNotes.swift */,
 				E038921B74A98AC7EF010969 /* GenerationTrace.swift */,
+				5C2B13F5A73A0BCCA9A6D341 /* MemorySheet.swift */,
 				7E5E6AB82BC669949364DE2C /* ProjectPanel.swift */,
 				230D737B54AA8375E33DC109 /* QuestionCard.swift */,
 			);
@@ -423,6 +426,7 @@
 				BE7F323A43CD342C805EBD81 /* JobsView.swift in Sources */,
 				CE03C5425227B59ACCD6E0B0 /* LibraryView.swift in Sources */,
 				EA7E30C7BBA808AAB37C2328 /* LogsView.swift in Sources */,
+				14EBECE1CE930499FA9F575E /* MemorySheet.swift in Sources */,
 				D31D7E19826FA9EB7BA4C1D7 /* Models.swift in Sources */,
 				4D2435B96AF26D0B02220EC9 /* ProjectPanel.swift in Sources */,
 				598C40BD0CC64E870BCAF417 /* QuestionCard.swift in Sources */,

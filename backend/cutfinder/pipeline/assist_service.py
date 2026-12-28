@@ -282,8 +282,9 @@ class AssistService:
              caption: str, count: int, tmp: Path) -> None:
         timeline = work.timeline
         span = {"start": self._clock(timeline, start), "end": self._clock(timeline, end)}
-        off = self._effects.library.disabled()
-        choice = [wanted] if wanted else [e for e in self._effects.library.load() if e.id not in off | avoid]
+        library = self._effects.library.load()
+        off = self._effects.unwanted(library)
+        choice = [wanted] if wanted else [e for e in library if e.id not in off | avoid]
         for number in range(count):
             effects = timeline.effects(self._effects.record_of)
             pieces, problems = timeline.pieces(start, end, effects)

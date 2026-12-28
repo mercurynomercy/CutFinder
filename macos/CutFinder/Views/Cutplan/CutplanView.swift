@@ -256,6 +256,8 @@ private struct ChatPanel: View {
                     Label("粗剪设置", systemImage: "slider.horizontal.3")
                 }
                 .buttonStyle(.ghost)
+                Button { app.showMemory = true } label: { Label("记忆", systemImage: "brain") }
+                    .buttonStyle(.ghost)
                 Spacer()
                 Text("⌘↩ 发送").font(Theme.caption).foregroundStyle(Theme.text3)
                 Button("发送") { send(input) }

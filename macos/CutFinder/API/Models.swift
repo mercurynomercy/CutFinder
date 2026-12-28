@@ -317,6 +317,14 @@ nonisolated struct CutMessage: Codable, Hashable, Sendable {
     var queued: Bool?           // user message whose turn has not started
 }
 
+/// Something the user asked the assistant to remember.
+nonisolated struct MemoryEntry: Codable, Hashable, Sendable, Identifiable {
+    var id: Int
+    var text: String
+}
+
+nonisolated struct MemoryResponse: Codable, Sendable { var entries: [MemoryEntry] }
+
 nonisolated struct CutShot: Codable, Hashable, Sendable {
     var roll: String
 }

@@ -561,6 +561,10 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "For now I can only add, replace and remove effects, not cut or caption. Nothing was changed.\n"
         "Try “add an effect at 1:30–1:46”, “another one” or “remove the effect at 2:10”. "
         "To start over, say “regenerate the rough cut” and what you want."),
+    "remembered": ("记住了：{text}\n可以在“记忆”里查看、修改或删除。", "Remembered: {text}\nSee, change or delete it under Memory."),
+    "remember_what": ("要记住什么？请把内容一起写上，比如“记住：我不喜欢震屏”。",
+                      "What should I remember? Write it in the message, for example “Remember: I don't like the screen shake”."),
+    "habits_used": ("按你的习惯：{list}", "Following your habits: {list}"),
     "assist_ask_range": ("想改哪一段？请告诉我时间，比如 1:30–1:46。", "Which part? Tell me the time, for example 1:30–1:46."),
     "assist_ask_which": ("这里有 {n} 个特效：\n{list}\n要改哪一个？告诉我它的时间就行。",
                          "There are {n} effects here:\n{list}\nWhich one do you mean? Its time is enough."),
