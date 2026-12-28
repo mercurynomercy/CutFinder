@@ -444,6 +444,34 @@ class FcpTarget(BaseModel, frozen=True):
     library: str                     # path of the .fcpbundle
     event: str
     project: str = ""                # "" until the first rough cut has been sent there
+    # Name → last change of the project's versions when the assistant last looked, to notice later work on an old one.
+    known: dict[str, str] = {}
+
+
+class EditedEffect(BaseModel, frozen=True):
+    """One effect the assistant added or took out."""
+
+    key: str
+    effect: str = ""                 # library id
+    label: str = ""                  # name and caption, for the user
+    start_s: float                   # on the timeline, as Final Cut Pro shows it
+    dur_s: float
+
+
+class AssistEdit(BaseModel, frozen=True):
+    """One new version of a Final Cut Pro project, made by the assistant."""
+
+    id: int | None = None
+    event: str
+    from_project: str
+    to_project: str
+    added: list[EditedEffect] = []
+    removed: list[EditedEffect] = []
+    start_s: float | None = None     # the part of the timeline the user meant
+    end_s: float | None = None
+    rejected: list[str] = []         # effect ids already tried here ("换一个")
+    warnings: list[str] = []
+    created_at: str = ""
 
 
 class SessionEffects(BaseModel, frozen=True):

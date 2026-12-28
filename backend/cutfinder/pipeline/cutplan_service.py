@@ -13,6 +13,7 @@ import logging
 from typing import Any
 
 from ..adapters._reasoning import ReasoningEffortRejected
+from ..cutplan.assist_parse import wants_new_cut
 from ..cutplan.director import CutDirector, CutDirectorResult
 from ..cutplan.interpret import fields_mentioned, interpret_request
 from ..cutplan.preflight import check_preflight, shooting_days
@@ -20,6 +21,7 @@ from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
 from ..domain.models import ChatMessage, CutEvent, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
+from .assist_service import AssistService
 from .cut_export import CutExporter, ExportError
 from .effects_service import EffectsService
 
@@ -39,6 +41,7 @@ class CutPlanService:
         ui_language: str = "zh",
         effects: EffectsService | None = None,
         exporter: CutExporter | None = None,
+        assist: AssistService | None = None,
     ) -> None:
         self._store = store
         self._director = director
@@ -47,6 +50,7 @@ class CutPlanService:
         self._ui_language = ui_language
         self._effects = effects
         self._exporter = exporter
+        self._assist = assist
         # Per session, messages already queued when a turn paused on a question:
         # they were not written as its answer, so they run after the answer.
         self._held: dict[int, list[str]] = {}
@@ -99,6 +103,11 @@ class CutPlanService:
         if not (session.title or "").strip():
             self._store.set_session_title(session_id, _derive_title(user_text, lang=self._ui_language))
 
+        target = self._store.get_target(session_id)
+        if (self._assist is not None and target is not None and target.project
+                and request is None and answered is None and not wants_new_cut(user_text)):
+            return self._assist_turn(self._assist, session_id, user_text)
+
         prior_plan = self._store.get_latest_plan(session_id)
         req = request if request is not None else self._request_from_text(
             session_id, user_text, has_plan=prior_plan is not None, answering=answered is not None,
@@ -138,6 +147,25 @@ class CutPlanService:
             self._store.clear_session_progress(session_id)
             raise
         return self._finish(session_id, result)
+
+    def _assist_turn(self, assist: AssistService, session_id: int, instruction: str) -> CutDirectorResult:
+        """The conversation has a Final Cut Pro project: change that instead of the shot list."""
+        def on_step(text: str) -> None:
+            self._store.set_session_progress(session_id, text)
+            self._store.append_event(session_id, CutEvent(kind="step", text=text))
+
+        try:
+            reply = assist.handle(session_id, instruction, on_step)
+        except Exception:
+            self._set_failed(session_id)
+            self._store.clear_session_progress(session_id)
+            raise
+        if isinstance(reply, PendingClarification):
+            return self._pause(session_id, reply)
+        self._store.append_message(session_id, ChatMessage(role="assistant", content=reply))
+        self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
+        self._store.clear_session_progress(session_id)
+        return CutDirectorResult(reply, None)
 
     def _start_message(self, session_id: int, user_text: str) -> None:
         """The message's turn begins: un-queue it (or store it, if nobody has)."""
@@ -261,6 +289,8 @@ class CutPlanService:
 
         self._start_message(session_id, user_text)
         self._store.set_session_status(session_id, "running")
+        if self._assist is not None and pending.kind.startswith("assist"):
+            return self._assist_turn(self._assist, session_id, self._assist.answered(session_id, pending, user_text))
         req = self._load_request(session_id) or RoughCutRequest()
         prior_plan = self._store.get_latest_plan(session_id)
         try:

@@ -1,0 +1,429 @@
+"""AssistService — changes the effects of a Final Cut Pro project on request.
+
+Every instruction starts from the project as it is in Final Cut Pro now, with
+whatever the user did by hand, and ends with a new project next to it; the one
+it came from is never written. All that is remembered here is which project the
+conversation works on and what was changed.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import logging
+import re
+import tempfile
+import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+
+from ..adapters.ffmpeg_probe import FfmpegProbe
+from ..cutplan.assist_parse import clock, is_another, parse_range
+from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, lost, next_version, remove_effect
+from ..cutplan.fcp_timeline import (
+    Piece,
+    PlacedEffect,
+    ProjectInfo,
+    Timeline,
+    list_projects,
+    open_project,
+)
+from ..cutplan.fcpxml import EffectClip, parse_audio_probe, parse_probe
+from ..cutplan.prompts import message
+from ..domain.models import AssistEdit, EditedEffect, EffectCue, EffectDef, FcpTarget, PendingClarification
+from ..effects.catalog import TEMPLATES, clean_text
+from ..ports.assist import AssistModel, FootageLines, Instruction, Look
+from ..ports.cutplan import CutSessionStore
+from ..ports.effects import EffectUnavailable
+from ..ports.fcp import FcpError, FinalCut
+from .effects_service import EffectsService, effect_label
+
+logger = logging.getLogger(__name__)
+
+_MIN_RANGE_S = 4.0                   # a point in time, or a range shorter than an effect, is widened to this
+_AROUND_S = 1.5                      # a replaced effect may move this far
+_MAX_LOOKS = 8
+_MAX_FRAMES = 6
+_MAX_TRIES = 6
+_SHORTEST_S = min(t.dur_s for t in TEMPLATES.values())
+# Work on any picture, so there is always something to add.
+_ANYWHERE = ("punch-in", "speed-lines", "screen-shake", "caption-bar")
+_COMMAND = re.compile(r"加|换|去掉|删|移除|add|replace|remove|delete", re.I)
+
+ASK, ASK_VERSION = "assist_ask", "assist_version"
+
+
+class _Stop(Exception):
+    """Nothing was changed; the text tells the user why."""
+
+
+class _Reply(Exception):
+    def __init__(self, pending: PendingClarification) -> None:
+        super().__init__(pending.question)
+        self.pending = pending
+
+
+@dataclass(frozen=True)
+class _Spot:
+    """A line in a usable piece, and where the piece may take an effect."""
+
+    piece: Piece
+    clip_id: int
+    text: str
+    spoken: bool
+    start_s: float                   # source time of what is said
+    end_s: float
+
+
+@dataclass
+class _Work:
+    """One instruction being carried out."""
+
+    timeline: Timeline
+    target: FcpTarget
+    on_step: Callable[[str], None]
+    added: list[EditedEffect] = field(default_factory=list)
+    removed: list[EditedEffect] = field(default_factory=list)
+    clips: list[EffectClip] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+class AssistService:
+    def __init__(self, store: CutSessionStore, fcp: FinalCut, effects: EffectsService, model: AssistModel,
+                 footage: FootageLines, *, ui_language: str = "zh") -> None:
+        self._store = store
+        self._fcp = fcp
+        self._effects = effects
+        self._model = model
+        self._footage = footage
+        self._lang = ui_language
+
+    def _say(self, key: str, **kw: object) -> str:
+        return message(key, self._lang, **kw)
+
+    def answered(self, session_id: int, pending: PendingClarification, answer: str) -> str:
+        """The full instruction, now that the user replied to a question."""
+        asked = str(pending.resume_state.get("text", ""))
+        if pending.kind == ASK_VERSION:
+            target = self._store.get_target(session_id)
+            chosen = next((o for o in sorted(pending.options, key=len, reverse=True) if o in answer), None)
+            if target is not None and chosen is not None:
+                known = {str(k): str(v) for k, v in pending.resume_state.get("known", {}).items()}
+                self._store.set_target(session_id, target.model_copy(update={"project": chosen, "known": known}))
+                return asked
+            return answer
+        return answer if _COMMAND.search(answer) else f"{asked}\n{answer}"
+
+    def handle(self, session_id: int, text: str, on_step: Callable[[str], None]) -> str | PendingClarification:
+        """Carry out one instruction → the reply, or a question when something is missing."""
+        target = self._store.get_target(session_id)
+        assert target is not None and target.project
+        with tempfile.TemporaryDirectory(prefix="cutfinder-assist-") as tmp:
+            try:
+                return self._handle(session_id, target, text, on_step, Path(tmp))
+            except _Reply as question:
+                return question.pending
+            except (_Stop, FcpError) as why:
+                return str(why)
+
+    def _handle(self, session_id: int, target: FcpTarget, text: str, on_step: Callable[[str], None], tmp: Path) -> str:
+        on_step(self._say("assist_reading"))
+        library = Path(target.library)
+        root = ET.parse(self._fcp.export(library, tmp)).getroot()
+        projects = [p for p in list_projects(root) if p.event == target.event]
+        self._check_version(target, projects, text)
+        timeline = open_project(root, target.event, target.project)
+        if timeline is None:
+            raise _Stop(self._say("assist_gone", event=target.event, project=target.project))
+
+        work = _Work(timeline, target, on_step)
+        edit = self._change(work, session_id, text, tmp)
+
+        name = next_version(target.project, [p.name for p in projects], self._lang)
+        document = as_new_project(timeline, target.event, name)
+        on_step(self._say("fcp_sending"))
+        arrived_root = self._fcp.send(document, library, tmp)
+        self._effects.mark_exported(work.clips)
+        arrived, sent = open_project(arrived_root, target.event, name), document.find("event/project")
+        missing = lost(sent, arrived.project) if arrived is not None and sent is not None else []
+        if missing:
+            work.warnings.append(self._say("fcp_lost", names="、".join(missing)))
+        self._store.add_edit(session_id, edit.model_copy(update={
+            "to_project": name, "added": work.added, "removed": work.removed, "warnings": work.warnings}))
+        self._store.set_target(session_id, target.model_copy(update={
+            "project": name, "known": _family(target.project, list_projects(arrived_root), target.event)}))
+        rows = [self._say(f"assist_{what}", list="；".join(self._row(e) for e in items))
+                for what, items in (("removed", work.removed), ("added", work.added)) if items]
+        return "\n".join([*rows, *work.warnings,
+                          self._say("assist_done", project=name, event=target.event, old=target.project)])
+
+    @staticmethod
+    def _row(effect: EditedEffect) -> str:
+        return f"{clock(effect.start_s)}–{clock(effect.start_s + effect.dur_s)} {effect.label}"
+
+    def _ask(self, question: str, text: str) -> _Reply:
+        return _Reply(PendingClarification(kind=ASK, question=question, resume_state={"text": text}))
+
+    def _check_version(self, target: FcpTarget, projects: list[ProjectInfo], text: str) -> None:
+        """Ask when the user went on working on another version than the assistant's last one."""
+        now = _family(target.project, projects, target.event)
+        if not target.known or target.project not in now:
+            return
+        newer = [name for name, changed in now.items() if name != target.project
+                 and changed > now[target.project] and target.known.get(name) != changed]
+        if newer:
+            raise _Reply(PendingClarification(
+                kind=ASK_VERSION, question=self._say("assist_ask_version", newer=newer[0]),
+                options=[newer[0], target.project], resume_state={"text": text, "known": now}))
+
+    # ── understanding ────────────────────────────────────────────
+
+    def _change(self, work: _Work, session_id: int, text: str, tmp: Path) -> AssistEdit:
+        """Do what *text* says to the timeline → the record of it, still without its result."""
+        timeline = work.timeline
+        placed = timeline.effects(self._effects.record_of)
+        blank = AssistEdit(event=work.target.event, from_project=work.target.project, to_project="")
+        if is_another(text):
+            return self._another(work, session_id, placed, blank, tmp)
+
+        library = self._effects.library.load()
+        rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
+        asked = self._model.understand(text, rows, library)
+        span = self._range(timeline, text, asked)
+        if not asked.op:
+            raise _Stop(self._say("assist_help"))
+
+        if asked.op == "add":
+            if span is None:
+                raise self._ask(self._say("assist_ask_range"), text)
+            start, end = span
+            wanted = next((e for e in library if e.id == asked.effect), None)
+            self._add(work, start, end, wanted, set(), asked.text, asked.count, tmp)
+            return blank.model_copy(update={"start_s": float(start), "end_s": float(end)})
+
+        chosen = [placed[i] for i in asked.existing]
+        if span is not None:
+            in_span = [e for e in placed if e.start < span[1] and e.end > span[0]]
+            chosen = [e for e in chosen if e in in_span] or in_span
+            if not chosen:
+                raise _Stop(self._say("assist_none_there", start=self._clock(timeline, span[0]), end=self._clock(timeline, span[1])))
+        elif not chosen:
+            raise self._ask(self._say("assist_ask_range"), text)
+        if asked.op == "remove":
+            self._remove(work, chosen, placed)
+            return blank
+        if len({e.key for e in chosen}) > 1:
+            listed = "\n".join(f"- {rows[placed.index(e)]}" for e in chosen)
+            raise self._ask(self._say("assist_ask_which", n=len(chosen), list=listed), text)
+        old = chosen[0]
+        start = max(old.start - Fraction(_AROUND_S), Fraction(0))
+        end = min(max(e.end for e in chosen) + Fraction(_AROUND_S), timeline.end)
+        self._remove(work, chosen, placed)
+        wanted = next((e for e in library if e.id == asked.effect), None)
+        self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp)
+        return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": [old.record.effect]})
+
+    def _another(self, work: _Work, session_id: int, placed: list[PlacedEffect], blank: AssistEdit, tmp: Path) -> AssistEdit:
+        last = next((e for e in reversed(self._store.get_edits(session_id)) if e.added), None)
+        if last is None or last.start_s is None or last.end_s is None:
+            raise _Stop(self._say("assist_no_last"))
+        old = [e for e in placed if e.key == last.added[-1].key]
+        if not old:
+            raise _Stop(self._say("assist_last_gone", project=work.target.project))
+        self._remove(work, old, placed)
+        rejected = [*last.rejected, last.added[-1].effect]
+        # The same place on the timeline, even if the user moved it since.
+        start = min(Fraction(last.start_s), old[0].start)
+        end = min(max(Fraction(last.end_s), old[-1].end), work.timeline.end)
+        self._add(work, start, end, None, set(rejected), "", 1, tmp)
+        return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": rejected})
+
+    def _range(self, timeline: Timeline, text: str, asked: Instruction) -> tuple[Fraction, Fraction] | None:
+        """The part of the timeline that is meant, at least long enough for an effect."""
+        said = parse_range(text)
+        if said is None and asked.start_s is not None:
+            said = asked.start_s, max(asked.end_s or 0, asked.start_s)
+        if said is None:
+            return None
+        start, end = (Fraction(s) - (timeline.tc_start if s >= timeline.tc_start else 0) for s in said)
+        if start >= timeline.end:
+            raise _Stop(self._say("assist_past_end", end=clock(float(timeline.end))))
+        if end - start < _MIN_RANGE_S:
+            middle = (start + end) / 2
+            start, end = middle - Fraction(_MIN_RANGE_S) / 2, middle + Fraction(_MIN_RANGE_S) / 2
+        return max(start, Fraction(0)), min(end, timeline.end)
+
+    def _clock(self, timeline: Timeline, at: Fraction) -> str:
+        return clock(float(at + timeline.tc_start))
+
+    @staticmethod
+    def _label(effect: PlacedEffect) -> str:
+        return effect_label(effect.record.name or effect.overlay.get("name", ""), effect.record.text)
+
+    # ── taking out ───────────────────────────────────────────────
+
+    def _remove(self, work: _Work, chosen: Iterable[PlacedEffect], placed: list[PlacedEffect]) -> None:
+        # A cut through an effect leaves two pieces of it; they go together.
+        keys = {e.key for e in chosen}
+        for effect in [e for e in placed if e.key in keys]:
+            if not remove_effect(work.timeline, effect):
+                work.warnings.append(self._say("assist_zoom_kept", name=self._label(effect)))
+            work.removed.append(EditedEffect(
+                key=effect.key, effect=effect.record.effect, label=self._label(effect),
+                start_s=float(effect.start + work.timeline.tc_start), dur_s=float(effect.dur)))
+        work.warnings = list(dict.fromkeys(work.warnings))
+
+    # ── putting in ───────────────────────────────────────────────
+
+    def _add(self, work: _Work, start: Fraction, end: Fraction, wanted: EffectDef | None, avoid: set[str],
+             caption: str, count: int, tmp: Path) -> None:
+        timeline = work.timeline
+        span = {"start": self._clock(timeline, start), "end": self._clock(timeline, end)}
+        off = self._effects.library.disabled()
+        choice = [wanted] if wanted else [e for e in self._effects.library.load() if e.id not in off | avoid]
+        for number in range(count):
+            effects = timeline.effects(self._effects.record_of)
+            pieces, problems = timeline.pieces(start, end, effects)
+            long_enough = [p for p in pieces if p.dur >= Fraction(_SHORTEST_S)]
+            usable = [p for p in long_enough if p.clip.path is not None and p.clip.path.is_file()]
+            if not usable:
+                if number:
+                    work.warnings.append(self._say("assist_fewer", n=number))
+                    return
+                offline = sorted({p.clip.path.name for p in long_enough if p.clip.path is not None})
+                why = [self._say("why_offline", names="、".join(offline))] if offline else [
+                    self._say(f"why_{p}") for p in sorted(problems)] or [self._say("why_short")]
+                raise _Stop(self._say("assist_no_place", why="；".join(why), **span))
+            if not number:
+                work.on_step(self._say("assist_looking", **span))
+            allowed = {id(p): [e for e in choice if self._suits(timeline, p, e, effects)] for p in usable}
+            if not self._add_one(work, usable, allowed, wanted, caption, tmp, effects):
+                if number:
+                    work.warnings.append(self._say("assist_fewer", n=number))
+                    return
+                if wanted is None:
+                    raise _Stop(self._say("assist_none_left", **span))
+                raise _Stop(self._say("assist_no_fit", name=effect_label(wanted.name, ""), needs=self._needs(wanted), **span))
+
+    def _suits(self, timeline: Timeline, piece: Piece, effect: EffectDef, effects: list[PlacedEffect]) -> bool:
+        template = TEMPLATES[effect.template]
+        if template.copies_picture and timeline.is_graded(piece.clip):
+            return False             # the copy would keep the old colours
+        # Faces are found in the file, so on a moved picture the drawing would miss them.
+        return not (timeline.is_reframed(piece.clip, effects)
+                    and (template.copies_picture or set(template.needs) & {"face", "person_mask", "headroom"}))
+
+    def _needs(self, effect: EffectDef) -> str:
+        template = TEMPLATES[effect.template]
+        needs = [*template.needs, *(["sdr"] if template.copies_picture else [])]
+        if set(needs) & {"face", "person_mask", "sdr"}:
+            needs.append("frame")
+        return self._say("assist_needs", needs="、".join(self._say(f"need_{n}") for n in needs)) if needs else ""
+
+    def _add_one(self, work: _Work, pieces: list[Piece], allowed: dict[int, list[EffectDef]], wanted: EffectDef | None,
+                 caption: str, tmp: Path, effects: list[PlacedEffect]) -> bool:
+        """Put the best effect that can be made on one of *pieces*; ``False`` when none can."""
+        choice = [e for e in {e.id: e for es in allowed.values() for e in es}.values()]
+        if not choice:
+            return False
+        spots = self._spots(pieces)
+        tries = 0
+        for spot, effect, quote, text in self._proposals(spots, choice, wanted, caption, tmp):
+            template = TEMPLATES[effect.template]
+            if effect not in allowed[id(spot.piece)] or spot.piece.dur < Fraction(template.dur_s):
+                continue
+            if tries == _MAX_TRIES:
+                break
+            tries += 1
+            work.on_step(self._say("assist_making", name=effect_label(effect.name, "")))
+            assert spot.piece.clip.path is not None
+            first = spot.piece.source_s
+            beat = _beat(spot, quote, template.anchor)
+            at_s = min(max(beat, first), first + float(spot.piece.dur) - template.dur_s)
+            try:
+                cue = self._effects.make(effect, spot.piece.clip.path, spot.clip_id, at_s, text, spot.text,
+                                         _day(spot.piece.clip.path))
+            except EffectUnavailable as exc:
+                logger.info("%s does not work at %.1fs of %s: %s", effect.id, at_s, spot.piece.clip.path.name, exc)
+                continue
+            self._write(work, spot.piece, cue, effect, effects)
+            return True
+        return False
+
+    def _spots(self, pieces: list[Piece]) -> list[_Spot]:
+        out: list[_Spot] = []
+        for piece in pieces:
+            path = piece.clip.path
+            assert path is not None
+            begin, end = piece.source_s, piece.source_s + float(piece.dur)
+            clip_id, lines, spoken = self._footage.lines(path, begin, end)
+            out += [_Spot(piece, clip_id, line.text, spoken, line.start_s, line.end_s) for line in lines
+                    if line.text.strip() and min(line.end_s, end) - max(line.start_s, begin) > .3]
+            if not lines:
+                out.append(_Spot(piece, clip_id, "", False, begin, end))
+        step = max(1, -(-len(out) // _MAX_LOOKS))
+        return out[::step]
+
+    def _proposals(self, spots: list[_Spot], choice: list[EffectDef], wanted: EffectDef | None, caption: str,
+                   tmp: Path) -> list[tuple[_Spot, EffectDef, str, str]]:
+        """What to try, best first: the model's ideas, then something that always works."""
+        looks = []
+        with tempfile.TemporaryDirectory(dir=tmp) as frames:
+            for n, spot in enumerate(spots):
+                picture = None
+                assert spot.piece.clip.path is not None
+                first, last = spot.piece.source_s, spot.piece.source_s + float(spot.piece.dur)
+                middle = min(max((spot.start_s + spot.end_s) / 2, first), last - .1)
+                if n < _MAX_FRAMES:
+                    picture = self._effects.frame(spot.piece.clip.path, middle, Path(frames) / f"{n}.jpg")
+                looks.append(Look(" ".join(spot.text.split()), spot.spoken, picture))
+            try:
+                ideas = self._model.suggest(looks, choice, caption)
+            except RuntimeError as exc:
+                logger.warning("No ideas from the model: %s", exc)
+                ideas = []
+        known = {e.id: e for e in choice}
+        words = next((i.text for i in ideas if i.text), "") or caption
+        out = [(spots[i.look], known[i.effect], i.quote, i.text or words) for i in ideas]
+        # Whatever else could carry them, starting where the model looked first.
+        order = [spots[i.look] for i in ideas] + spots
+        spare = [wanted] if wanted else [known[i] for i in _ANYWHERE if i in known]
+        out += [(s, e, "", words or clean_text(s.text, 8) or "！") for e in spare for s in dict.fromkeys(order)]
+        return out
+
+    def _write(self, work: _Work, piece: Piece, cue: EffectCue, effect: EffectDef, effects: list[PlacedEffect]) -> None:
+        timeline = work.timeline
+        clip, silent = self._effects.effect_clip(cue, effect.name)
+        if timeline.is_reframed(piece.clip, effects):
+            clip = EffectClip(clip.shot, clip.at_s, clip.dur_s, clip.overlay, (), clip.sounds, clip.name)
+        if silent:
+            work.warnings.append(self._say("effects_no_sound", names=", ".join(sorted(silent))))
+        probe = FfmpegProbe()
+        at = piece.start + Fraction(cue.at_s) - Fraction(piece.source_s)
+        add_effect(
+            timeline, piece, at, clip, {clip.overlay: parse_probe(probe.probe_json(Path(clip.overlay)))},
+            {path: parse_audio_probe(probe.probe_json(Path(path))) for path, _, _ in clip.sounds})
+        work.clips.append(clip)
+        work.added.append(EditedEffect(key=cue.key, effect=effect.id, label=clip.name,
+                                       start_s=float(at + timeline.tc_start), dur_s=cue.dur_s))
+
+
+def _family(name: str, projects: Iterable[ProjectInfo], event: str) -> dict[str, str]:
+    """Name → last change of every version of the project *name*."""
+    return {p.name: p.modified for p in projects if p.event == event and base_name(p.name) == base_name(name)}
+
+
+def _beat(spot: _Spot, quote: str, anchor: str) -> float:
+    """The source time the effect should hit."""
+    where = spot.text.find(quote) if quote else -1
+    if where < 0:
+        return spot.start_s + (0 if spot.spoken else .3) * (spot.end_s - spot.start_s)
+    share = (where + (len(quote) if anchor == "end" else 0)) / len(spot.text)
+    return spot.start_s + share * (spot.end_s - spot.start_s)
+
+
+def _day(path: Path) -> str:
+    """The day the footage was shot, or failing that, written."""
+    taken = FfmpegProbe().probe(path).capture_time
+    return (taken.astimezone() if taken else _dt.datetime.fromtimestamp(path.stat().st_mtime)).date().isoformat()

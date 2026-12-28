@@ -103,7 +103,8 @@ def _build_router(ctx: Any) -> Any:
         target = store.get_target(session_id)
         return {
             "session": _session_dict(session),
-            "target": target.model_dump() if target is not None else None,
+            "target": target.model_dump(exclude={"known"}) if target is not None else None,
+            "edits": [e.model_dump() for e in store.get_edits(session_id)],
             "messages": messages,
             "plan": _plan_dict(plan) if plan is not None else None,
             "events": [e.model_dump() for e in store.get_events(session_id, after=events_after)],
@@ -180,7 +181,7 @@ def _build_router(ctx: Any) -> Any:
         if store.get_session(session_id) is None:
             raise HTTPException(status_code=404, detail="Session not found")
         store.set_target(session_id, body)
-        return body.model_dump()
+        return body.model_dump(exclude={"known"})
 
     @router.post("/sessions/{session_id}/send")
     async def send_to_final_cut(session_id: int) -> dict[str, Any]:

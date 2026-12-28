@@ -610,3 +610,41 @@ def test_a_finished_cut_goes_straight_to_the_chosen_library() -> None:
     assert store.get_messages(sid)[-1].content == "Final Cut Pro 没有导入"
     session = store.get_session(sid)
     assert session is not None and session.status == "idle"
+
+
+def test_a_conversation_with_a_project_talks_to_the_assistant() -> None:
+    from types import SimpleNamespace
+
+    from cutfinder.domain.models import FcpTarget
+
+    store = MemoryCutSessionStore()
+    asked: list[str] = []
+    question = PendingClarification(kind="assist_ask", question="想改哪一段？", resume_state={"text": "加个特效"})
+
+    def handle(session_id: int, text: str, on_step: Any) -> Any:
+        asked.append(text)
+        on_step("正在读取…")
+        return question if text == "加个特效" else "加好了"
+
+    assist = SimpleNamespace(handle=handle, answered=lambda sid, pending, text: f"{pending.resume_state['text']} {text}")
+    director = FakeDirector(CutDirectorResult("好", _plan()))
+    service = CutPlanService(store, director, assist=assist)  # type: ignore[arg-type]
+    sid = store.create_session().id
+    assert sid is not None
+    store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件"))
+    service.handle(sid, "剪一条")
+    assert asked == [] and len(director.calls) == 1        # no project yet: the director makes the cut
+    store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件", project="项目"))
+
+    service.handle(sid, "加个特效")
+    session = store.get_session(sid)
+    assert session is not None and session.status == "waiting_for_input"
+    service.handle(sid, "1:30")
+    assert asked == ["加个特效", "加个特效 1:30"]
+    assert [m.content for m in store.get_messages(sid)][-3:] == ["想改哪一段？", "1:30", "加好了"]
+    session = store.get_session(sid)
+    assert session is not None and session.status == "idle" and session.pending is None
+    assert [e.text for e in store.get_events(sid)].count("正在读取…") == 2
+
+    service.handle(sid, "重新生成粗剪：短一点")
+    assert len(director.calls) == 2

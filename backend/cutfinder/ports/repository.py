@@ -41,6 +41,9 @@ class CatalogRepository(Protocol):
     def find_by_fingerprint(self, fp: str) -> Clip | None:
         """Fetch a single clip by fingerprint, or None if absent."""
 
+    def find_by_path(self, path: str) -> Clip | None:
+        """Return the clip whose original or library copy is *path*, or ``None``."""
+
     def delete_clip(self, clip_id: int) -> None:
         """Delete a clip and all related tags/transcripts."""
 

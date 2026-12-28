@@ -12,7 +12,16 @@ import json
 from sqlite3 import Connection as _Conn
 from typing import Any
 
-from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, FcpTarget, PendingClarification, SessionEffects
+from ..domain.models import (
+    AssistEdit,
+    ChatMessage,
+    CutEvent,
+    CutPlan,
+    CutSession,
+    FcpTarget,
+    PendingClarification,
+    SessionEffects,
+)
 
 _CREATE_SESSIONS = """
 CREATE TABLE IF NOT EXISTS cut_sessions (
@@ -67,6 +76,14 @@ CREATE TABLE IF NOT EXISTS cut_targets (
     target_json TEXT NOT NULL
 )"""
 
+_CREATE_EDITS = """
+CREATE TABLE IF NOT EXISTS cut_edits (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES cut_sessions(id) ON DELETE CASCADE,
+    edit_json  TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)"""
+
 
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat()
@@ -94,6 +111,7 @@ class SqliteCutSessionStore:
         c.execute(_CREATE_EVENTS)
         c.execute(_CREATE_EFFECTS)
         c.execute(_CREATE_TARGETS)
+        c.execute(_CREATE_EDITS)
         c.execute("CREATE INDEX IF NOT EXISTS idx_cut_events_session ON cut_events(session_id, id)")
         # Migration: older on-disk DBs predate the pause/resume feature.
         c.execute("PRAGMA table_info(cut_sessions)")
@@ -186,6 +204,7 @@ class SqliteCutSessionStore:
         c.execute("DELETE FROM cut_events WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_effects WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_targets WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM cut_edits WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_sessions WHERE id = ?", (session_id,))
         self._conn.commit()
         self._progress.pop(session_id, None)
@@ -398,6 +417,17 @@ class SqliteCutSessionStore:
         c.execute("SELECT target_json FROM cut_targets WHERE session_id = ?", (session_id,))
         r = c.fetchone()
         return FcpTarget.model_validate_json(r[0]) if r else None
+
+    def add_edit(self, session_id: int, edit: AssistEdit) -> None:
+        c = self._conn.cursor()
+        c.execute("INSERT INTO cut_edits (session_id, edit_json, created_at) VALUES (?, ?, ?)",
+                  (session_id, edit.model_dump_json(exclude={"id", "created_at"}), _now()))
+        self._conn.commit()
+
+    def get_edits(self, session_id: int) -> list[AssistEdit]:
+        c = self._conn.cursor()
+        c.execute("SELECT id, edit_json, created_at FROM cut_edits WHERE session_id = ? ORDER BY id", (session_id,))
+        return [AssistEdit(**{**json.loads(r[1]), "id": r[0], "created_at": r[2]}) for r in c.fetchall()]
 
     def close(self) -> None:
         self._conn.close()

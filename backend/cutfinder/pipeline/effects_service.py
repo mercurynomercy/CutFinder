@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..cutplan.fcp_timeline import EffectRecord
 from ..cutplan.fcpxml import EffectClip
 from ..cutplan.prompts import message
 from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, SessionEffects, Shot
@@ -77,10 +78,10 @@ def _related(line: str, clips: list[ClipBrief], own: int) -> ClipBrief | None:
     return best if best is not None and named[best.clip_id] else None
 
 
-def effect_label(name: str, cue: EffectCue) -> str:
-    """What the overlay is called in Final Cut Pro: the effect and its caption."""
+def effect_label(name: str, text: str) -> str:
+    """What an effect is called in Final Cut Pro and in the chat: its name and its caption."""
     name = re.sub(r"（.*?）", "", name)   # hints for the model
-    return f"{name} {cue.text}" if cue.text and TEMPLATES[cue.template].captioned else name
+    return f"{name} {text}" if text else name
 
 
 class EffectsService:
@@ -302,7 +303,22 @@ class EffectsService:
 
     def _render(self, cue: EffectCue, effect: EffectDef, clip: Path, folder: Path,
                 scene: tuple[Path, float] | None = None) -> EffectCue | None:
-        """The cue with its overlay, reused when it was made before; ``None`` when it cannot be made."""
+        """The cue with its overlay; a plain punch-in when the effect does not work here, else ``None``."""
+        try:
+            return self._render_exact(cue, effect, clip, folder, scene)
+        except EffectUnavailable as exc:
+            logger.info("Effect %s does not work at %.1fs of %s: %s", effect.id, cue.at_s, clip.name, exc)
+            if effect.template == FALLBACK or not cue.text or FALLBACK in self._effects.disabled():
+                return None
+            plain = builtin(TEMPLATES[FALLBACK])
+            return self._render(self._cue(plain, cue.clip_id, cue.at_s, cue.text, cue.score), plain, clip, folder)
+        except Exception as exc:  # noqa: BLE001 — one bad moment must not cost the others
+            logger.warning("Effect %s failed at %.1fs of %s: %s", effect.id, cue.at_s, clip.name, exc)
+            return None
+
+    def _render_exact(self, cue: EffectCue, effect: EffectDef, clip: Path, folder: Path,
+                      scene: tuple[Path, float] | None = None) -> EffectCue:
+        """The cue with its overlay, reused when it was made before."""
         stat = clip.stat()
         look = [_RENDER_VERSION, effect.template, effect.version, effect.params, cue.text, str(clip), stat.st_size,
                 int(stat.st_mtime), cue.at_s, cue.dur_s]
@@ -313,18 +329,8 @@ class EffectsService:
         made = next((i for i in read_json(folder / "applied.json").get("items", []) if i.get("cache_key") == key), None)
         if made is not None and overlay.is_file():
             return cue.model_copy(update={"key": key, "overlay": str(overlay), "keys": [tuple(k) for k in made["keys"]]})
-        try:
-            result = self._renderer.render(
-                RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene))
-        except EffectUnavailable as exc:
-            logger.info("Effect %s does not work at %.1fs of %s: %s", effect.id, cue.at_s, clip.name, exc)
-            if effect.template == FALLBACK or not cue.text or FALLBACK in self._effects.disabled():
-                return None
-            plain = builtin(TEMPLATES[FALLBACK])
-            return self._render(self._cue(plain, cue.clip_id, cue.at_s, cue.text, cue.score), plain, clip, folder)
-        except Exception as exc:  # noqa: BLE001 — one bad moment must not cost the others
-            logger.warning("Effect %s failed at %.1fs of %s: %s", effect.id, cue.at_s, clip.name, exc)
-            return None
+        result = self._renderer.render(
+            RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene))
         self._effects.add_sample(effect.id, result.preview, result.poster)
         return cue.model_copy(update={"key": key, "overlay": str(result.overlay), "keys": result.keys})
 
@@ -340,6 +346,55 @@ class EffectsService:
         else:
             day = next((s.clip_date for s in shots if s.clip_id == cue.clip_id and s.clip_date), "undated")
         return self._library_dir / day / "effects" / clip.stem
+
+    # ── for a Final Cut Pro project ──────────────────────────────
+
+    def frame(self, clip: Path, at_s: float, out: Path) -> Path:
+        """Write the clip's picture at *at_s* as a JPEG."""
+        return self._renderer.frame(clip, at_s, out)
+
+    def make(self, effect: EffectDef, clip: Path, clip_id: int, at_s: float, text: str, line: str, day: str) -> EffectCue:
+        """Render *effect* for one moment of any file; :class:`EffectUnavailable` when the picture does not allow it.
+
+        *day* names the folder for footage that is not in the library.
+        """
+        cue = self._cue(effect, clip_id, at_s, text, 0)
+        shot = Shot(clip_id=clip_id, roll="a", in_s=0, out_s=0, clip_path=str(clip), clip_date=day)
+        made = self._render_exact(cue, effect, clip, self._folder([shot], cue), self._scene(_Pick(cue, line)))
+        with self._record_lock:
+            self._record(made)
+        return made
+
+    def record_of(self, overlay: Path, key: str) -> EffectRecord:
+        """What the file next to an overlay says about it; empty when it is gone."""
+        items = read_json(overlay.parent.parent / "applied.json").get("items", [])
+        item = next((i for i in items if i.get("cache_key") == key), None)
+        if item is None:
+            return EffectRecord()
+        effect = next((e for e in self._effects.load() if e.id == item["effect"]), None)
+        return EffectRecord(
+            effect=item["effect"], name=effect_label(effect.name, "") if effect else item["effect"],
+            text=item.get("text", "") if effect and TEMPLATES[effect.template].captioned else "",
+            at_s=item["at_s"], dur_s=item["duration_s"], keys=tuple((k[0], k[1], k[2], k[3]) for k in item["keys"]),
+            sounds=frozenset(Path(s.ref).stem for s in TEMPLATES[effect.template].sfx) if effect else None,
+        )
+
+    def _sounds(self, cue: EffectCue) -> tuple[list[tuple[str, float, float]], set[str]]:
+        """The cue's sounds as (file, delay, gain), and the names of those this Mac lacks."""
+        found, silent = [], set()
+        for sound in cue.sfx:
+            path = self._sounds_dir / sound.ref
+            if path.is_file():
+                found.append((str(path), sound.offset_s, sound.gain_db))
+            else:
+                silent.add(Path(sound.ref).stem)
+        return found, silent
+
+    def effect_clip(self, cue: EffectCue, name: str, shot: int = 0) -> tuple[EffectClip, set[str]]:
+        """*cue* as something to write into a project, and the names of the sounds this Mac lacks."""
+        sounds, silent = self._sounds(cue)
+        label = effect_label(name, cue.text if TEMPLATES[cue.template].captioned else "")
+        return EffectClip(shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds, label), silent
 
     # ── samples for the effects page ─────────────────────────────
 
@@ -446,22 +501,17 @@ class EffectsService:
         if not self._enabled:
             return [], []
         clips: list[EffectClip] = []
-        lost, silent = 0, set()
+        lost = 0
+        silent: set[str] = set()
         names = {e.id: e.name for e in self._effects.load()}
         for placed in place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues)):
             cue = placed.cue
             if not Path(cue.overlay).is_file():
                 lost += 1
                 continue
-            sounds = []
-            for sound in cue.sfx:
-                path = self._sounds_dir / sound.ref
-                if path.is_file():
-                    sounds.append((str(path), sound.offset_s, sound.gain_db))
-                else:
-                    silent.add(Path(sound.ref).stem)
-            clips.append(EffectClip(placed.shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds,
-                                    effect_label(names.get(cue.effect, ""), cue)))
+            clip, missing = self.effect_clip(cue, names.get(cue.effect, ""), placed.shot)
+            clips.append(clip)
+            silent |= missing
         notes = []
         if lost:
             notes.append(message("effects_lost", self._lang, n=lost))
