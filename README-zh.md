@@ -10,12 +10,6 @@
   <img src="docs/images/example.png" alt="CutFinder UI — 按日期分组的缩略图墙、筛选面板与详情面板"/>
 </p>
 
-<p align="center">
-  <img src="docs/images/ai_rough_cut.png" alt="CutFinder 初剪导演（beta）—— 左侧对话、右侧按日期分章的分镜表（含时码与缩略图）"/>
-  <br/>
-  <em>初剪导演（beta）—— 对话描述需求，得到按日期分章的分镜表。</em>
-</p>
-
 > 本地运行的 Vlog 视频素材（footage）智能分类与检索工具。灵感来自 [Argus](https://github.com/discoposse/argus)。
 
 **English docs → [README.md](./README.md)**
@@ -61,7 +55,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 2. **绑定素材库** —— 首次启动会请你选一个素材库文件夹（之后可在筛选栏底部点 **切换**，或在 **设置 → 素材** 里更改）。整理后的副本、缩略图和 SQLite 目录都放在这里（全在 `<library>/.cutfinder/` 下）。**即时生效，无需重启**。
 3. **添加源文件夹并扫描** —— 在 **设置 → 素材** 添加素材文件夹，然后点 **扫描**（⌘R）。每个新片段会被判定 A-roll/B-roll、转写/打标、生成缩略图，并复制到 `<library>/YYYY-MM-DD/A-roll(或 B-roll)/`。**照片（`.jpg/.jpeg/.png/.heic`）也会一并入库** —— 作为独立的 **照片** 类型，复制到 `<library>/YYYY-MM-DD/photos/`。重新扫描只处理新文件（按指纹去重）—— 原始文件永不改动。
 4. **浏览、检索、纠正** —— 缩略图墙按拍摄日期分组；可搜索（⌘F），并按类型、日期、标签筛选。选中一个片段会在右侧打开详情面板：修正判错的 A/B 或标签（改动会被记住）、生成剪辑点建议、查看转写。
-5. **初剪与字幕** —— 在「粗剪导演」（⌘3）对话生成分镜表；在「字幕导出」（⌘4）为成片导出 Final Cut Pro 原生的 **iTT + SRT**。「**封面生成**」（⌘6）把成片做成拼贴风 16:9 封面。「**特效库**」（⌘7）列出粗剪能用的全部特效，可看预览、单独开关。
+5. **初剪与字幕** —— 在「剪辑助手」（⌘3）对话生成粗剪并直接送进 Final Cut Pro，再用一句话加、换、去掉特效；在「字幕导出」（⌘4）为成片导出 Final Cut Pro 原生的 **iTT + SRT**。「**封面生成**」（⌘6）把成片做成拼贴风 16:9 封面。「**特效库**」（⌘7）列出粗剪能用的全部特效，可看预览、单独开关。
 
 > 想从源码运行（用于开发）？见下方[从源码运行](#从源码运行开发)。
 
@@ -69,7 +63,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 
 ## 它能做什么
 
-- **原生 Mac App**：SwiftUI、浅色界面；左侧图标栏对应七个区域（素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成 / 特效库，⌘1–⌘7），另有设置（⌘,）。缩略图直接从磁盘读取；打开 / 在 Finder 中显示 / 文件夹选择都是系统原生的。
+- **原生 Mac App**：SwiftUI、浅色界面；左侧图标栏对应七个区域（素材库 / 任务队列 / 剪辑助手 / 字幕导出 / 后端日志 / 封面生成 / 特效库，⌘1–⌘7），另有设置（⌘,）。缩略图直接从磁盘读取；打开 / 在 Finder 中显示 / 文件夹选择都是系统原生的。
 - **自动区分 A-roll / B-roll**：检测有无人声解说（Silero VAD），可手动纠正且会被记住。
 - **A-roll 简介 + 标签**：由可选的语音引擎转写中文解说 → Qwen 文本模型总结，转写全文一并保存可搜索。
 - **语音引擎可选（Whisper 或 Qwen3-ASR + ForcedAligner）**：在「设置」里选择；该选择会作用于**所有** A-roll 语音处理（转写、关键帧、字幕导出）。中文 / 中英混合推荐用 Qwen 组合：文本更准，且经本地强制对齐得到真实的逐字时间戳（不会像 whisper 那样时间轴漂移），按 VAD 切段因此能处理超长视频。详见 [模型服务](#模型服务)。
@@ -82,10 +76,14 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 - **一键打开 / 在 Finder 中查看**：双击卡片（或用悬停播放按钮 / 右键菜单）用默认播放器打开视频；日期分组标题可一键在 Finder 中打开该日期文件夹。
 - **重新分析单个片段**：换模型或结果不佳时一键重跑 AI，保留你的手动纠正与标签。分类判错时，可在详情面板切换 A/B 类型——副本会自动**移动**到正确的 A-roll/B-roll 目录并重命名，`library_path` 同步更新。
 - **关键帧推荐（剪辑切点 + 精选帧）**：为每段素材给出最多 N 条（默认 3，可配置）排序的剪辑建议——**A-roll 由文本模型基于转写选段**、**B-roll 由 Qwen4 基于采样帧挑选**，每条含 in/out 时码、代表帧与一句理由。扫描完成后可自动排队（设置开关，**默认关**，因其最贵），也可在详情面板按需生成；画廊卡片有「已有建议」角标。
-- **初剪导演 —— 对话式分镜表（beta）**：在对话框里描述你想要的成片（用哪些素材、目标时长、视频类型、画面比例、风格/节奏），本地 Qwen 文本模型就会基于已编目素材产出一份精确到片段内 in/out 的**分镜表**：按拍摄日期分章（口播按话题），剪法由你选的视频类型决定。界面依次是对话列表、对话区、实时/完成后的按日期分章分镜表，以及右侧的**导演笔记**面板（本片概况、「需要你处理」——如缺的镜头、没用上的素材——和每天当前版本的笔记）；普通大小的窗口里对话列表和笔记面板默认收起，分镜表顶部用一条提示列出待处理的事（点缩略图播放片段，右键可跳到素材库中的该片段）。每行显示该片段的日期与文件名，方便快速找素材；整份可一键**复制为 Markdown** 贴进剪辑软件。日期/时长/类型/比例等参数直接从你的消息里解析（「上周末」「两三分钟」这类说法交给本地模型理解，日期和数字由代码校验），生成时**每个拍摄日期跑一个 scoped 工具环**（按需深挖转写、现场看 B-roll 画面）以保证本地模型的稳定性，并**实时显示进度、已完成日期的分镜先展示**（每一轮的生成过程随对话保存：按天分组，含审片意见和被替换的旧笔记；跑完后折叠成一行，切换对话或重启后也能点开看）。**剪之前先问清楚**：没说的参数会在**一张卡片**里一次问完——素材日期（最近一次拍摄 / 最近 7 天 / 指定日期，从新到旧并标片段数）、时长（3 / 5 / 10 分钟、不限，或自己填如「90 秒」）、视频类型（vlog、口播，或「其他」并描述一下，如产品开箱）；点选项或直接打字都行。口播和其他还会问**每天内的镜头顺序**：按拍摄时间，或按话题重排（默认：口播按话题，其他按时间）；vlog 一律按拍摄时间，聊天里已经说过顺序（「口播，按顺序」）就不再问。**三种剪法**：*vlog* 按拍摄时间讲一段经历，A-roll 解说为主线配 B-roll，每个 B-roll 要么**盖在口播上**（画面印证正在说的话，口播声音继续），要么**单独成段**；*口播* 只用说话的画面，删口误、语气词和重复，保留开头引子和结尾总结，超时长就整段删次要内容，按话题分章，**默认不用 B-roll**，除非你明确要求；*其他* 按你的描述决定结构，有解说就以解说为主线。你在对话里提的要求优先于这些剪法。生成途中导演也可能停下来提问，回答后从该天的工具环继续。后续多轮「增加某天 / 重做 5/3」会**并入**已有分镜表而非整体替换；**审片复检**（默认开）会在拼好后再评一遍主观质量并对点名日期重做一轮。导演 Prompt 内置、按视频类型选用；生成参数在「导演设置」弹窗里编辑。全程**只读编目**，不渲染视频。点 **发送到 Final Cut Pro** 可把最新分镜表导出为 FCPXML 并用 Final Cut Pro 打开：选择资源库后生成一个**新项目**，单独成段的镜头按分镜表顺序硬切排在主故事情节上，盖在口播上的镜头作为**静音的连接片段**放在 A-roll 上方（lane 1），每章首个镜头打章节标记（不含转场、音乐、字幕）。项目分辨率与帧率取占镜头时长最多的格式，素材引用的就是分镜表记录的那些文件。**目前为 beta，会持续改进。**
+- **初剪导演 —— 对话式分镜表（beta）**：在对话框里描述你想要的成片（用哪些素材、目标时长、视频类型、画面比例、风格/节奏），本地 Qwen 文本模型就会基于已编目素材产出一份精确到片段内 in/out 的**分镜表**：按拍摄日期分章（口播按话题），剪法由你选的视频类型决定。界面依次是对话列表、对话区，以及右侧的 **Final Cut Pro** 面板（选资源库、事件和项目，下面是修改记录）。导演笔记和「需要你处理」的事（如缺的镜头、没用上的素材）显示在对话里粗剪那条回复下面，分镜表可一键**拷贝为 Markdown**。日期/时长/类型/比例等参数直接从你的消息里解析（「上周末」「两三分钟」这类说法交给本地模型理解，日期和数字由代码校验），生成时**每个拍摄日期跑一个 scoped 工具环**（按需深挖转写、现场看 B-roll 画面）以保证本地模型的稳定性，并**实时显示进度**（每一轮的生成过程随对话保存：按天分组，含审片意见和被替换的旧笔记；跑完后折叠成一行，切换对话或重启后也能点开看）。**剪之前先问清楚**：没说的参数会在**一张卡片**里一次问完——素材日期（最近一次拍摄 / 最近 7 天 / 指定日期，从新到旧并标片段数）、时长（3 / 5 / 10 分钟、不限，或自己填如「90 秒」）、视频类型（vlog、口播，或「其他」并描述一下，如产品开箱）；点选项或直接打字都行。口播和其他还会问**每天内的镜头顺序**：按拍摄时间，或按话题重排（默认：口播按话题，其他按时间）；vlog 一律按拍摄时间，聊天里已经说过顺序（「口播，按顺序」）就不再问。**三种剪法**：*vlog* 按拍摄时间讲一段经历，A-roll 解说为主线配 B-roll，每个 B-roll 要么**盖在口播上**（画面印证正在说的话，口播声音继续），要么**单独成段**；*口播* 只用说话的画面，删口误、语气词和重复，保留开头引子和结尾总结，超时长就整段删次要内容，按话题分章，**默认不用 B-roll**，除非你明确要求；*其他* 按你的描述决定结构，有解说就以解说为主线。你在对话里提的要求优先于这些剪法。生成途中导演也可能停下来提问，回答后从该天的工具环继续。后续多轮「增加某天 / 重做 5/3」会**并入**已有分镜表而非整体替换；**审片复检**（默认开）会在拼好后再评一遍主观质量并对点名日期重做一轮。导演 Prompt 内置、按视频类型选用；生成参数在「粗剪设置」弹窗里编辑。全程**只读编目**，不渲染视频。选好资源库和事件后，粗剪一生成就会作为一个**新项目**送进 Final Cut Pro（需要 13 或更新版本，资源库开着也可以）：单独成段的镜头按顺序硬切排在主故事情节上，盖在口播上的镜头作为**静音的连接片段**放在 A-roll 上方，每章首个镜头打章节标记（不含转场、音乐、字幕）。项目分辨率与帧率取占镜头时长最多的格式，素材引用的就是分镜表记录的那些文件。**目前为 beta，会持续改进。**
+- **剪辑助手 —— 用一句话改 Final Cut Pro 项目里的特效（beta）**：选好项目后直接说「1:30–1:46 加个特效」「2:10 换成震屏」「换一个」「去掉 2:21 的特效」。没指定特效时，本地模型看这段的台词和画面选一个；一段默认只加一个。每次都读 Final Cut Pro 里的最新版本，生成一个**新项目**（`原名 · 助手 v2`），原项目不动，你手动做的调色、剪辑和字幕都保留。目前只能加、换、去掉特效，剪辑和字幕还不能通过对话修改。需要 Final Cut Pro 13。
+  - **发图**：点「图片」、粘贴或拖入最多 4 张截图，本地视觉模型找出特效库里最接近的一个；没有接近的会直接说没有，不改项目。震屏、推近这类动作从静态图看不出来，请直接说名字。全新的特效仍要另写渲染代码和画原创素材。
+  - **记忆**：说「记住：vlog 一般 5 分钟左右」或「以后不要用震屏」就会记下，以后粗剪和加特效都会参考；点「记忆」可查看、修改、删除。只存在本机 `~/Library/Application Support/CutFinder/assistant-memory.json`，所有素材库共用。
+  - **不限次数**：每天的工具轮数和看画面次数默认不限，可在「粗剪设置」里设上限。
 - **片段拍摄日期显示**：缩略图卡片和详情面板均展示片段的拍摄时间（优先使用嵌入 capture time，回退到文件创建时间）。
 - **任务队列管理**：单独的「任务队列」页可查看所有扫描/重分析任务，支持删除、重试失败项、全局暂停/恢复；队列暂停时扫描会自动提示并可选恢复。正在运行的扫描/关键帧任务会在素材库底部显示进度条，左侧「任务队列」图标也会出现活动小圆点。
-- **进度不会丢**：切换页面或重启 App 后，字幕导出和粗剪导演会自动重新挂接到引擎里仍在跑的任务，不必重新触发。
+- **进度不会丢**：切换页面或重启 App 后，字幕导出和剪辑助手会自动重新挂接到引擎里仍在跑的任务，不必重新触发。
 - **设置 → 维护**：一个专门的分区集中了日常维护操作——**「清理已删除的文件」**会在二次确认后清掉你直接从素材库目录删除的副本所残留的目录记录（及缩略图/关键帧），若素材库不可达（如外接盘未挂载）则跳过而不是误删整个目录；这里还有一个打开**后端日志**页的入口。原始源文件永不被动。
 - **运行时绑定素材库**：首次启动选一个文件夹，之后可随时切换，**即时生效、无需重启**（`CUTFINDER_LIBRARY` 环境变量可在单次运行中临时覆盖，不会持久化）。
 - **任务完成后自动刷新**：任务完成后自动刷新缩略图墙和当前打开的详情面板，无需手动操作。
@@ -105,7 +103,7 @@ CutFinder 由两个进程组成：**原生 SwiftUI App**（`macos/CutFinder/`）
 
 ```
 ┌─ 原生 App (SwiftUI, macos/CutFinder) ───────────────────────────────────────────┐
-│  Views（素材库 · 任务队列 · 粗剪导演 · 字幕导出 · 后端日志 · 设置）             │
+│  Views（素材库 · 任务队列 · 剪辑助手 · 字幕导出 · 后端日志 · 设置）             │
 │  AppState / CutplanModel / SubtitlesModel  ──  APIClient (async URLSession)     │
 │  BackendManager：从 5080 起找空闲端口启动 uvicorn，父进程看门狗，               │
 │                  健康轮询，首次运行环境准备 (Runtime.swift)                     │
@@ -120,7 +118,7 @@ CutFinder 由两个进程组成：**原生 SwiftUI App**（`macos/CutFinder/`）
 │  pipeline/scanner.py       遍历文件夹、算指纹、去重 → ClipCandidate             │
 │  pipeline/orchestrator.py  单片段流水线、重新分析、关键帧、孤儿清理             │
 │  pipeline/subtitle_exporter.py   成片重新转写 → iTT / SRT                      │
-│  pipeline/cutplan_service.py + cutplan/*   粗剪导演 agent                      │
+│  pipeline/cutplan_service.py + cutplan/*   粗剪导演 agent · 剪辑助手           │
 └──────────────────────────────┬──────────────────────────────────────────────────┘
                                │ 只依赖 Protocol (ports/*)
 ┌─ 适配器层 (adapters/*) ──────┴──────────────────────────────────────────────────┐
@@ -251,24 +249,27 @@ macos/CutFinder/
 | OCR 与主体蒙版（macOS Vision） | `adapters/vision_helper.py`、`adapters/swift/cover_vision.swift` |
 | 帧评分与标题 / 拼贴版式 | `adapters/openai_cover.py` / `adapters/pillow_cover.py` |
 
-#### 粗剪导演（beta）
+#### 剪辑助手（beta）
 
 | 功能 | 模块 |
 |---|---|
-| 三栏对话界面、镜头清单、提问卡片、复制为 Markdown | `Views/Cutplan/CutplanView.swift`、`Views/Cutplan/QuestionCard.swift`、`App/CutplanModel.swift` |
+| 对话界面、提问卡片、导演笔记、Final Cut Pro 面板 | `Views/Cutplan/CutplanView.swift`、`QuestionCard.swift`、`DirectorNotes.swift`、`ProjectPanel.swift`、`App/CutplanModel.swift` |
 | 生成选项 | `Views/Cutplan/CutplanSettingsSheet.swift` → `cut_*` 偏好 |
 | 导演提示词（内置：通用部分 + 各视频类型部分，中英文） | `cutplan/prompts.py`（`DIRECTOR_PROMPT_*`、`TYPE_PROMPTS_*`）、`CutDirector._staged_system_prompt` |
 | 会话、消息、方案 | `api/cut_routes.py` → `adapters/sqlite_cutplan.py::SqliteCutSessionStore`（`cut_sessions` + 消息 + 方案，级联删除；绑定库时重置中断的会话） |
 | 一轮对话（作为后台任务） | `WorkerQueue`（`kind="cutplan"`）→ `pipeline/cutplan_service.py::CutPlanService.handle`（加载历史和已存参数，运行导演，保存消息、方案和标题） |
 | 从自由文本中提取日期 / 时长 / 类型 / 画幅 | `cutplan/request_parse.py::parse_request_fields`（纯 Python；追问轮次时合并到已记住的参数上），再由 `cutplan/interpret.py` 用本地模型理解口语说法（代码校验） |
 | 先问再剪（日期 / 时长 / 视频类型 / 镜头顺序，一张卡片） | `cutplan/preflight.py::check_preflight` → `PendingClarification`。`CutDirector.resume_day` 从暂停的那一天继续 |
-| 按拍摄日逐天生成 | `cutplan/director.py::CutDirector.generate`。`mode="agent"`：每天一个有上限的 tool loop（`search_footage`、`get_clip_detail`、`inspect_broll`（受视觉调用预算限制）、`emit_plan`）。失败时回退到 `staged`（每天一次提示，在 token 预算内带完整上下文）。时间线计算、入出点钳制和轮数上限全部由 Python 完成。每天内的镜头顺序由请求的 `order` 决定：按拍摄时间或按话题 |
+| 按拍摄日逐天生成 | `cutplan/director.py::CutDirector.generate`。`mode="agent"`：每天一个 tool loop（`search_footage`、`get_clip_detail`、`inspect_broll`、`emit_plan`）。失败时回退到 `staged`（每天一次提示，在 token 预算内带完整上下文）。时间线计算、入出点钳制和收尾判断（默认不限轮数，连续几轮没有进展就结束）全部由 Python 完成。每天内的镜头顺序由请求的 `order` 决定：按拍摄时间或按话题 |
 | 给 agent 用的素材工具（只读） | `adapters/sqlite_footage.py::CatalogFootageRetriever`、`adapters/broll_inspector.py::CatalogBrollInspector`（实时用 Qwen4 查看 B-roll 画面） |
 | 带工具的 LLM 调用 | `adapters/openai_agent.py::OpenAIAgentClient`（`run`、`complete`、`count_tokens`） |
 | 追问修改合并进已有方案；可选 critic 复审 | `CutDirector._seed_merged`、`_apply_critic` / `_critique`（`cut_critic_enabled`，默认开） |
 | vlog / 口播 / 其他的素材与顺序规则 | `CutDirector._footage`、`director.py::_order` |
-| 导演默认值 | 单日素材目录预算 200000 token（agent 与 staged）、B-roll 画面查看 30 次、审片复检开；素材库 `config.json` 里已保存的值优先 |
+| 导演默认值 | 单日素材目录预算 200000 token（agent 与 staged）、工具轮数和 B-roll 画面查看不限次数、审片复检开；素材库 `config.json` 里已保存的值优先 |
 | Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
+| 读写 Final Cut Pro 资源库 | `adapters/fcp_library.py`、`cutplan/fcp_timeline.py`、`cutplan/fcp_edit.py`、`pipeline/cut_export.py` |
+| 用对话改特效 | `pipeline/assist_service.py`、`cutplan/assist_parse.py`、`adapters/openai_assist.py`（含看图找特效，画面描述在 `effects/catalog.py` 的 `LOOKS`） |
+| 助手的记忆 | `adapters/assistant_memory.py`、`cutplan/habits.py`、`api/memory_routes.py`、`Views/Cutplan/MemorySheet.swift` |
 | 综艺特效（`cut_effects_enabled`，默认开） | 分镜表完成后由 `pipeline/effects_service.py::EffectsService` 处理：`adapters/openai_effects.py` 按台词和画面挑瞬间，`effects/placement.py` 定位置和密度，`adapters/effect_renderer.py` 渲染透明叠加层到 `<素材库>/<日期>/effects/<片段>/`，`cutplan/fcpxml.py` 写进导出。26 个内置特效在 `effects/catalog.py`；库在 `~/Library/Application Support/CutFinder/effects/library/`，分 `builtin/`（随 App 刷新）和 `custom/`（永不改动）。「特效库」页（⌘7）可单独关掉某个特效，开关存在 `effects/disabled.json`，App 更新不影响 |
 
 #### 任务、队列与进度
