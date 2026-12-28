@@ -7,7 +7,7 @@ immutable, hashable (where useful), and serialisable to JSON.
 from __future__ import annotations
 
 import datetime as _dt
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
@@ -467,6 +467,28 @@ class EditedEffect(BaseModel, frozen=True):
     dur_s: float
 
 
+class CutSide(BaseModel, frozen=True):
+    """What is seen and heard on one side of a cut, in the file's own time."""
+
+    path: str
+    start_s: float
+    end_s: float
+
+
+class TimelineEdit(BaseModel, frozen=True):
+    """One cut the assistant proposes or has made. Times are timeline seconds before any of the cuts."""
+
+    op: Literal["delete", "split", "move"]
+    start_s: float
+    end_s: float                     # a split's own start
+    to_s: float | None = None        # where a move goes
+    leave_gap: bool = False
+    label: str = ""                  # what it does, in the user's language
+    words: str = ""                  # what is said or shown in it
+    warning: str = ""
+    sides: list[CutSide] = []        # before and after the new join, when both can be played
+
+
 class AssistEdit(BaseModel, frozen=True):
     """One new version of a Final Cut Pro project, made by the assistant."""
 
@@ -479,6 +501,7 @@ class AssistEdit(BaseModel, frozen=True):
     start_s: float | None = None     # the part of the timeline the user meant
     end_s: float | None = None
     rejected: list[str] = []         # effect ids already tried here ("换一个")
+    cuts: list[TimelineEdit] = []
     warnings: list[str] = []
     created_at: str = ""
 
@@ -526,6 +549,7 @@ class PendingClarification(BaseModel, frozen=True):
     question: str
     options: list[str] = []
     fields: list[QuestionField] = []
+    edits: list[TimelineEdit] = []   # ``"assist_cuts"``: the cuts to confirm
     resume_state: dict[str, Any] = {}
 
 

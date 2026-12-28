@@ -282,6 +282,21 @@ nonisolated struct CutPending: Codable, Hashable, Sendable {
     var question: String
     var options: [String]
     var fields: [CutField]?     // pre-flight card: every missing parameter
+    var edits: [TimelineEdit]?  // cuts to confirm
+}
+
+/// One cut of the Final Cut Pro timeline, proposed or made.
+nonisolated struct TimelineEdit: Codable, Hashable, Sendable {
+    struct Side: Codable, Hashable, Sendable {
+        var path: String
+        var start_s: Double
+        var end_s: Double
+    }
+    var op: String              // delete | split | move
+    var label: String
+    var words: String           // what is said or shown there
+    var warning: String
+    var sides: [Side]           // empty: nothing to play
 }
 
 nonisolated struct CutField: Codable, Hashable, Sendable {
@@ -353,6 +368,7 @@ nonisolated struct AssistEdit: Codable, Hashable, Sendable, Identifiable {
     var to_project: String
     var added: [EditedEffect]
     var removed: [EditedEffect]
+    var cuts: [TimelineEdit]?
     var warnings: [String]
     var created_at: String
 }

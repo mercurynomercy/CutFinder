@@ -5298,6 +5298,46 @@
         }
       }
     },
+    "也可以直接说哪里要改": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or just say what should be different"
+          }
+        }
+      }
+    },
+    "试听": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        }
+      }
+    },
+    "试听没有做出来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not make the preview"
+          }
+        }
+      }
+    },
+    "播放剪口前后各 2 秒（只有主画面和它的声音，没有音乐和特效）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plays 2 seconds before and after the cut (main picture and its sound only, no music or effects)"
+          }
+        }
+      }
+    },
     "修改记录": {
       "localizations": {
         "en": {
@@ -5378,12 +5418,12 @@
         }
       }
     },
-    "想改什么？例如：1:30–1:46 加个特效": {
+    "想改什么？例如：1:30–1:46 加个特效，或者删掉 2:10 到 2:15": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What should I change? e.g. Add an effect at 1:30–1:46"
+            "value": "What should change? For example: add an effect at 1:30–1:46, or delete 2:10 to 2:15"
           }
         }
       }
@@ -5468,12 +5508,12 @@
         }
       }
     },
-    "说出时间和想要的改动，比如“1:30–1:46 加个特效”。没指定特效时会自动选一个，不满意就说“换一个”。": {
+    "说出时间和想要的改动，比如“1:30–1:46 加个特效”“删掉 2:10 到 2:15”。剪辑会先列出清单，你确认后才动手。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Say when and what to change, e.g. “Add an effect at 1:30–1:46”. If you name no effect, one is chosen for you; say “another one” to swap it."
+            "value": "Say the time and what you want, for example “add an effect at 1:30–1:46” or “delete 2:10 to 2:15”. Cuts are listed first and only made once you confirm."
           }
         }
       }

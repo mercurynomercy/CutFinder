@@ -25,7 +25,7 @@ from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
 from ..domain.models import ChatMessage, CutEvent, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
-from .assist_service import AssistService
+from .assist_service import AssistService, Reply
 from .cut_export import CutExporter, ExportError
 from .effects_service import EffectsService
 
@@ -186,7 +186,7 @@ class CutPlanService:
             raise
         return self._finish(session_id, result)
 
-    def _assist_turn(self, assist: AssistService, session_id: int, instruction: str) -> CutDirectorResult:
+    def _assist_turn(self, assist: AssistService, session_id: int, instruction: str | Reply) -> CutDirectorResult:
         """The conversation has a Final Cut Pro project: change that instead of the shot list."""
         def on_step(text: str) -> None:
             self._store.set_session_progress(session_id, text)

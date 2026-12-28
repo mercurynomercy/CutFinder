@@ -8,9 +8,11 @@ service + director, reached via the worker queue.
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json as _json
 import shutil
+import tempfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -19,6 +21,7 @@ from typing import Any, TypeVar
 from fastapi import Request  # module-level: FastAPI resolves annotations via globalns
 from fastapi.concurrency import run_in_threadpool
 
+from cutfinder.adapters.cut_preview import render_join
 from cutfinder.domain.models import FcpTarget
 from cutfinder.pipeline.cut_export import CutExporter, ExportError
 
@@ -78,6 +81,7 @@ def _build_router(ctx: Any) -> Any:
                     "kind": pending.kind, "question": pending.question,
                     "options": list(pending.options),
                     "fields": [f.model_dump() for f in pending.fields],
+                    "edits": [e.model_dump() for e in pending.edits],
                 }
                 if pending is not None else None
             ),
@@ -222,6 +226,25 @@ def _build_router(ctx: Any) -> Any:
         """Add the rough cut to the session's library as a new project, which the session then works on."""
         sent = await run_in_threadpool(_exported, lambda e: e.send(session_id))
         return {"project": sent.project, "effects": sent.effects, "notes": sent.notes, "lost": sent.lost}
+
+    @router.post("/sessions/{session_id}/cuts/{number}/preview")
+    async def preview_cut(session_id: int, number: int) -> dict[str, Any]:
+        """A few seconds around one of the cuts waiting to be confirmed (counted from 0) → the file to play."""
+        session = _store().get_session(session_id)
+        edits = session.pending.edits if session is not None and session.pending is not None else []
+        if not 0 <= number < len(edits):
+            raise HTTPException(status_code=404, detail="No such cut")
+        sides = edits[number].sides
+        name = hashlib.sha1(repr(sides).encode()).hexdigest()[:16]
+        out = Path(tempfile.gettempdir()) / "cutfinder-cuts" / f"{name}.mp4"
+        if len(sides) != 2 or not all(Path(s.path).is_file() for s in sides):
+            raise HTTPException(status_code=409, detail="The footage next to this cut is not available")
+        if not out.is_file():
+            try:
+                await run_in_threadpool(render_join, sides, out)
+            except RuntimeError as exc:
+                raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return {"path": str(out)}
 
     return router
 

@@ -170,6 +170,7 @@ def test_get_session_includes_pending_question() -> None:
         "question": "请指定日期范围",
         "options": ["2026-04-25", "2026-04-26"],
         "fields": [],
+        "edits": [],
     }
     assert "resume_state" not in body["session"]["pending"]
     assert "secret" not in str(body["session"]["pending"])
@@ -343,3 +344,23 @@ def test_pictures_are_kept_with_the_conversation(tmp_path: Any) -> None:
     assert store.get_messages(s.id)[0].images == [kept]            # still there when its turn starts
     client.delete(url)
     assert not Path(kept).exists()
+
+
+def test_a_cut_can_be_played_before_it_is_made(tmp_path: Any, monkeypatch: Any) -> None:
+    from cutfinder.api import cut_routes
+    from cutfinder.domain.models import CutSide, PendingClarification, TimelineEdit
+
+    (tmp_path / "a.mov").write_bytes(b"x")
+    side = CutSide(path=str(tmp_path / "a.mov"), start_s=1, end_s=3)
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    store.set_session_pending(s.id, PendingClarification(kind="assist_cuts", question="准备改 2 处", edits=[
+        TimelineEdit(op="delete", start_s=1, end_s=2, sides=[side, side]), TimelineEdit(op="split", start_s=4, end_s=4)]))
+    made = []
+    monkeypatch.setattr(cut_routes.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(cut_routes, "render_join", lambda sides, out: made.append((sides, out)))
+    client = _client(store)
+    assert len(client.get(f"/api/cut/sessions/{s.id}").json()["session"]["pending"]["edits"]) == 2
+    path = client.post(f"/api/cut/sessions/{s.id}/cuts/0/preview").json()["path"]
+    assert made[0][0] == [side, side] and str(made[0][1]) == path
+    assert [client.post(f"/api/cut/sessions/{s.id}/cuts/{n}/preview").status_code for n in (1, 2)] == [409, 404]

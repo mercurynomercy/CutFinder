@@ -17,6 +17,26 @@ _ANOTHER = re.compile(r"^\W*(?:再|重新)?换(?:一|1)?(?:个|下|种)?(?:别�
 _NEW_CUT = re.compile(r"(?:重新|再|生成|做|剪).{0,8}粗剪|重新(?:生成|剪)|重剪|"
                       r"\b(?:make|create|generate|new)\b.{0,20}\brough cut\b|\bregenerate\b", re.I)
 
+_NUMBERS = r"第?\s*\d+\s*[条个处]?(?:\s*(?:[、,，和及&]|and)?\s*第?\s*\d+\s*[条个处]?)*"
+_APPLY = re.compile(rf"^\W*(?:应用|确认|确定|好的?|可以|行|是的?|就这样|apply|yes|ok(?:ay)?|do it)\W*(?P<some>{_NUMBERS})?\W*(?:吧|就行)?\W*$", re.I)
+_CANCEL = re.compile(r"^\W*(?:取消|不用了?|算了|都?不要了?|不剪了?|cancel|no|never ?mind|forget it)\W*$", re.I)
+_DROP = re.compile(rf"^\W*(?:(?P<a>第\s*{_NUMBERS})\W*(?:都|就)?(?:不要|不用|去掉|删掉|不剪|别剪|别动)了?"
+                   rf"|(?:不要|去掉|删掉|别剪|without|drop|not)\s*(?P<b>(?:第|number|no\.?|#)?\s*{_NUMBERS}))\W*$", re.I)
+
+
+def parse_choice(text: str, count: int) -> tuple[str, list[int]] | None:
+    """A reply to a list of *count* proposed cuts → ("apply" | "drop" | "cancel", which of them), else ``None``."""
+    if _CANCEL.match(text):
+        return "cancel", []
+    apply, drop = _APPLY.match(text), _DROP.match(text)
+    said = apply["some"] if apply else drop["a"] or drop["b"] if drop else None
+    if not apply and not drop:
+        return None
+    numbers = sorted({int(n) - 1 for n in re.findall(r"\d+", said or "")})
+    if any(not 0 <= n < count for n in numbers):
+        return None
+    return ("apply", numbers or list(range(count))) if apply else ("drop", numbers)
+
 
 def is_another(text: str) -> bool:
     """"换一个": the last effect, but a different one."""
@@ -51,6 +71,12 @@ def _seconds(m: re.Match[str]) -> float:
     if word_seconds is not None:
         return int(word_minutes or 0) * 60 + float(word_seconds)
     return int(only_minutes) * 60 + (30 if half else 0)
+
+
+def fine_clock(seconds: float) -> str:
+    """``93.42`` → ``"1:33.4"``."""
+    tenths = round(seconds * 10)
+    return f"{clock(tenths // 10)}.{tenths % 10}"
 
 
 def clock(seconds: float) -> str:
