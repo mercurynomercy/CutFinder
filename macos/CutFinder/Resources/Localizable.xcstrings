@@ -5526,6 +5526,56 @@
           }
         }
       }
+    },
+    "记忆": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory"
+          }
+        }
+      }
+    },
+    "剪辑助手每次动手前都会先看这些。在对话里说“记住：……”或“以后……”就会加到这里。只存在这台 Mac 上。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cut Assistance reads these before every change. Say “remember …” or “from now on …” in the chat to add one. They stay on this Mac."
+          }
+        }
+      }
+    },
+    "还没有记住任何内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing remembered yet"
+          }
+        }
+      }
+    },
+    "例如：我的 vlog 一般 3–5 分钟，不喜欢震屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. My vlogs are usually 3–5 minutes; I dislike screen shake"
+          }
+        }
+      }
+    },
+    "完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

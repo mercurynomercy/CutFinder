@@ -18,6 +18,8 @@ import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
 
+from cutfinder.adapters.assistant_memory import AssistantMemory
+
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
@@ -62,6 +64,9 @@ class LibraryContext:
         self.cut_store: Any = None  # rough-cut director sessions (§3.15)
         self.effects: Any = None  # comic effects of the rough cuts
         self.fcp: Any = None  # reads Final Cut Pro libraries
+        # What the user asked the assistant to remember; the same for every library.
+        self.memory: Any = AssistantMemory(
+            Path.home() / "Library" / "Application Support" / "CutFinder" / "assistant-memory.json")
 
     @property
     def thumbnail_root(self) -> Optional[str]:
@@ -290,6 +295,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         lean_token_budget=prefs.cut_lean_token_budget,
         staged_token_budget=prefs.cut_staged_token_budget,
         ui_language=prefs.ui_language,
+        habits=ctx.memory.lines,
     )
     # Comic effects: definitions live with the app, renders next to the footage.
     effects = EffectsService(
@@ -300,22 +306,26 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
             OpenAIAgentClient(config),
             OpenAIAgentClient(config, model=config.env.VISION_MODEL.strip() or prefs.vision_model),
             prefs.ui_language,
+            ctx.memory.lines,
         ),
         FfmpegEffectRenderer(SwiftVisionAnalyzer(cover_cache / "bin")),
         lib_dir,
         enabled=prefs.cut_effects_enabled,
         ui_language=prefs.ui_language,
+        habits=ctx.memory.lines,
     )
     fcp = FcpTool(prefs.ui_language)
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
         ui_language=prefs.ui_language, effects=effects, exporter=CutExporter(cut_store, effects, fcp),
+        memory=ctx.memory,
         assist=AssistService(
             cut_store, fcp, effects,
             LLMAssistModel(
                 OpenAIAgentClient(config),
                 OpenAIAgentClient(config, model=config.env.VISION_MODEL.strip() or prefs.vision_model),
                 prefs.ui_language,
+                ctx.memory.lines,
             ),
             CatalogFootageLines(repository, _make_transcriber(None, segment=False),
                                 SileroSpeechDetector(threshold=prefs.vad_threshold)),
@@ -418,6 +428,7 @@ def create_app(
     from cutfinder.api.effect_routes import _build_router as effect_router
     from cutfinder.api.fcp_routes import _build_router as fcp_router
     from cutfinder.api.library_routes import _build_router as library_router
+    from cutfinder.api.memory_routes import _build_router as memory_router
     from cutfinder.api.routes import _build_router as main_router
     from cutfinder.api.settings_routes import _build_router as settings_router
     from cutfinder.config import (
@@ -433,6 +444,7 @@ def create_app(
             await rebind_library(ctx, ctx.library_path)
 
     app.include_router(main_router(ctx))
+    app.include_router(memory_router(ctx))
     app.include_router(
         settings_router(
             load_config,

@@ -292,6 +292,14 @@ class RoughCutRequest(BaseModel, frozen=True):
     include_broll: bool = False      # 口播 only: the user asked for B-roll
 
 
+class MemoryEntry(BaseModel, frozen=True):
+    """Something the user asked the assistant to remember."""
+
+    id: int
+    text: str
+    created_at: str = ""
+
+
 class ClipBrief(BaseModel, frozen=True):
     """Lightweight catalog row the agent searches over (one footage candidate)."""
 

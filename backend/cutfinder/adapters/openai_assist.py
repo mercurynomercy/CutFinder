@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
+from ..cutplan.habits import habits_note
 from ..domain.models import EffectDef
 from ..effects.catalog import clean_text
 from ..ports.assist import Instruction, Look, Suggestion
@@ -88,10 +90,12 @@ def _seconds(value: Any) -> float | None:
 class LLMAssistModel:
     """:class:`AssistModel` on top of the director's chat client."""
 
-    def __init__(self, text: LLMAgentClient, vision: LLMAgentClient, language: str = "zh") -> None:
+    def __init__(self, text: LLMAgentClient, vision: LLMAgentClient, language: str = "zh",
+                 habits: Callable[[], list[str]] = list) -> None:
         self._text = text
         self._vision = vision
         self._en = language == "en"
+        self._habits = habits
 
     def understand(self, text: str, placed: list[str], effects: list[EffectDef]) -> Instruction:
         prompt = (_UNDERSTAND_EN if self._en else _UNDERSTAND_ZH).format(
@@ -114,7 +118,7 @@ class LLMAssistModel:
     def suggest(self, looks: list[Look], effects: list[EffectDef], caption: str) -> list[Suggestion]:
         lang = "en" if self._en else "zh"
         content: list[dict[str, Any]] = [{"type": "text", "text": (_SUGGEST_EN if self._en else _SUGGEST_ZH).format(
-            effects=_listing(effects), caption=_CAPTION[lang].format(text=caption) if caption else "")}]
+            effects=_listing(effects), caption=(_CAPTION[lang].format(text=caption) if caption else "") + habits_note(self._habits(), lang))}]
         for n, look in enumerate(looks, start=1):
             content.append({"type": "text", "text": f"{n}. {'' if look.spoken else '[B-roll] '}{look.text or '-'}"})
             if look.frame is not None:

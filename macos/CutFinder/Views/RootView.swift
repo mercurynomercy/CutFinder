@@ -25,6 +25,7 @@ struct RootView: View {
         .animation(.spring(duration: 0.3), value: app.toast)
         .onChange(of: app.settingsRequest) { openSettings() }
         .sheet(isPresented: $app.showCutSettings) { CutplanSettingsSheet() }
+        .sheet(isPresented: $app.showMemory) { MemorySheet() }
         .alert("任务处理已暂停", isPresented: $app.confirmResumeBeforeScan) {
             Button("恢复并扫描") { app.resumeAndScan() }
             Button("取消", role: .cancel) {}

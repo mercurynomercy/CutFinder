@@ -21,7 +21,7 @@ _MD_DATE = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-月]\s*(\d{1,2})\s*日?(?!\d)")
 # Duration range / single value, in 分钟 (minutes).
 _NUM = r"(\d+(?:\.\d+)?)"
 _MINUTES = r"(?:分钟|min(?:ute)?s?\b)"
-_DUR_RANGE = re.compile(_NUM + r"\s*(?:[~～〜\-－—到至]|to\b)\s*" + _NUM + r"\s*(?:分钟?|min(?:ute)?s?\b)")
+_DUR_RANGE = re.compile(_NUM + r"\s*(?:[~～〜\-－–—到至]|to\b)\s*" + _NUM + r"\s*(?:分钟?|min(?:ute)?s?\b)")
 _DUR_SINGLE = re.compile(_NUM + r"\s*" + _MINUTES)
 _UNLIMITED = re.compile(r"不限(?:时长|长度)|(?:时长|长度)不限|不限时|unlimited|no (?:length|time) limit", re.I)
 # Only enumeration punctuation between two days → those days, not a range.

@@ -58,6 +58,7 @@ final class AppState {
     var settingsRequest = 0
     let cut = CutplanModel()
     var showCutSettings = false
+    var showMemory = false
     let subtitles = SubtitlesModel()
     let covers = CoversModel()
     let effects = EffectsModel()

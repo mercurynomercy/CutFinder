@@ -6,7 +6,7 @@ import AppKit
 /// runs, and deletes the file. The app renders its own window for `snapshot`,
 /// so no Screen Recording permission is needed.
 ///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..7 | select:<clipID> | deselect
-///   search:<text> | roll:a|b|photo|all | settings | cutsettings
+///   search:<text> | roll:a|b|photo|all | settings | cutsettings | memory:on|off | snapshot-sheet:/path.png
 ///   winsize:<w>x<h> (main window content size, e.g. 1440x900) | cutsession:<id>
 ///   cuttrace:<turn> | cutphase:<turn>/<phase id> | cutsessions:on|off
 ///   subvideo:<path> | subout:<dir> | subexport
@@ -45,6 +45,8 @@ enum DebugHooks {
         case "roll": app.filter.roll = RollType(rawValue: arg)
         case "settings": app.settingsRequest += 1
         case "cutsettings": app.showCutSettings = true
+        case "memory": app.showMemory = arg == "on"
+        case "snapshot-sheet": snapshot(arg, sheet: true)
         case "winsize": resize(arg)
         case "cutsession": if let id = Int(arg) { Task { await app.cut.open(id, app.api) } }
         case "cuttrace": if let t = Int(arg) { app.cut.openTraces.insert(t) }
@@ -72,9 +74,9 @@ enum DebugHooks {
         w.center()
     }
 
-    private static func snapshot(_ path: String, settings: Bool) {
+    private static func snapshot(_ path: String, settings: Bool = false, sheet: Bool = false) {
         let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil }
-        let target: NSWindow? = settings
+        let target: NSWindow? = sheet ? windows.first { $0.isSheet } : settings
             ? windows.first { $0.frame.width < 900 && $0.frame.height > 300 }
             : windows.first { $0.frame.width > 900 }
         guard let w = target, let view = w.contentView?.superview ?? w.contentView,

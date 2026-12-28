@@ -10,9 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..cutplan.habits import habits_note
 from ..domain.models import EffectDef
 from ..effects.catalog import TEMPLATES, clean_text
 from ..effects.placement import MAX_PER_MINUTE
@@ -112,10 +114,12 @@ def _int(value: Any) -> int:
 class LLMEffectPicker:
     """:class:`EffectPicker` on top of the director's chat client."""
 
-    def __init__(self, text: LLMAgentClient, vision: LLMAgentClient, language: str = "zh") -> None:
+    def __init__(self, text: LLMAgentClient, vision: LLMAgentClient, language: str = "zh",
+                 habits: Callable[[], list[str]] = list) -> None:
         self._text = text
         self._vision = vision
         self._en = language == "en"
+        self._habits = habits
 
     def pick(self, lines: list[Line], effects: list[EffectDef]) -> tuple[list[Moment], list[NewEffect]]:
         minutes = sum(line.end_s - line.start_s for line in lines) / 60
@@ -127,7 +131,7 @@ class LLMEffectPicker:
                 f"{n}. {'' if line.spoken else '[B-roll] '}{' '.join(line.text.split())}"
                 for n, line in enumerate(lines, start=1)
             ),
-        )
+        ) + habits_note(self._habits(), "en" if self._en else "zh")
         data = parse_json_object(self._text.complete([{"role": "user", "content": prompt}]))
         if data is None:
             raise RuntimeError("the model's effect picks were not usable JSON")

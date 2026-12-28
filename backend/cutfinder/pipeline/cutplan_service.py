@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from ..adapters._reasoning import ReasoningEffortRejected
+from ..adapters.assistant_memory import AssistantMemory
 from ..cutplan.assist_parse import wants_new_cut
 from ..cutplan.director import CutDirector, CutDirectorResult
+from ..cutplan.habits import habit_defaults, to_remember
 from ..cutplan.interpret import fields_mentioned, interpret_request
 from ..cutplan.preflight import check_preflight, shooting_days
 from ..cutplan.prompts import message
@@ -42,6 +45,7 @@ class CutPlanService:
         effects: EffectsService | None = None,
         exporter: CutExporter | None = None,
         assist: AssistService | None = None,
+        memory: AssistantMemory | None = None,
     ) -> None:
         self._store = store
         self._director = director
@@ -51,6 +55,7 @@ class CutPlanService:
         self._effects = effects
         self._exporter = exporter
         self._assist = assist
+        self._memory = memory
         # Per session, messages already queued when a turn paused on a question:
         # they were not written as its answer, so they run after the answer.
         self._held: dict[int, list[str]] = {}
@@ -103,6 +108,30 @@ class CutPlanService:
         if not (session.title or "").strip():
             self._store.set_session_title(session_id, _derive_title(user_text, lang=self._ui_language))
 
+        if self._memory is not None and answered is None:
+            memory, rest = to_remember(user_text)
+            if memory is not None:
+                return self._remember(self._memory, session, memory, rest, request)
+
+        return self._work(session_id, user_text, request, answered)
+
+    def _remember(self, memory: AssistantMemory, session: CutSession, text: str, rest: str,
+                  request: RoughCutRequest | None) -> CutDirectorResult:
+        """Keep *text* for good, then do the *rest* of the message, if there is any."""
+        session_id = session.id
+        assert session_id is not None
+        said = message("remembered", self._ui_language, text=memory.add(text).text) if text else message(
+            "remember_what", self._ui_language)
+        if not re.search(r"\w", rest):
+            return self._reply(session_id, said)
+        self._store.append_event(session_id, CutEvent(kind="step", text=said.splitlines()[0]))
+        result = self._work(session_id, rest, request, None)
+        if result.pending is None:
+            self._store.append_message(session_id, ChatMessage(role="assistant", content=said))
+        return result
+
+    def _work(self, session_id: int, user_text: str, request: RoughCutRequest | None,
+              answered: set[str] | None) -> CutDirectorResult:
         target = self._store.get_target(session_id)
         if (self._assist is not None and target is not None and target.project
                 and request is None and answered is None and not wants_new_cut(user_text)):
@@ -162,6 +191,9 @@ class CutPlanService:
             raise
         if isinstance(reply, PendingClarification):
             return self._pause(session_id, reply)
+        return self._reply(session_id, reply)
+
+    def _reply(self, session_id: int, reply: str) -> CutDirectorResult:
         self._store.append_message(session_id, ChatMessage(role="assistant", content=reply))
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
@@ -184,8 +216,15 @@ class CutPlanService:
         self, session_id: int, user_text: str, *, has_plan: bool, answering: bool,
     ) -> RoughCutRequest:
         """Merge what *user_text* says over the session's remembered params."""
-        stored = self._load_request(session_id) or RoughCutRequest()
         parsed = parse_request_fields(user_text, has_plan=has_plan)
+        stored = self._load_request(session_id)
+        fresh = stored is None
+        if stored is None:
+            habits, used = habit_defaults(self._memory.lines() if self._memory is not None else [], parsed.get("video_type"))
+            stored = RoughCutRequest(**habits)
+            if used:
+                self._store.append_event(session_id, CutEvent(
+                    kind="step", text=message("habits_used", self._ui_language, list="；".join(used))))
         # Dates from a turn that produced nothing (e.g. no footage in range)
         # must not stick to the next, unrelated message.
         if not has_plan and not answering:
@@ -201,7 +240,7 @@ class CutPlanService:
         settled = {
             "date": "date_from" in parsed or (not has_plan and req.date_from is not None),
             "duration": "duration_unlimited" in parsed or (
-                not has_plan and (req.target_min_s is not None or req.duration_unlimited)
+                not has_plan and not fresh and (req.target_min_s is not None or req.duration_unlimited)
             ),
         }
         wanted = {f for f in fields_mentioned(user_text, has_plan=has_plan) if not settled[f]}

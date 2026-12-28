@@ -37,6 +37,7 @@ from ..domain.models import (
 from ..localdate import local_day, local_stamp
 from ..ports.cutplan import BrollInspector, FootageRetriever, LLMAgentClient, TruncatedReply
 from .cover import place_covers
+from .habits import habits_note
 from .prompts import (
     CRITIC_STYLE_HEADER,
     CRITIC_SYSTEM_PROMPT_EN,
@@ -149,6 +150,7 @@ class CutDirector:
         lean_token_budget: int = 50000,
         staged_token_budget: int = 40000,
         ui_language: str = "zh",
+        habits: Callable[[], list[str]] = list,
     ) -> None:
         self._llm = llm
         self._retriever = retriever
@@ -160,6 +162,7 @@ class CutDirector:
         self._lean_token_budget = lean_token_budget
         self._staged_token_budget = staged_token_budget
         self._ui_language = ui_language
+        self._habits = habits
 
     def _t(self, key: str, **kw: Any) -> str:
         """Look up a bilingual message for the current UI language."""
@@ -179,7 +182,7 @@ class CutDirector:
             "other": (CRITIC_SYSTEM_PROMPT_OTHER_ZH, CRITIC_SYSTEM_PROMPT_OTHER_EN),
         }.get(request.video_type or "", (CRITIC_SYSTEM_PROMPT_ZH, CRITIC_SYSTEM_PROMPT_EN))[en]
         header = CRITIC_STYLE_HEADER["en" if en else "zh"]
-        return f"{base}\n\n{header}{self._type_prompt(request)}"
+        return f"{base}\n\n{header}{self._type_prompt(request)}{habits_note(self._habits(), self._ui_language)}"
 
     def _footage(self, request: RoughCutRequest) -> list[Any]:
         """The clips this request may cut from: date scope, then video type."""
@@ -1194,7 +1197,7 @@ class CutDirector:
             .replace("{target}", self._target_text(request))
             .replace("{style}", request.style_notes or self._t("style_fallback"))
         )
-        return f"{common}\n\n{self._type_prompt(request)}"
+        return f"{common}\n\n{self._type_prompt(request)}{habits_note(self._habits(), self._ui_language)}"
 
     # ── public entry (autonomous tool loop; advanced/experimental) ──
 

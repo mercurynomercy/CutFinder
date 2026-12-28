@@ -32,6 +32,7 @@ from typing import Any
 
 from ..cutplan.fcp_timeline import EffectRecord
 from ..cutplan.fcpxml import EffectClip
+from ..cutplan.habits import disliked
 from ..cutplan.prompts import message
 from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, SessionEffects, Shot
 from ..effects.catalog import FALLBACK, TEMPLATES, builtin, variant
@@ -97,6 +98,7 @@ class EffectsService:
         enabled: bool = True,
         ui_language: str = "zh",
         sounds_dir: Path = FCP_SOUNDS,
+        habits: Callable[[], list[str]] = list,
     ) -> None:
         self._store = store
         self._retriever = retriever
@@ -107,6 +109,7 @@ class EffectsService:
         self._enabled = enabled
         self._lang = ui_language
         self._sounds_dir = sounds_dir
+        self._habits = habits
         self._record_lock = threading.Lock()  # an export may run while a turn renders
 
     @property
@@ -119,8 +122,13 @@ class EffectsService:
         return self._enabled
 
     def _enabled_effects(self) -> list[EffectDef]:
-        off = self._effects.disabled()
-        return [e for e in self._effects.load() if e.id not in off]
+        library = self._effects.load()
+        off = self.unwanted(library)
+        return [e for e in library if e.id not in off]
+
+    def unwanted(self, library: list[EffectDef]) -> set[str]:
+        """Effects never to choose: switched off, or named as disliked."""
+        return self._effects.disabled() | disliked(self._habits(), library)
 
     def _switched_on(self, cues: list[EffectCue]) -> list[EffectCue]:
         off = self._effects.disabled()
