@@ -1,4 +1,4 @@
-"""SwiftVisionAnalyzer — OCR and per-person masks via a small macOS Vision helper.
+"""SwiftVisionAnalyzer — OCR, face boxes and per-person masks via a small macOS Vision helper.
 
 The Swift source ships next to this module and is compiled once with ``swiftc``
 into the cache (recompiled when the source changes).
@@ -68,6 +68,16 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
                     progress(len(out) / len(paths))
         if len(out) != len(paths):
             raise RuntimeError("the Vision helper returned an incomplete OCR result")
+        return out
+
+    def face_boxes(self, paths: list[Path]) -> list[list[tuple[float, float, float, float]]]:
+        """(centre x, centre y, width, height) of each face per image; 0..1, origin bottom-left."""
+        out: list[list[tuple[float, float, float, float]]] = []
+        for start in range(0, len(paths), _CHUNK):
+            for row in self._run(["faces", *map(str, paths[start:start + _CHUNK])]):
+                out.append([(f[0], f[1], f[2], f[3]) for f in row["f"]])
+        if len(out) != len(paths):
+            raise RuntimeError("the Vision helper returned an incomplete face result")
         return out
 
     def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
