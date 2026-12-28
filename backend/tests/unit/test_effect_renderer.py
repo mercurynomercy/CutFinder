@@ -166,6 +166,27 @@ def test_the_thinking_cloud_stays_behind_the_face(clip: Path, tmp_path: Path) ->
     assert alpha[110:140, 160:185].min() > 200        # the cloud beside it
 
 
+class CloseUp(FakeAnalyzer):
+    """The same person with the hair touching the top of the picture."""
+
+    def face_marks(self, paths: list[Path]) -> list[Any]:
+        return [[(.4, .8, .1, .2, .38, .83, .42, .83, .4, .77)] for _ in paths]
+
+
+@needs_ffmpeg
+def test_the_fire_burns_above_the_head_and_never_on_the_face(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "fire-eyes", tmp_path).overlay, 1.2)
+    assert alpha[40:75, 220:292].max() > 200
+    assert alpha[118:180, 224:288].max() < 8          # from the brows down
+
+
+@needs_ffmpeg
+def test_the_fire_comes_out_of_the_ears_without_room_above(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(CloseUp(), clip, "fire-eyes", tmp_path).overlay, 1.2)
+    assert alpha[40:100, 160:215].max() > 200 and alpha[40:100, 297:352].max() > 200
+    assert alpha[36:108, 224:288].max() < 8
+
+
 @needs_ffmpeg
 def test_laughing_heads_fly_to_the_emptier_side_and_off_the_mouth(clip: Path, tmp_path: Path) -> None:
     alpha = _alpha(_render(FakeAnalyzer(), clip, "laugh-heads", tmp_path).overlay, .9)

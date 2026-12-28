@@ -170,7 +170,7 @@ def test_a_named_effect_is_never_swapped_silently(world: SimpleNamespace) -> Non
     world.renderer.impossible = {"fire-eyes"}
     world.model.asked = Instruction("add", effect="fire-eyes")
     reply = world.say("0:05–0:10 加眼睛冒火")
-    assert "“眼睛和头顶冒火”" in reply and "做不出来" in reply and "正脸" in reply
+    assert "“气到冒火”" in reply and "做不出来" in reply and "正脸" in reply
     assert world.model.offered == ["fire-eyes"] and world.fcp.sent == [] and world.store.get_edits(world.sid) == []
 
 

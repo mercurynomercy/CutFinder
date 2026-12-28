@@ -41,6 +41,7 @@ from ..effects.catalog import (
 )
 from ..ports.effects import EffectUnavailable, Rendered, RenderJob
 from .effect_clouds import Puff, bolt, cloud_image
+from .effect_fire import burn, flame_image
 from .ffmpeg_probe import FfmpegProbe
 from .vision_helper import SwiftVisionAnalyzer
 
@@ -616,58 +617,45 @@ def _above_head(s: _Scene, faces: Any, height: float) -> float:
     return float(foot)
 
 
-def _flames(width: float, height: float, colour: Colour, seed: str, count: int) -> list[Image.Image]:
-    """A few drawings of the same hand-drawn fire, to be shown in turn."""
-    sheets = []
-    for sheet in range(6):
-        rng = random.Random(f"{seed}{sheet}")
-        tongues = [((j + .5) / count, (.35 + .65 * math.sin(math.pi * (j + .5) / count)) * rng.uniform(.72, 1),
-                    rng.uniform(-.12, .12)) for j in range(count)]
-
-        def paint(pen: ImageDraw.ImageDraw, k: float, tongues: Any = tongues) -> None:
-            w, h = width * k, height * k
-            layers = [(1.0, _tint(colour, -.55)), (.92, colour), (.66, _tint(colour, .12, .07)),
-                      (.4, _tint(colour, .5, .12))]
-            for size, fill in layers:
-                # Tongues narrow towards a tip that leans; their feet melt into one round base.
-                half = w / count * .95 * size
-                for at, tall, lean in tongues:
-                    x = w * (.5 + (at - .5) * (.4 + .5 * size) * .85)
-                    foot, top = h * .86, h * .86 - tall * h * .84 * size
-                    ts = [t / 14 for t in range(15)]
-
-                    def edge(side: int, t: float) -> tuple[float, float]:
-                        bend = lean * w * t * t + math.sin(t * 5 + at * 9 + side) * w * .012 * t
-                        bulge = half * (1 - t) ** .8 * (1 + .35 * math.sin(math.pi * t))
-                        return x + bend + side * bulge, foot + (top - foot) * t
-
-                    pen.polygon([edge(-1, t) for t in ts] + [edge(1, t) for t in reversed(ts)], fill=fill)
-                deep = h * .13 * size
-                pen.ellipse((w * (.5 - .36 * size), h * .86 - deep, w * (.5 + .36 * size), h * .86 + deep), fill=fill)
-
-        sheets.append(_sprite(width, height, paint))
-    return sheets
+_FIRE_ROOM = .22               # face heights above the hair that a fire on the head needs; tips may leave the frame
 
 
 def _fire(s: _Scene) -> tuple[Keys, Draw]:
     marks = s.marks(.08)
     fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
-    eyes = _flames(.38 * fw, .6 * fh, s.colour, s.job.key + "e", 3)
-    tall = min(1.15 * fh, float(np.median(marks[:, 1])) - .5 * fh)   # rooted in the hair, tips inside the frame
-    head = _flames(1.1 * fw, tall, s.colour, s.job.key + "h", 5) if tall > .4 * fh else []
-    text, y = s.caption(_YELLOW), s.caption_y()
+    on_top = float(np.median(marks[:, 1])) - .95 * fh > _FIRE_ROOM * fh       # else the frame ends at the hair: out of the ears
+    cells = 170                                                       # per face width
+    wide, tall, below = (2.4, 2.6, -.35) if on_top else (4.2, 2.2, .45)    # in face widths; *below* the face's centre
+    ys, xs = np.mgrid[0:round(tall * cells), 0:round(wide * cells)].astype("float32") / cells
+    xs, ys = xs - wide / 2, ys - tall + below                         # from the face's centre
+    if on_top:
+        around = np.arctan2(xs / .64, -ys / (.98 * fh / fw))
+        out = np.hypot(xs / .64, ys / (.98 * fh / fw))
+        source = np.clip(1 - np.abs(out - 1) / .16, 0, 1) ** .5 * np.clip((1.1 - np.abs(around)) / .8, 0, 1)
+        up = np.clip((-ys - fh / fw) / 1.4, 0, 1)
+        draught = (-xs * (.2 + 1.6 * up), np.full_like(xs, -2.4))
+    else:
+        side = np.sign(xs)
+        source = np.clip(1 - np.hypot((np.abs(xs) - .8) / .18, ys / np.clip(.6 * (np.abs(xs) - .58), .01, .13)), 0, 1) ** .5
+        near = np.exp(-np.maximum(0, np.abs(xs) - .7) / .45)
+        draught = (side * (.5 + 4 * near), 2.6 * ys * near - .3 - 2.4 * (1 - near))        # a jet that fans out, then rises
+    moved = gaussian_filter1d(np.gradient(marks[:, 0]), s.f(.06)) * float(s.rate) / fw
+    heats = burn(source, draught, [float(-.6 * v) for v in moved], float(s.rate),
+                 int.from_bytes(s.job.key.encode()[:6], "big"), cells, 2.0 if on_top else 1.3)
+    stops = [(0.0, _tint(s.colour, -.6)[:3], 0.0), (.08, _tint(s.colour, -.4)[:3], .2), (.2, _tint(s.colour, -.12)[:3], .75),
+             (.42, _tint(s.colour, .1, .045)[:3], .95), (.68, _tint(s.colour, .3, .09)[:3], 1.0),
+             (1.0, _tint(s.colour, .78, .12)[:3], 1.0)]
+    size = (round(wide * fw), round(tall * fw))
+    text, y_text = s.caption(_YELLOW), s.caption_y()
 
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
-        sheet, m = int(i / float(s.rate) * 11), marks[i]
-        tilt = -math.degrees(math.atan2(m[7] - m[5], m[6] - m[4]))
-        for j, (x, y_eye) in enumerate(((m[4], m[5]), (m[6], m[7]))):
-            grown = pop(i, s.f(.05), s.f(.3))
-            put(canvas, eyes[(sheet + 3 * j) % 6], x, y_eye + .04 * fh - .36 * eyes[0].height * grown, grown, tilt)
-        if head:
-            grown = pop(i, s.f(.45), s.f(.3))
-            put(canvas, head[sheet % 6], m[0], m[1] - .5 * fh - .36 * head[0].height * grown, grown, tilt)
+        m = marks[i]
+        lean = math.atan2(m[7] - m[5], m[6] - m[4])
+        far = (tall / 2 - below) * fw
+        put(canvas, flame_image(next(heats), size, stops), m[0] + math.sin(lean) * far, m[1] - math.cos(lean) * far,
+            1, -math.degrees(lean))
         if text:
-            put(canvas, text, s.w / 2, y, pop(i, s.f(.5), s.f(.25)), -4)
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
 
     return [], draw
 
