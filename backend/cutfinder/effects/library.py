@@ -1,0 +1,134 @@
+"""EffectLibrary — the reusable effects on disk, shared by every footage library.
+
+    <root>/index.json                 what a rough cut searches first
+    <root>/library/builtin/<id>/      shipped with CutFinder; refreshed from the code
+    <root>/library/custom/<id>/       everything added later; never changed or removed here
+
+Each effect folder holds ``effect.json`` plus a preview and poster made on this
+Mac the first time the effect is used, so nothing CutFinder ships shows anyone.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import logging
+import os
+import shutil
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from ..domain.models import EffectDef
+from .catalog import TEMPLATES, builtin, clean_params
+
+logger = logging.getLogger(__name__)
+
+BUILTIN = "builtin"
+CUSTOM = "custom"
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """The JSON object in *path*, or ``{}`` when it is missing or unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".part")
+    partial.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, path)
+
+
+class EffectLibrary:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._folders = root / "library"
+
+    def load(self) -> list[EffectDef]:
+        """Every usable effect, built-in first. Also refreshes the built-ins and the index."""
+        self._migrate_flat_layout()
+        effects: list[tuple[str, EffectDef]] = []
+        for template in TEMPLATES.values():
+            effect = builtin(template)
+            folder = self._folders / BUILTIN / effect.id
+            data = _document(effect)
+            old = read_json(folder / "effect.json")
+            if old != data:
+                if old.get("version", effect.version) != effect.version:  # its sample shows the old look
+                    for name in ("preview.mp4", "poster.jpg"):
+                        (folder / name).unlink(missing_ok=True)
+                write_json(folder / "effect.json", data)
+            effects.append((BUILTIN, effect))
+        for path in sorted((self._folders / CUSTOM).glob("*/effect.json")):
+            custom = _read_effect(path)
+            if custom is not None and custom.id not in TEMPLATES:
+                effects.append((CUSTOM, custom))
+        self._write_index(effects)
+        return [effect for _, effect in effects]
+
+    def add(self, effect: EffectDef) -> None:
+        """Store a new custom effect; one with this id that is already there stays as it is."""
+        path = self._folders / CUSTOM / effect.id / "effect.json"
+        if not path.is_file():
+            write_json(path, {**_document(effect), "created": _dt.date.today().isoformat()})
+            self.load()
+
+    def add_sample(self, effect_id: str, preview: Path, poster: Path) -> None:
+        """Keep a rendered *preview* and *poster* as the effect's sample when it has none yet."""
+        folder = self._folders / (BUILTIN if effect_id in TEMPLATES else CUSTOM) / effect_id
+        for source, name in ((preview, "preview.mp4"), (poster, "poster.jpg")):
+            if folder.is_dir() and source.is_file() and not (folder / name).exists():
+                shutil.copyfile(source, folder / name)
+
+    def _migrate_flat_layout(self) -> None:
+        """Move ``library/<id>/`` of the first drafts to its built-in or custom place."""
+        for path in list(self._folders.glob("*/effect.json")):
+            folder = path.parent
+            target = self._folders / (BUILTIN if folder.name in TEMPLATES else CUSTOM) / folder.name
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(folder, target)
+
+    def _write_index(self, effects: list[tuple[str, EffectDef]]) -> None:
+        index = {
+            "schema_version": 2,
+            "applied_location": "<library>/<YYYY-MM-DD>/effects/<clip>/",
+            "effects": [{
+                "id": e.id, "source": source, "version": e.version, "name": e.name, "template": e.template,
+                "category": TEMPLATES[e.template].category, "use_when": e.use_when, "keywords": e.keywords,
+                "needs": list(TEMPLATES[e.template].needs), "path": f"library/{source}/{e.id}/effect.json",
+            } for source, e in effects],
+        }
+        if read_json(self.root / "index.json") != index:
+            write_json(self.root / "index.json", index)
+
+
+def _document(effect: EffectDef) -> dict[str, Any]:
+    template = TEMPLATES[effect.template]
+    return {
+        "schema_version": 2, **effect.model_dump(), "category": template.category, "needs": list(template.needs),
+        "preview": "preview.mp4", "poster": "poster.jpg",
+        "sfx": [{"ref": "fcp-sound-effects:" + s.ref, "offset_s": s.offset_s, "gain_db": s.gain_db,
+                 "if_missing": "skip"} for s in template.sfx],
+    }
+
+
+def _read_effect(path: Path) -> EffectDef | None:
+    data = read_json(path)
+    template, raw = data.get("template"), data.get("params")
+    if template not in TEMPLATES:
+        logger.warning("Skipping effect %s: unknown template %r", path.parent.name, template)
+        return None
+    fields = {k: v for k, v in data.items() if k in EffectDef.model_fields}
+    fields |= {"id": path.parent.name, "params": clean_params(template, raw if isinstance(raw, dict) else {})}
+    try:
+        return EffectDef(**fields)
+    except ValidationError as exc:
+        logger.warning("Skipping unreadable effect %s: %s", path.parent.name, exc)
+        return None

@@ -396,6 +396,56 @@ class CutPlan(BaseModel, frozen=True):
     day_notes: list[DayNote] = []    # one current note per shooting date; [] on older plans
 
 
+class EffectSfx(BaseModel, frozen=True):
+    """A sound that ships with Final Cut Pro; referenced in place, never copied."""
+
+    ref: str                         # path below the Final Cut Pro sound-effects folder
+    offset_s: float = 0.0            # from the start of the effect
+    gain_db: float = 0.0
+
+
+class EffectDef(BaseModel, frozen=True):
+    """One reusable effect of the library (``effects/library/<id>/effect.json``)."""
+
+    id: str
+    template: str                    # the built-in renderer it uses
+    version: int = 1
+    name: str = ""
+    use_when: list[str] = []
+    keywords: list[str] = []
+    params: dict[str, Any] = {}
+
+
+class EffectCue(BaseModel, frozen=True):
+    """One effect applied to a moment of a clip.
+
+    Anchored to clip + source time, never to a shot or timeline position, so it
+    survives a regenerated shot list and always lands on the same moment.
+    """
+
+    key: str                         # cache key; names the rendered files
+    effect: str
+    template: str
+    clip_id: int
+    at_s: float                      # source time where the effect starts
+    dur_s: float
+    text: str = ""
+    score: float = 0.0
+    overlay: str = ""                # rendered transparent video
+    # (seconds from at_s, scale, x, y): picture zoom / shake, x and y in percent
+    # of the picture height, y up. Empty = the picture itself does not move.
+    keys: list[tuple[float, float, float, float]] = []
+    sfx: list[EffectSfx] = []
+
+
+class SessionEffects(BaseModel, frozen=True):
+    """A rough-cut session's effects, kept apart from its (often rewritten) plan."""
+
+    cues: list[EffectCue] = []
+    # (clip_id, in_s, out_s) already searched for funny moments.
+    seen: list[tuple[int, float, float]] = []
+
+
 class QuestionOption(BaseModel, frozen=True):
     """One clickable answer. *value* is what the client sends back as text."""
 
