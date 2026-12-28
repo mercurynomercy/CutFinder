@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0771A939BE4D09D0BEEDA392 /* ClipCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39F59F4FC9FA20CF89FD077F /* ClipCard.swift */; };
+		0954AAF886700B8776E8B9BC /* EditListCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83BEE6D8EEC0C3AD315C66C5 /* EditListCard.swift */; };
 		14EBECE1CE930499FA9F575E /* MemorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2B13F5A73A0BCCA9A6D341 /* MemorySheet.swift */; };
 		1D129DDFD315237B20E651A7 /* SubtitlesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */; };
 		28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2406478ABB7258A120CA92E7 /* IconRail.swift */; };
@@ -77,6 +78,7 @@
 		76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesView.swift; sourceTree = "<group>"; };
 		7DCD31205F87E786BB4FF608 /* ClipInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipInspector.swift; sourceTree = "<group>"; };
 		7E5E6AB82BC669949364DE2C /* ProjectPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectPanel.swift; sourceTree = "<group>"; };
+		83BEE6D8EEC0C3AD315C66C5 /* EditListCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditListCard.swift; sourceTree = "<group>"; };
 		90E27AFB5ECEF947F8707D10 /* CutFinderUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutFinderUITests.swift; sourceTree = "<group>"; };
 		986A7DBB0556DD5C530F1A71 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		99C26EB51025A4A450912DFF /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
@@ -240,6 +242,7 @@
 				2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */,
 				212A1EFB9389F813BA73787F /* CutplanView.swift */,
 				FFB0F803EE61239F737B8885 /* DirectorNotes.swift */,
+				83BEE6D8EEC0C3AD315C66C5 /* EditListCard.swift */,
 				E038921B74A98AC7EF010969 /* GenerationTrace.swift */,
 				5C2B13F5A73A0BCCA9A6D341 /* MemorySheet.swift */,
 				7E5E6AB82BC669949364DE2C /* ProjectPanel.swift */,
@@ -419,6 +422,7 @@
 				9FD6E92BE54913475D6C815F /* CutplanView.swift in Sources */,
 				EF6F22F4AD123DBDC65720FA /* DebugHooks.swift in Sources */,
 				769B54DE4E377414C69135FD /* DirectorNotes.swift in Sources */,
+				0954AAF886700B8776E8B9BC /* EditListCard.swift in Sources */,
 				D36FADC1F7B0BD6870D37A7B /* EffectsView.swift in Sources */,
 				CCEB089A9594F12413E7301D /* FilterSidebar.swift in Sources */,
 				9A19D97FA2A07999D5C01A86 /* GenerationTrace.swift in Sources */,

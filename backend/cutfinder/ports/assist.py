@@ -13,13 +13,30 @@ from ..domain.models import EffectDef, Segment
 class Instruction:
     """What the user asks for."""
 
-    op: str                          # "add" | "replace" | "remove" | "" (nothing the assistant can do)
+    op: str                          # "add" | "replace" | "remove" (effects) | "cut" | "" (nothing the assistant can do)
     start_s: float | None = None     # on the timeline, as the user said it
     end_s: float | None = None
     existing: list[int] = field(default_factory=list)  # which of the effects listed to the model are meant
     effect: str = ""                 # library id of the effect to use, when one was named
     text: str = ""                   # the caption the user wants
     count: int = 1
+
+
+@dataclass(frozen=True)
+class CutRequest:
+    """One cut as the user described it. Times are on the timeline, clips are numbers from the list given, from 0."""
+
+    op: str                          # "delete" | "trim" | "split" | "move"
+    start_s: float | None = None
+    end_s: float | None = None
+    clip: int | None = None
+    edge: str = "end"                # which end of the clip a trim shortens: "start" | "end"
+    seconds: float | None = None     # how much a trim takes away; less than 0 to lengthen
+    keep_s: float | None = None      # or how much it leaves
+    to_s: float | None = None
+    to: str = ""                     # "start" | "end" of the timeline, "before" | "after" the clip *to_clip*
+    to_clip: int | None = None
+    leave_gap: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,6 +71,9 @@ class AssistModel(Protocol):
 
     def understand(self, text: str, placed: list[str], effects: list[EffectDef]) -> Instruction:
         """Read an instruction. *placed* describes the effects now on the timeline."""
+
+    def cuts(self, text: str, clips: list[str], before: list[str]) -> list[CutRequest]:
+        """Read a request to cut the timeline. *clips* describes its clips, *before* the cuts proposed so far."""
 
     def suggest(self, looks: list[Look], effects: list[EffectDef], caption: str) -> list[Suggestion]:
         """The best effects for the range, best first. There should always be one."""

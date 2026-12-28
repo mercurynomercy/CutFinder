@@ -88,6 +88,12 @@ nonisolated struct APIClient: Sendable {
     func sendCut(_ id: Int) async throws -> SentCut {
         try await decode(send("POST", "cut/sessions/\(id)/send", timeout: 600))
     }
+    /// Makes a short video of one of the cuts waiting to be confirmed.
+    func previewCut(_ id: Int, _ number: Int) async throws -> URL {
+        struct Made: Codable { var path: String }
+        let made: Made = try await decode(send("POST", "cut/sessions/\(id)/cuts/\(number)/preview", timeout: 120))
+        return URL(fileURLWithPath: made.path)
+    }
     /// The events and projects of a Final Cut Pro library; large ones take a while.
     func finalCutProjects(library: String) async throws -> FinalCutLibrary {
         try await decode(send("POST", "fcp/projects", body: ["library": library], timeout: 600))

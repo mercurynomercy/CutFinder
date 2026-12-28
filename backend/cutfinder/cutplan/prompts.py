@@ -556,10 +556,13 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "assist_looking": ("正在看 {start}–{end} 的画面和台词…", "Looking at the picture and lines from {start} to {end}…"),
     "assist_making": ("正在制作特效：{name}…", "Making the effect: {name}…"),
     "assist_help": (
-        "现在我只能加、换、去掉特效，剪辑和字幕还不行，项目没有改动。\n可以这样说：“1:30–1:46 加个特效”“换一个”“去掉 2:10 的特效”。"
+        "现在我能加、换、去掉特效，也能按时间或第几段来删、剪短、切开、挪动画面；按内容找地方剪、换素材、改字幕和调色还不行，项目没有改动。\n"
+        "可以这样说：“1:30–1:46 加个特效”“换一个”“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”“把第 5 段挪到最前面”。"
         "想从头再剪，就说“重新生成粗剪”加上你的要求。",
-        "For now I can only add, replace and remove effects, not cut or caption. Nothing was changed.\n"
-        "Try “add an effect at 1:30–1:46”, “another one” or “remove the effect at 2:10”. "
+        "For now I can add, replace and remove effects, and delete, shorten, split or move footage by time or clip number. "
+        "I can't yet find what to cut by content, swap footage, or change captions and colour. Nothing was changed.\n"
+        "Try “add an effect at 1:30–1:46”, “another one”, “delete 2:10 to 2:15”, “take 2 seconds off the end of clip 3” or "
+        "“move clip 5 to the beginning”. "
         "To start over, say “regenerate the rough cut” and what you want."),
     "remembered": ("记住了：{text}\n可以在“记忆”里查看、修改或删除。", "Remembered: {text}\nSee, change or delete it under Memory."),
     "remember_what": ("要记住什么？请把内容一起写上，比如“记住：我不喜欢震屏”。",
@@ -608,6 +611,51 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "assist_done": ("新版本：“{project}”（事件“{event}”），双击它打开。原来的“{old}”没有动。",
                     "New version: “{project}” in the event “{event}”. Double-click it to open. “{old}” is unchanged."),
     "assist_zoom_kept": ("“{name}”的推镜你改过，所以留着没动。", "You changed the zoom of “{name}”, so it stayed."),
+    # cutting
+    "cut_checking": ("正在核对剪口处的台词…", "Checking what is said at the cuts…"),
+    "cut_ask_where": ("想剪哪里？告诉我时间或第几段，比如“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”。",
+                      "Where should I cut? Tell me the time or the clip, for example “delete 2:10 to 2:15” or “take 2 seconds off the end of clip 3”."),
+    "cut_no_clip": ("时间线上只有 {n} 段，没有第 {clip} 段。项目没有改动。", "The timeline has only {n} clips, there is no clip {clip}. Nothing was changed."),
+    "cut_too_much": ("第 {clip} 段只有 {dur} 秒，剪不了这么多。要整段删掉就说“删掉第 {clip} 段”。项目没有改动。",
+                     "Clip {clip} is only {dur} s long, that is too much. To take it out, say “delete clip {clip}”. Nothing was changed."),
+    "cut_longer": ("片段暂时只能剪短，还不能放长，项目没有改动。可以在 Final Cut Pro 里拖它的边。",
+                   "Clips can only be made shorter for now, not longer. Nothing was changed; drag its edge in Final Cut Pro."),
+    "cut_no_move": ("要挪到的地方就在这一段里面或旁边，不用挪。项目没有改动。", "That is where it already is. Nothing was changed."),
+    "cut_nothing": ("这样剪什么也不会变，或者会把整条都删掉，所以没有动项目。", "That would change nothing, or delete everything, so nothing was changed."),
+    "cut_audition": ("{at} 是一个试演片段，切不开。请先在 Final Cut Pro 里定下试演，再告诉我。项目没有改动。",
+                     "There is an audition at {at}, which can't be cut. Finalise it in Final Cut Pro first. Nothing was changed."),
+    "cut_ramp": ("{at} 的片段速度有变化（变速曲线），从中间切开会乱。请从它的头尾剪，或者在 Final Cut Pro 里手动剪。项目没有改动。",
+                 "The clip at {at} changes speed, so a cut inside it would go wrong. Cut at its ends, or by hand in Final Cut Pro. Nothing was changed."),
+    "cut_storyline": ("{at} 上面连着一条次级故事情节，剪口会穿过它，我还处理不了。项目没有改动。",
+                      "A connected storyline at {at} would be cut through, which I can't do yet. Nothing was changed."),
+    "cut_delete": ("删掉 {start}–{end}（{dur} 秒）", "Delete {start}–{end} ({dur} s)"),
+    "cut_delete_gap": ("删掉 {start}–{end}（{dur} 秒），留空，后面不往前移", "Delete {start}–{end} ({dur} s) and leave a gap"),
+    "cut_split": ("在 {start} 切开，不删内容", "Split at {start}, nothing is deleted"),
+    "cut_move": ("把 {start}–{end}（{dur} 秒）挪到{to}", "Move {start}–{end} ({dur} s) to {to}"),
+    "cut_there_start": ("最前面", "the very beginning"),
+    "cut_there_end": ("最后面", "the very end"),
+    "cut_there_at": ("现在 {to} 的位置", "what is now {to}"),
+    "cut_half": ("剪口 {at} 在一句话中间：“{text}”", "The cut at {at} is in the middle of a sentence: “{text}”"),
+    "cut_changed": ("“{project}”刚才又改过，所以按最新的样子重新列了一遍，请再确认。",
+                    "“{project}” was changed in the meantime, so here is the list again for how it is now. Please confirm it."),
+    "cut_plan": ("准备改 {n} 处，时长 {before} → {after}。确认后才会动手。", "{n} changes, {before} → {after} long. Nothing happens until you confirm."),
+    "cut_effects": ("压在剪口上的特效整组去掉：{list}", "Effects on a cut go completely: {list}"),
+    "cut_gone": ("跟着去掉：{list}", "Goes with it: {list}"),
+    "cut_shortened": ("变短：{list}", "Gets shorter: {list}"),
+    "cut_transitions": ("剪口上的 {n} 个转场去掉", "{n} transitions at the cuts go"),
+    "cut_music": ("音乐不断开，早一点结束", "The music plays through and ends earlier"),
+    "cut_titles": ("{n} 个字幕或标题", "{n} captions or titles"),
+    "cut_clips": ("{n} 个连接在上面或下面的片段", "{n} connected clips"),
+    "cut_apply": ("应用", "Apply"),
+    "cut_cancel": ("取消", "Cancel"),
+    "cut_cancelled": ("好，没有改动。", "All right, nothing was changed."),
+    "cut_done": ("剪好了：\n{list}", "Done:\n{list}"),
+    "cut_ask_readd": ("被剪口碰到的特效已经去掉：{list}。要在新位置重新加上吗？", "The effects a cut ran into are gone: {list}. Add them again at their new place?"),
+    "cut_readd": ("重新加上", "Add them again"),
+    "cut_leave": ("不用", "No"),
+    "cut_left": ("好，不加。", "All right, they stay out."),
+    "cut_readd_failed": ("“{name}”在新位置做不出来，没有加。", "“{name}” does not work at its new place, so it was left out."),
+    "cut_readd_none": ("这些特效在新位置都做不出来，项目没有改动：{list}", "None of these effects works at its new place, nothing was changed: {list}"),
     "why_compound": ("这里是复合片段、多机位或同步片段", "it is a compound, multicam or synchronised clip"),
     "why_retimed": ("这里变过速", "its speed was changed"),
     "why_no_video": ("这里是照片、空隙或停用的片段", "it is a still, a gap or a disabled clip"),

@@ -184,6 +184,14 @@ struct ProjectPanel: View {
                         .background(RoundedRectangle(cornerRadius: 4).fill(Theme.accentLight))
                 }
             }
+            ForEach(edit.cuts ?? [], id: \.self) { cut in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: cut.op == "move" ? "arrow.left.arrow.right" : "scissors")
+                        .font(.system(size: 11)).foregroundStyle(Theme.accent)
+                    Text(cut.label).font(.system(size: 12)).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             ForEach(edit.removed, id: \.self) { row($0, "minus.circle", Theme.text3) }
             ForEach(edit.added, id: \.self) { row($0, "plus.circle.fill", Theme.success) }
             ForEach(edit.warnings, id: \.self) { w in

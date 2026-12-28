@@ -1,8 +1,9 @@
-"""AssistService — changes the effects of a Final Cut Pro project on request.
+"""AssistService — changes the effects and the cut of a Final Cut Pro project on request.
 
 Every instruction starts from the project as it is in Final Cut Pro now, with
 whatever the user did by hand, and ends with a new project next to it; the one
-it came from is never written. All that is remembered here is which project the
+it came from is never written. Cuts are listed first and only made once the user
+has confirmed them. All that is remembered here is which project the
 conversation works on and what was changed.
 """
 
@@ -19,7 +20,9 @@ from fractions import Fraction
 from pathlib import Path
 
 from ..adapters.ffmpeg_probe import FfmpegProbe
-from ..cutplan.assist_parse import clock, is_another, parse_range
+from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
+from ..cutplan.cut_requests import Unclear, as_model, clip_rows, from_model, resolve
+from ..cutplan.fcp_cut import CannotCut, cut
 from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, lost, next_version, remove_effect
 from ..cutplan.fcp_timeline import (
     Piece,
@@ -31,12 +34,13 @@ from ..cutplan.fcp_timeline import (
 )
 from ..cutplan.fcpxml import EffectClip, parse_audio_probe, parse_probe
 from ..cutplan.prompts import message
-from ..domain.models import AssistEdit, EditedEffect, EffectCue, EffectDef, FcpTarget, PendingClarification
+from ..domain.models import AssistEdit, EditedEffect, EffectCue, EffectDef, FcpTarget, PendingClarification, TimelineEdit
 from ..effects.catalog import TEMPLATES, clean_text
 from ..ports.assist import AssistModel, FootageLines, Instruction, Look, PictureMatch
 from ..ports.cutplan import CutSessionStore
 from ..ports.effects import EffectUnavailable
 from ..ports.fcp import FcpError, FinalCut
+from .assist_cuts import CutList
 from .effects_service import EffectsService, effect_label
 
 logger = logging.getLogger(__name__)
@@ -51,7 +55,7 @@ _ANYWHERE = ("punch-in", "speed-lines", "screen-shake", "caption-bar")
 _PICTURED = re.compile(r"\s*\[picture:([\w-]+)\]")
 _COMMAND = re.compile(r"加|换|去掉|删|移除|add|replace|remove|delete", re.I)
 
-ASK, ASK_VERSION = "assist_ask", "assist_version"
+ASK, ASK_VERSION, ASK_CUTS, ASK_READD = "assist_ask", "assist_version", "assist_cuts", "assist_readd"
 
 
 class _Stop(Exception):
@@ -62,6 +66,16 @@ class _Reply(Exception):
     def __init__(self, pending: PendingClarification) -> None:
         super().__init__(pending.question)
         self.pending = pending
+
+
+@dataclass(frozen=True)
+class Reply:
+    """An answer to a question that is not an instruction by itself."""
+
+    does: str                        # "cut" | "list" | "revise" | "readd" | "nothing"
+    said: str
+    pending: PendingClarification
+    edits: list[TimelineEdit] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -88,6 +102,7 @@ class _Work:
     clips: list[EffectClip] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)     # said before what was changed
+    again: list[dict[str, object]] = field(default_factory=list)  # effects a cut took out, for adding them again
 
 
 class AssistService:
@@ -103,9 +118,23 @@ class AssistService:
     def _say(self, key: str, **kw: object) -> str:
         return message(key, self._lang, **kw)
 
-    def answered(self, session_id: int, pending: PendingClarification, answer: str) -> str:
+    def answered(self, session_id: int, pending: PendingClarification, answer: str) -> str | Reply:
         """The full instruction, now that the user replied to a question."""
         asked = str(pending.resume_state.get("text", ""))
+        if pending.kind == ASK_CUTS:
+            choice = parse_choice(answer, len(pending.edits))
+            if choice is None:
+                return Reply("revise", answer, pending)
+            does, which = choice
+            if does == "apply":
+                return Reply("cut", answer, pending, [pending.edits[n] for n in which])
+            left = [e for n, e in enumerate(pending.edits) if n not in which] if does == "drop" else []
+            return Reply("list" if left else "nothing", answer, pending, left)
+        if pending.kind == ASK_READD:
+            choice = parse_choice(answer, 0)
+            if self._say("cut_readd") in answer or (choice and choice[0] == "apply"):
+                return Reply("readd", answer, pending)
+            return Reply("nothing", answer, pending) if choice else answer
         if pending.kind == ASK_VERSION:
             target = self._store.get_target(session_id)
             chosen = next((o for o in sorted(pending.options, key=len, reverse=True) if o in answer), None)
@@ -124,32 +153,50 @@ class AssistService:
         found, effect = self._look(pictures)
         return found.seen + (f"；{effect_label(effect.name, '')}" if effect else "")
 
-    def handle(self, session_id: int, text: str, on_step: Callable[[str], None],
+    def handle(self, session_id: int, text: str | Reply, on_step: Callable[[str], None],
                pictures: list[Path] | None = None) -> str | PendingClarification:
         """Carry out one instruction → the reply, or a question when something is missing."""
         target = self._store.get_target(session_id)
         assert target is not None and target.project
+        if isinstance(text, Reply) and text.does == "nothing":
+            return self._say("cut_cancelled" if text.pending.kind == ASK_CUTS else "cut_left")
         with tempfile.TemporaryDirectory(prefix="cutfinder-assist-") as tmp:
             try:
                 return self._handle(session_id, target, text, on_step, Path(tmp), pictures or [])
             except _Reply as question:
                 return question.pending
+            except Unclear as why:
+                return self._say(why.key, **why.values)
             except (_Stop, FcpError) as why:
                 return str(why)
 
-    def _handle(self, session_id: int, target: FcpTarget, text: str, on_step: Callable[[str], None], tmp: Path,
-                pictures: list[Path]) -> str:
+    def _handle(self, session_id: int, target: FcpTarget, text: str | Reply, on_step: Callable[[str], None], tmp: Path,
+                pictures: list[Path]) -> str | PendingClarification:
         on_step(self._say("assist_reading"))
         library = Path(target.library)
         root = ET.parse(self._fcp.export(library, tmp)).getroot()
         projects = [p for p in list_projects(root) if p.event == target.event]
-        self._check_version(target, projects, text)
+        if isinstance(text, str):
+            self._check_version(target, projects, text)
         timeline = open_project(root, target.event, target.project)
         if timeline is None:
             raise _Stop(self._say("assist_gone", event=target.event, project=target.project))
 
         work = _Work(timeline, target, on_step)
-        edit = self._change(work, session_id, text, tmp, pictures)
+        modified = next((p.modified for p in projects if p.name == target.project), "")
+        if isinstance(text, str):
+            edit = self._change(work, session_id, text, tmp, pictures, modified)
+        elif text.does == "readd":
+            edit = self._add_again(work, text.pending, tmp)
+        elif text.does == "revise":
+            edit = self._change(work, session_id, text.said, tmp, pictures, modified, text.pending)
+        else:
+            state = text.pending.resume_state
+            changed = [state.get("project"), state.get("modified")] != [target.project, modified]
+            if text.does == "list" or changed:
+                raise self._propose(work, str(state.get("text", "")), text.edits, modified,
+                                    self._say("cut_changed", project=target.project) if changed else "")
+            edit = self._cut(work, text.edits)
 
         name = next_version(target.project, [p.name for p in projects], self._lang)
         document = as_new_project(timeline, target.event, name)
@@ -166,8 +213,14 @@ class AssistService:
             "project": name, "known": _family(target.project, list_projects(arrived_root), target.event)}))
         rows = [self._say(f"assist_{what}", list="；".join(self._row(e) for e in items))
                 for what, items in (("removed", work.removed), ("added", work.added)) if items]
-        return "\n".join([*work.notes, *rows, *work.warnings,
-                          self._say("assist_done", project=name, event=target.event, old=target.project)])
+        reply = "\n".join([*work.notes, *rows, *work.warnings,
+                           self._say("assist_done", project=name, event=target.event, old=target.project)])
+        if not work.again:
+            return reply
+        names = "、".join(dict.fromkeys(str(e["label"]) for e in work.again))
+        return PendingClarification(
+            kind=ASK_READD, question=f"{reply}\n\n{self._say('cut_ask_readd', list=names)}",
+            options=[self._say("cut_readd"), self._say("cut_leave")], resume_state={"effects": work.again})
 
     @staticmethod
     def _row(effect: EditedEffect) -> str:
@@ -190,11 +243,15 @@ class AssistService:
 
     # ── understanding ────────────────────────────────────────────
 
-    def _change(self, work: _Work, session_id: int, text: str, tmp: Path, pictures: list[Path]) -> AssistEdit:
-        """Do what *text* says to the timeline → the record of it, still without its result."""
+    def _change(self, work: _Work, session_id: int, text: str, tmp: Path, pictures: list[Path], modified: str,
+                before: PendingClarification | None = None) -> AssistEdit:
+        """Do what *text* says to the timeline → the record of it, still without its result.
+
+        *before* is the list of cuts the user was answering, if that was the case.
+        """
         timeline = work.timeline
         placed = timeline.effects(self._effects.record_of)
-        blank = AssistEdit(event=work.target.event, from_project=work.target.project, to_project="")
+        blank = self._blank(work)
         carried = _PICTURED.search(text)
         text = _PICTURED.sub("", text).strip()
         if is_another(text) and not pictures:
@@ -204,6 +261,8 @@ class AssistService:
         rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
         told = f"{text}\n{self._say('assist_with_picture')}" if pictures or carried else text
         asked = self._model.understand(told, rows, library) if text else Instruction("add")
+        if asked.op == "cut" or (before is not None and not asked.op):
+            raise self._read_cuts(work, text, modified, before)
         span = self._range(timeline, text, asked)
         if not asked.op:
             raise _Stop(self._say("assist_help"))
@@ -246,6 +305,84 @@ class AssistService:
         self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp)
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": [old.record.effect]})
 
+    @staticmethod
+    def _blank(work: _Work) -> AssistEdit:
+        return AssistEdit(event=work.target.event, from_project=work.target.project, to_project="")
+
+    # ── cutting ──────────────────────────────────────────────────
+
+    def _read_cuts(self, work: _Work, text: str, modified: str, before: PendingClarification | None) -> _Reply:
+        listed = [f"{n}. {e.label}" for n, e in enumerate(before.edits, start=1)] if before is not None else []
+        requests = self._model.cuts(text, clip_rows(work.timeline), listed)
+        if not requests:
+            return self._ask(self._say("cut_ask_where"), text)
+        try:
+            edits = resolve(work.timeline, requests)
+        except Unclear as why:
+            if why.key == "cut_ask_where":
+                return self._ask(self._say(why.key), text)
+            raise
+        return self._propose(work, text, [as_model(e) for e in edits], modified)
+
+    def _propose(self, work: _Work, text: str, edits: list[TimelineEdit], modified: str, note: str = "") -> _Reply:
+        """The list of cuts for the user to confirm."""
+        cuts = CutList(work.timeline, self._footage, self._effects.record_of, self._say)
+        try:
+            summary = cuts.summary(edits, self._label)
+        except CannotCut as why:
+            raise self._cannot(work.timeline, why) from why
+        work.on_step(self._say("cut_checking"))
+        return _Reply(PendingClarification(
+            kind=ASK_CUTS, question="\n".join(filter(None, [note, summary])), edits=cuts.described(edits),
+            options=[self._say("cut_apply"), self._say("cut_cancel")],
+            resume_state={"text": text, "project": work.target.project, "modified": modified}))
+
+    def _cannot(self, timeline: Timeline, why: CannotCut) -> _Stop:
+        return _Stop(self._say(f"cut_{why.why}", at=self._clock(timeline, why.at)))
+
+    def _cut(self, work: _Work, edits: list[TimelineEdit]) -> AssistEdit:
+        tc_start = work.timeline.tc_start
+        cuts = CutList(work.timeline, self._footage, self._effects.record_of, self._say)
+        try:
+            outcome = cut(work.timeline, [from_model(e) for e in edits], self._effects.record_of)
+        except CannotCut as why:
+            raise self._cannot(work.timeline, why) from why
+        work.timeline = outcome.timeline
+        known = {e.id for e in self._effects.library.load()}
+        # A cut through an effect made earlier leaves two pieces of it.
+        for effect in {e.key: e for e in reversed(outcome.effects)}.values():
+            work.removed.append(EditedEffect(key=effect.key, effect=effect.record.effect, label=self._label(effect),
+                                             start_s=float(effect.start + tc_start), dur_s=float(effect.dur)))
+            if effect.record.effect in known:
+                work.again.append({"effect": effect.record.effect, "text": effect.record.text, "label": self._label(effect),
+                                   "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur)})
+        work.removed.sort(key=lambda e: e.start_s)
+        work.again.reverse()
+        work.warnings += [self._say("assist_zoom_kept", name=self._label(e)) for e in outcome.kept_zooms]
+        rows = [f"{n}. {e.label}" for n, e in enumerate(edits, start=1)]
+        work.notes += [self._say("cut_done", list="\n".join(rows)), *cuts.side_effects(outcome)]
+        return self._blank(work).model_copy(update={"cuts": [e.model_copy(update={"sides": []}) for e in edits]})
+
+    def _add_again(self, work: _Work, pending: PendingClarification, tmp: Path) -> AssistEdit:
+        """Put back the effects a cut took out, near where they were."""
+        library = {e.id: e for e in self._effects.library.load()}
+        failed = []
+        for old in pending.resume_state["effects"]:
+            at = Fraction(old["start_s"])
+            start = max(at - Fraction(_AROUND_S), Fraction(0))
+            end = min(at + Fraction(old["dur_s"]) + Fraction(_AROUND_S), work.timeline.end)
+            try:
+                self._add(work, start, end, library[old["effect"]], set(), old["text"], 1, tmp)
+            except (_Stop, KeyError) as why:
+                logger.info("%s was not added again: %s", old["effect"], why)
+                failed.append(old["label"])
+        if not work.added:
+            raise _Stop(self._say("cut_readd_none", list="、".join(failed)))
+        work.warnings += [self._say("cut_readd_failed", name=name) for name in failed]
+        last = work.added[-1]
+        begin = last.start_s - float(work.timeline.tc_start)
+        return self._blank(work).model_copy(update={"start_s": begin, "end_s": begin + last.dur_s})
+
     def _look(self, pictures: list[Path]) -> tuple[PictureMatch, EffectDef | None]:
         off = self._effects.library.disabled()
         library = [e for e in self._effects.library.load() if e.id not in off]
@@ -264,7 +401,8 @@ class AssistService:
         return effect.id
 
     def _another(self, work: _Work, session_id: int, placed: list[PlacedEffect], blank: AssistEdit, tmp: Path) -> AssistEdit:
-        last = next((e for e in reversed(self._store.get_edits(session_id)) if e.added), None)
+        edits = self._store.get_edits(session_id)
+        last = next((e for e in reversed(edits) if e.added), None)
         if last is None or last.start_s is None or last.end_s is None:
             raise _Stop(self._say("assist_no_last"))
         old = [e for e in placed if e.key == last.added[-1].key]
@@ -273,8 +411,12 @@ class AssistService:
         self._remove(work, old, placed)
         rejected = [*last.rejected, last.added[-1].effect]
         # The same place on the timeline, even if the user moved it since.
-        start = min(Fraction(last.start_s), old[0].start)
-        end = min(max(Fraction(last.end_s), old[-1].end), work.timeline.end)
+        start, end = old[0].start, old[-1].end
+        if any(e.cuts for e in edits[edits.index(last):]):      # the times back then are not the times now
+            start, end = max(start - Fraction(_AROUND_S), Fraction(0)), end + Fraction(_AROUND_S)
+        else:
+            start, end = min(Fraction(last.start_s), start), max(Fraction(last.end_s), end)
+        end = min(end, work.timeline.end)
         self._add(work, start, end, None, set(rejected), "", 1, tmp)
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": rejected})
 

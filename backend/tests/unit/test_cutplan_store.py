@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
-from cutfinder.domain.models import ChatMessage, CutPlan, Shot
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore, SqliteCutSessionStore
+from cutfinder.adapters.sqlite_repo import open_catalog
+from cutfinder.domain.models import ChatMessage, CutPlan, FcpTarget, Shot
 
 
 def test_create_list_get_session() -> None:
@@ -76,3 +80,14 @@ def test_status_and_request_updates() -> None:
     store.set_session_request(s.id, '{"date_from":"2026-04-25"}')
     # request_json isn't surfaced on CutSession; just assert no error + still gettable.
     assert store.get_session(s.id) is not None
+
+
+def test_threads_can_share_the_catalog(tmp_path: Path) -> None:
+    """The app polls a session while the worker runs its turn, on one connection."""
+    store = SqliteCutSessionStore(open_catalog(tmp_path / "c.sqlite"))
+    sid = store.create_session("x").id
+    assert sid is not None
+    target = FcpTarget(library="/a.fcpbundle", event="e", project="p")
+    store.set_target(sid, target)
+    with ThreadPoolExecutor(3) as pool:
+        assert all(found == target for found in pool.map(lambda _: store.get_target(sid), range(6000)))

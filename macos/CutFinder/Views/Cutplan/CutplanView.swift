@@ -126,7 +126,7 @@ private struct ChatPanel: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if items.isEmpty {
                             Text(hasProject
-                                 ? "说出时间和想要的改动，比如“1:30–1:46 加个特效”。没指定特效时会自动选一个，不满意就说“换一个”。"
+                                 ? "说出时间和想要的改动，比如“1:30–1:46 加个特效”“删掉 2:10 到 2:15”。剪辑会先列出清单，你确认后才动手。"
                                  : "在右边选好 Final Cut Pro 资源库，然后描述你想要的粗剪；或者直接选一个已有项目来加特效。")
                                 .font(Theme.body).foregroundStyle(Theme.text3)
                                 .multilineTextAlignment(.center)
@@ -234,6 +234,8 @@ private struct ChatPanel: View {
     @ViewBuilder private func pendingOptions(_ p: CutPending) -> some View {
         if let fields = p.fields, !fields.isEmpty {
             QuestionCard(fields: fields) { send($0) }.id(p)
+        } else if let edits = p.edits, !edits.isEmpty, let id = app.cut.activeID {
+            EditListCard(edits: edits, options: p.options, preview: { try await app.api.previewCut(id, $0) }) { send($0) }.id(p)
         } else {
             FlowLayout(spacing: 6) {
                 ForEach(p.options, id: \.self) { opt in
@@ -262,7 +264,7 @@ private struct ChatPanel: View {
                     }
                 }
             }
-            TextField(hasProject ? "想改什么？例如：1:30–1:46 加个特效" : "想剪什么？例如：帮我剪一条 vlog（没说的信息我会问你）",
+            TextField(hasProject ? "想改什么？例如：1:30–1:46 加个特效，或者删掉 2:10 到 2:15" : "想剪什么？例如：帮我剪一条 vlog（没说的信息我会问你）",
                       text: $input, axis: .vertical)
                 .textFieldStyle(.plain).font(Theme.body)
                 .lineLimit(2...6)

@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..cutplan.assist_parse import parse_range
 from ..cutplan.habits import habits_note
 from ..domain.models import EffectDef
 from ..effects.catalog import LOOKS, clean_text
-from ..ports.assist import Instruction, Look, PictureMatch, Suggestion
+from ..ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
 from ..ports.cutplan import LLMAgentClient
 from ._jsonparse import parse_json_object
 from .openai_cover import _data_uri
 from .openai_effects import _int, _listing, _rows
 
-_UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目里的综艺特效。把这句话变成 JSON。
-- op："add" 加特效；"replace" 把已有的特效换成别的；"remove" 去掉特效；其他要求（剪辑、字幕、调色、提问等）一律填 ""
+_UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或剪辑。把这句话变成一个 JSON 对象，说到好几处也只写一个。
+- op："add" 加特效；"replace" 把已有的特效换成别的；"remove" 去掉特效；
+  "cut" 剪时间线本身：按时间或第几段来删掉、剪短、切开、挪动画面（没提到特效的删、剪都算这个）；
+  其他要求一律填 ""：按内容找地方剪（口误、停顿、废话、某句话、某个话题）、插入或替换素材、字幕、调色、音量、提问等
 - start、end：说到的时间，单位秒；没说就填 null
 - existing：指的是下面哪几个已有特效（编号列表）；没有特指就填 []
 - effect：点名要用的新特效的 id；没点名就填 ""
@@ -33,9 +37,13 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目里的综艺特效
 
 用户说：{text}"""
 
-_UNDERSTAND_EN = """The user is changing the comic effects in a Final Cut Pro project. Turn the message into JSON.
-- op: "add" an effect; "replace" effects that are there with others; "remove" effects; anything else (cuts, captions,
-  colour, questions) is ""
+_UNDERSTAND_EN = """The user is changing the comic effects or the cut of a Final Cut Pro project. Turn the message into one
+JSON object, a single one even when it names several places.
+- op: "add" an effect; "replace" effects that are there with others; "remove" effects;
+  "cut" for the timeline itself: deleting, shortening, splitting or moving footage by time or by clip number (deleting
+  that does not mention an effect is this);
+  anything else is "": finding what to cut by content (slips, pauses, a sentence, a topic), inserting or swapping
+  footage, captions, colour, volume, questions
 - start, end: the times mentioned, in seconds; null when there are none
 - existing: the numbers of the effects below that are meant; [] when none in particular
 - effect: the id of the new effect asked for by name, else ""
@@ -51,6 +59,44 @@ Effect library:
 Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","count":1}}
 
 The user says: {text}"""
+
+_CUTS_ZH = """用户要剪一条 Final Cut Pro 时间线。把要求变成 JSON 剪辑清单，一件事一项，不要自己加别的。
+时间照用户说的写成 "分:秒"，比如 "1:30"、"0:07.5"，不要换算。op 有四种：
+- "delete" 删掉一段：写 start 和 end；删整个片段就只写 clip（下面的编号）
+- "trim" 把一个片段剪短或放长：写 clip、edge（"start" 开头，"end" 结尾，没说就是 "end"）、seconds（剪掉几秒；放长 1 秒写 -1）；
+  用户说的是剪完剩几秒，就不写 seconds，写 keep
+- "split" 只切一刀，什么也不删：写 start
+- "move" 挪动一段：写 clip，或者 start 和 end；to 写挪到的时间，或 "start"（最前面）、"end"（最后面）、
+  "before 3"（第 3 段前面）、"after 3"（第 3 段后面）
+gap：用户明确要删掉后留空、后面不往前移才写 true。没说清楚剪哪里就输出空的 items。
+
+时间线上的片段：
+{clips}
+{before}
+只输出 JSON：{{"items":[{{"op":"delete","start":"1:30","end":"1:35","gap":false}},{{"op":"trim","clip":2,"edge":"end","seconds":1.5}},{{"op":"move","clip":4,"to":"before 2"}}]}}
+
+用户说：{text}"""
+
+_CUTS_EN = """The user wants to cut a Final Cut Pro timeline. Turn the request into a JSON list of cuts, one item for each thing
+asked and nothing else. Write times the way the user said them, as "min:sec" such as "1:30" or "0:07.5"; don't convert them.
+There are four ops:
+- "delete" a stretch: give start and end; for a whole clip give only clip (its number below)
+- "trim" makes one clip shorter or longer: give clip, edge ("start" or "end", "end" when not said) and seconds (how much
+  goes; -1 to make it 1 second longer); when the user says how long it should be afterwards, give keep instead of seconds
+- "split" only cuts, nothing goes: give start
+- "move" a stretch: give clip, or start and end; to is the time it goes to, or "start" (the very beginning), "end"
+  (the very end), "before 3" or "after 3" (before or after clip 3)
+gap: true only when the user clearly wants an empty space left behind. When it is not clear where to cut, items is empty.
+
+Clips on the timeline:
+{clips}
+{before}
+Output JSON only: {{"items":[{{"op":"delete","start":"1:30","end":"1:35","gap":false}},{{"op":"trim","clip":2,"edge":"end","seconds":1.5}},{{"op":"move","clip":4,"to":"before 2"}}]}}
+
+The user says: {text}"""
+
+_BEFORE = {"zh": "\n已经列给用户、还没剪的清单（用户现在要改它，输出改好的完整清单）：\n{list}\n",
+           "en": "\nThe list shown to the user, not carried out yet (they are changing it now; output the whole corrected list):\n{list}\n"}
 
 _SUGGEST_ZH = """你是综艺节目的后期导演。用户要在 vlog 的这一段里加一个特效。下面是这一段里的台词（或画面内容），有的附了画面。
 选出最适合加特效的瞬间和特效，按好坏给出 3–4 个不同的方案，最好的放第一个。必须至少给一个，平淡也要选相对最合适的。
@@ -115,6 +161,26 @@ def _seconds(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _time(value: Any) -> float | None:
+    """``"1:30"``, ``"90"`` or ``90``."""
+    if isinstance(value, str):
+        said = parse_range(value)
+        if said is not None:
+            return said[0]
+        try:
+            value = float(value)
+        except ValueError:
+            return None
+    return _seconds(value)
+
+
+def _amount(value: Any) -> float | None:
+    try:
+        return None if value is None or isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class LLMAssistModel:
     """:class:`AssistModel` on top of the director's chat client."""
 
@@ -136,12 +202,37 @@ class LLMAssistModel:
         existing = data.get("existing")
         op, effect = str(data.get("op") or ""), str(data.get("effect") or "")
         return Instruction(
-            op=op if op in ("add", "replace", "remove") else "",
+            op=op if op in ("add", "replace", "remove", "cut") else "",
             start_s=_seconds(data.get("start")), end_s=_seconds(data.get("end")),
             existing=[n - 1 for n in map(_int, existing) if 1 <= n <= len(placed)] if isinstance(existing, list) else [],
             effect=effect if effect in known else "",
             text=clean_text(data.get("text")), count=min(max(1, _int(data.get("count"))), 5),
         )
+
+    def cuts(self, text: str, clips: list[str], before: list[str]) -> list[CutRequest]:
+        lang = "en" if self._en else "zh"
+        prompt = (_CUTS_EN if self._en else _CUTS_ZH).format(
+            clips="\n".join(clips), before=_BEFORE[lang].format(list="\n".join(before)) if before else "", text=text)
+        data = parse_json_object(self._text.complete([{"role": "user", "content": prompt}]))
+        if data is None:
+            raise RuntimeError("the model's reading of the cuts was not usable JSON")
+
+        def number(value: Any) -> int | None:
+            return _int(value) - 1 if _int(value) > 0 else None
+
+        out = []
+        for row in _rows(data, "items"):
+            op, to = str(row.get("op") or ""), str(row.get("to") or "").strip().lower()
+            if op not in ("delete", "trim", "split", "move"):
+                continue
+            beside = re.fullmatch(r"(before|after)\s*#?(\d+)", to)
+            out.append(CutRequest(
+                op, _time(row.get("start")), _time(row.get("end")), number(row.get("clip")),
+                "start" if row.get("edge") == "start" else "end", _amount(row.get("seconds")), _amount(row.get("keep")),
+                None if beside or to in ("start", "end") else _time(row.get("to")),
+                beside[1] if beside else to if to in ("start", "end") else "", number(beside[2]) if beside else None,
+                row.get("gap") is True))
+        return out
 
     def match(self, pictures: list[Path], effects: list[EffectDef]) -> PictureMatch:
         listing = "\n".join(f"- {e.id}: {LOOKS.get(e.template, e.name)}" for e in effects)

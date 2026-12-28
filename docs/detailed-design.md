@@ -386,13 +386,15 @@ cutfinder/
     - 缺预览时可以按需制作：`EffectsService.make_preview` 从当前素材库均匀挑最多 12 条视频（先 A-roll）依次试，用同一个渲染器出图；都不满足限制就返回原因。
   - **产物**：`<library>/<date>/effects/<clip>/{applied.json,overlays,previews}`，按内容哈希复用。模板 `version` 升级后，旧样子的渲染会在下一轮对话或导出时重画，画不了就保留旧的。没有对话再用的会清理；导出过的（`exported_at`）保留，因为 FCP 工程按路径链接它们。
   - **音效**只按路径引用 Final Cut Pro 自带文件，缺失就跳过并在发送后提示。
-- **剪辑助手**（在 Final Cut Pro 项目上直接改特效；FCP 项目是唯一依据，不看分镜表）：
+- **剪辑助手**（在 Final Cut Pro 项目上直接改特效和剪辑；FCP 项目是唯一依据，不看分镜表）：
   - **读资源库**（`adapters/fcp_library.py`，需要 Final Cut Pro 13）：资源库在 FCP 里打开时 `fcptool` 拒绝读写，所以先把数据库（SQLite 在线备份，只读打开）复制到临时目录，`Original Media` 用符号链接指回原文件，再对副本运行 `fcptool xml export`。原资源库不会被写。`POST /api/fcp/projects` 列出事件和项目。
   - **读时间线**（`cutplan/fcp_timeline.py`，纯函数）：把导出的 FCPXML 变成主故事情节上的片段（时间线位置 ↔ 文件里的秒数，已减去起始时间码）。能加特效的只有看得见、按原速播放的普通视频片段；复合片段/多机位/同步片段/试演、变速、静帧、空隙、转场、被连接片段盖住的部分都排除，并给出原因。CutFinder 的特效按备注 `CutFinder 特效 <key>` 或叠加文件路径 `/effects/<片段>/overlays/<key>.mov` 识别，音效按备注或“同一片段 + 时间落在特效内 + FCP 自带音效 + 该模板会用的文件名”识别，推镜按 `applied.json` 里的时间和缩放值识别；用户改过的推镜算用户的。
   - **改特效**（`cutplan/fcp_edit.py`，纯函数）：只在导出的 XML 里加或删属于特效的元素（叠加层、音效、推镜关键帧），其余原样保留；叠加层放在同时段所有连接片段之上，音效放在之下。写入方式与粗剪导出共用 `fcpxml.py` 的 `connect_effect`/`add_zoom`，两边都写备注 `CutFinder 特效 <key>`。发回时只带这个项目和它用到的资源、去掉 `uid`，用新名字 `原名 · 助手 v2`（英文 `Assist`），所以原项目不会被替换。
-  - **发回 FCP**（`FcpTool.send`）：先试 `fcptool xml import --into`（资源库没打开时）；报“permissions error”说明库在 FCP 里开着，就用 `open -g` 把 FCPXML 交给 FCP，`import-options` 写明资源库，不弹选择框、不抢到前台。随后再导出一次，确认新项目已在库里，并按“类型 + 名称”计数比对，少了的内容在回复里列出。
+  - **发回 FCP**（`FcpTool.send`）：先试 `fcptool xml import --into`（资源库没打开时）；报“permissions error”说明库在 FCP 里开着，就用 `open -g` 把 FCPXML 交给 FCP，`import-options` 写明资源库，不弹选择框、不抢到前台。随后再导出一次，确认新项目已在库里，并逐个比对层级、位置、时长和入点（超过半帧就算移位），少了或移了位的内容在回复里列出。
   - **粗剪直接进 FCP**（`pipeline/cut_export.py`）：对话可绑定资源库/事件（`cut_targets` 表，`PUT /api/cut/sessions/{id}/target`）；绑定后每次生成完自动发送，也可 `POST /api/cut/sessions/{id}/send` 手动再发，并把新项目记成当前项目。
   - **执行指令**（`pipeline/assist_service.py`）：对话绑定了项目后，消息交给助手而不是导演（“重新生成粗剪…”仍走导演）。时间先用规则解析（`cutplan/assist_parse.py`），操作、点名的特效、花字由文本模型转成 JSON；再从时间线算出素材位置，取台词 + 抽帧，由视觉模型排出 3–4 个方案，依次渲染到成功为止，都不行就用不挑画面的特效兜底。点名的特效做不出来时直接说明，不换成别的。默认一段只加一个。用户调过色的片段不用复制画面的特效，缩放/移动/裁剪过的片段不用跟踪人脸的特效，也不加推镜。
+  - **剪辑**：模型只把话读成“删/剪短/切/挪 + 时间或第几段”（`CutRequest`），位置由 `cutplan/cut_requests.py` 算，离已有剪口不到 0.25 秒就对齐到剪口，避免留碎片。先在副本上试剪一次，得出新时长和连带影响，再配上台词和“剪在半句话中间”的提醒，以 `assist_cuts` 提问的形式存进会话（`PendingClarification.edits`），App 显示成清单卡片。用户点“应用”后重新读取项目；项目在这期间改过就重列一遍再问。`POST /api/cut/sessions/{id}/cuts/{n}/preview` 用素材拼出剪口前后各 2 秒。
+  - **剪时间线**（`cutplan/fcp_cut.py`，纯函数）：直接改原 XML，剪口都落在整帧上。连接的字幕、标题、画面跟着原来的片段走，被剪到就变短或去掉；音乐从原来的起点连续播放，早一点结束；碰到剪口的 CutFinder 特效整组去掉，之后再问要不要重加（`assist_readd`）；没有余量的转场去掉。试演、变速曲线、被剪口穿过的次级故事情节直接拒绝，不改动。
   - **“换一个”**：去掉上次加的，在同一段再选，已试过的不再用（`AssistEdit.rejected`）。每次修改记在 `cut_edits` 表。
   - **版本**：默认在助手最新的版本上改；若别的版本在那之后又被改过，先问用哪个（`FcpTarget.known` 记录上次看到的修改时间）。
   - **记忆**（`adapters/assistant_memory.py`、`cutplan/habits.py`）：用户明说“记住…”或“以后…”才存，由规则识别，不靠模型猜；存在 `~/Library/Application Support/CutFinder/assistant-memory.json`，所有素材库共用。加特效和粗剪的提示词都带上这些内容；点名说不喜欢的特效由代码直接排除（这次点名要用的除外）；粗剪的时长、类型、画面比例、顺序会作默认值，不再反问。`/api/assist/memory` 可列出、添加、修改、删除，对应 App 里的“记忆”窗口。

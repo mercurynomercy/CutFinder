@@ -15,9 +15,9 @@ from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
 from cutfinder.cutplan.fcp_timeline import NOTE, open_project
 from cutfinder.domain.models import FcpTarget, PendingClarification, Segment
 from cutfinder.effects.library import EffectLibrary, write_json
-from cutfinder.pipeline.assist_service import ASK_VERSION, AssistService
+from cutfinder.pipeline.assist_service import ASK_CUTS, ASK_READD, ASK_VERSION, AssistService
 from cutfinder.pipeline.effects_service import EffectsService
-from cutfinder.ports.assist import Instruction, Look, PictureMatch, Suggestion
+from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
 from cutfinder.ports.effects import EffectUnavailable, Rendered, RenderJob
 from cutfinder.ports.fcp import FcpError
 from tests.unit.fcp_sample import KEY1, RECORD, XML, F
@@ -60,6 +60,13 @@ class FakeModel:
         self.offered: list[str] = []
         self.shown = PictureMatch("")
         self.told = ""
+        self.requests: list[CutRequest] = []
+        self.clips: list[str] = []
+        self.before: list[str] = []
+
+    def cuts(self, text: str, clips: list[str], before: list[str]) -> list[CutRequest]:
+        self.clips, self.before = clips, before
+        return self.requests
 
     def understand(self, text: str, placed: list[str], effects: list[Any]) -> Instruction:
         self.placed, self.told = placed, text
@@ -276,7 +283,7 @@ def test_what_cannot_be_done_is_explained(world: SimpleNamespace) -> None:
     assert "只有 0:33 长" in world.say("5:00 加个特效")
     assert isinstance(world.say("加个特效"), PendingClarification)
     world.model.asked = Instruction("")
-    assert "只能加、换、去掉特效" in world.say("把第二段剪短")
+    assert "我能加、换、去掉特效" in world.say("把第二段调亮")
     (world.tmp / "a.mp4").unlink()
     world.model.asked = Instruction("add")
     assert "素材文件不在：a.mp4" in world.say("0:05–0:10 加个特效")
@@ -321,3 +328,104 @@ def test_overlays_carry_the_note(world: SimpleNamespace) -> None:
     world.say("0:05–0:10 加个特效")
     notes = [n.text for n in world.fcp.sent[0].iter("note")]
     assert notes and all((n or "").startswith(NOTE) for n in notes)
+
+
+# ── cutting ──────────────────────────────────────────────────────
+
+
+def _asks(world: SimpleNamespace, text: str, *requests: CutRequest) -> Any:
+    world.model.asked, world.model.requests = Instruction("cut"), list(requests)
+    return world.say(text)
+
+
+def _answer(world: SimpleNamespace, question: PendingClarification, answer: str) -> Any:
+    return world.say(world.service.answered(world.sid, question, answer))
+
+
+def _length(world: SimpleNamespace, project: str) -> int:
+    timeline = open_project(world.fcp.root, "事件", project)
+    assert timeline is not None
+    return round(timeline.end / F)
+
+
+def test_cuts_are_listed_before_anything_happens(world: SimpleNamespace) -> None:
+    question = _asks(world, "删掉 0:06 到 0:08，第 1 段开头剪掉 1 秒", CutRequest("delete", 6, 8), CutRequest("trim", clip=0, edge="start", seconds=1))
+    assert isinstance(question, PendingClarification) and question.kind == ASK_CUTS and not world.fcp.sent
+    assert "准备改 2 处，时长 0:33.4 → 0:30.4" in question.question and question.options == ["应用", "取消"]
+    first, second = question.edits
+    assert first.label == "删掉 0:06.0–0:08.0（2.0 秒）" and first.words == "这个太硬了吧" and "一句话中间" in first.warning
+    assert [(Path(s.path).name, round(s.start_s, 1), round(s.end_s, 1)) for s in first.sides] == [("a.mp4", 5.0, 7.0), ("a.mp4", 9.0, 11.0)]
+    assert second.sides == []                            # nothing comes before it
+    assert world.model.clips[0] == "1. 0:00.0–0:10.0 a" and len(world.model.clips) == 5   # a gap is no clip
+
+    reply = _answer(world, question, "应用")
+    assert isinstance(reply, str) and "剪好了：\n1. 删掉 0:06.0–0:08.0" in reply and "“项目 · 助手 v2”" in reply
+    assert _length(world, "项目 · 助手 v2") == 1000 - 90 and _length(world, "项目") == 1000
+    (edit,) = world.store.get_edits(world.sid)
+    assert [e.op for e in edit.cuts] == ["delete", "delete"] and not edit.added
+
+
+def test_some_of_the_cuts(world: SimpleNamespace) -> None:
+    question = _asks(world, "剪三刀", CutRequest("delete", 0, 1), CutRequest("split", 5), CutRequest("delete", 7, 9))
+    shorter = _answer(world, question, "第 1 条不要")
+    assert [e.op for e in shorter.edits] == ["split", "delete"] and "准备改 2 处" in shorter.question
+    _answer(world, shorter, "应用：2")
+    assert _length(world, "项目 · 助手 v2") == 1000 - 60
+    assert _answer(world, question, "取消") == "好，没有改动。" and len(world.fcp.sent) == 1
+
+
+def test_the_list_can_be_corrected(world: SimpleNamespace) -> None:
+    question = _asks(world, "删掉 0:06 到 0:08", CutRequest("delete", 6, 8))
+    world.model.asked, world.model.requests = Instruction(""), [CutRequest("delete", 6, 9)]
+    again = _answer(world, question, "到 0:09")
+    assert world.model.before == ["1. 删掉 0:06.0–0:08.0（2.0 秒）"] and again.edits[0].end_s == 9
+    world.model.asked = Instruction("add")                # or something else altogether
+    assert "加了" in _answer(world, question, "0:05–0:09 加个特效")
+
+
+def test_a_project_changed_in_the_meantime_is_listed_again(world: SimpleNamespace) -> None:
+    question = _asks(world, "删掉 0:06 到 0:08", CutRequest("delete", 6, 8))
+    next(world.fcp.root.iter("project")).set("modDate", "2026-01-09 09:00:00 +1100")
+    again = _answer(world, question, "应用")
+    assert again.kind == ASK_CUTS and "刚才又改过" in again.question and not world.fcp.sent
+    assert "剪好了" in _answer(world, again, "应用")
+
+
+def test_effects_on_a_cut_can_be_added_again(world: SimpleNamespace) -> None:
+    question = _asks(world, "删掉 0:04 到 0:05", CutRequest("delete", 4, 5))
+    assert "特效整组去掉：突然推镜+花字 太硬了" in question.question
+    reply = _answer(world, question, "应用")
+    assert reply.kind == ASK_READD and "要在新位置重新加上吗" in reply.question and not world.renderer.jobs
+    assert _ours(world, "项目 · 助手 v2") == [] and world.store.get_edits(world.sid)[0].removed[0].key == KEY1
+    assert _answer(world, reply, "不用") == "好，不加。" and len(world.fcp.sent) == 1
+    assert "加了：0:0" in _answer(world, reply, "重新加上")
+    (job,) = world.renderer.jobs
+    assert (job.template, job.text) == ("punch-in", "太硬了") and world.model.offered == ["punch-in"]
+    assert world.service.answered(world.sid, reply, "把 0:10 的换掉") == "把 0:10 的换掉"
+
+
+def test_nothing_is_added_by_itself_after_a_cut(world: SimpleNamespace) -> None:
+    question = _asks(world, "删掉 0:07 到 0:08", CutRequest("delete", 7, 8))
+    assert isinstance(_answer(world, question, "应用"), str) and not world.renderer.jobs
+
+
+def test_another_one_finds_the_effect_after_a_cut(world: SimpleNamespace) -> None:
+    world.model.ideas = [Suggestion(0, "exclaim-head", "", "哇"), Suggestion(0, "punch-in", "", "气")]
+    world.model.asked = Instruction("add")
+    world.say("0:06–0:10 加个特效")
+    placed = world.store.get_edits(world.sid)[0].added[0].start_s
+    question = _asks(world, "删掉 0:00 到 0:02", CutRequest("delete", 0, 2))
+    _answer(world, question, "应用")
+    world.say("换一个")
+    assert abs(world.store.get_edits(world.sid)[-1].added[0].start_s - (placed - 2)) < 2.5
+
+
+def test_what_cannot_be_cut_is_explained(world: SimpleNamespace) -> None:
+    assert "只有 5 段，没有第 9 段" in _asks(world, "删掉第 9 段", CutRequest("delete", clip=8))
+    assert "剪不了这么多" in _asks(world, "第 1 段剪掉 20 秒", CutRequest("trim", clip=0, seconds=20))
+    assert "不能放长" in _asks(world, "第 1 段放长 2 秒", CutRequest("trim", clip=0, seconds=-2))
+    assert "不用挪" in _asks(world, "第 1 段挪到最前", CutRequest("move", clip=0, to="start"))
+    assert "只有 0:33.4 长" in _asks(world, "删掉 5:00 到 6:00", CutRequest("delete", 300, 360))
+    assert "什么也不会变" in _asks(world, "全删掉", CutRequest("delete", 0, 99))
+    question = _asks(world, "剪一下")
+    assert question.kind == "assist_ask" and "想剪哪里" in question.question and not world.fcp.sent

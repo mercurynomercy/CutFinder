@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import functools
 import json  # noqa: F401 — used throughout for segments_json / JSONB
+import sqlite3
 import threading
 from sqlite3 import IntegrityError, Connection as _Conn  # noqa: F401 — type hints
 import datetime as _dt
+from pathlib import Path
 
 from typing import Any, Callable, TypeVar
 
@@ -30,6 +32,17 @@ from ..domain.models import (
 
 
 # ── SQL schema (see detailed-design §5) ───────────────────────
+
+def open_catalog(path: Path) -> sqlite3.Connection:
+    """The library's database, for the API and the worker thread to share."""
+    # Two threads running the same cached statement at once get errors or each other's rows, so none are cached.
+    conn = sqlite3.connect(str(path), check_same_thread=False, cached_statements=0)
+    # WAL lets readers and the single writer proceed without blocking each other;
+    # busy_timeout waits briefly for a momentary lock instead of raising.
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
 
 _CREATE_CLIPS = """
 CREATE TABLE IF NOT EXISTS clips (

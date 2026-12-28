@@ -19,7 +19,7 @@ from cutfinder.adapters.footage_lines import CatalogFootageLines
 from cutfinder.adapters.openai_assist import LLMAssistModel
 from cutfinder.domain.models import Clip, Segment, Transcript
 from cutfinder.effects.catalog import LOOKS, TEMPLATES, builtin
-from cutfinder.ports.assist import Instruction, Look, PictureMatch, Suggestion
+from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
 from tests.fakes.fake_repository import FakeCatalogRepository
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
@@ -48,7 +48,7 @@ def test_understand_keeps_only_what_is_valid() -> None:
     assert asked == Instruction("replace", 90.0, None, [0], "fire-eyes", "气 炸", 5)
     prompt = llm.messages[0]["content"]
     assert "1. 1:30 大头" in prompt and "punch-in" in prompt and prompt.endswith("把大头换掉")
-    assert _read({"op": "cut", "effect": "nope", "count": None}, "en")[0] == Instruction("")
+    assert _read({"op": "grade", "effect": "nope", "count": None}, "en")[0] == Instruction("")
     with pytest.raises(RuntimeError):
         _read("抱歉，我不明白")
 
@@ -121,3 +121,19 @@ def test_match_only_names_effects_of_the_library(tmp_path: Path) -> None:
     llm.reply = "看不清"
     with pytest.raises(RuntimeError):
         model.match([tmp_path / "p.jpg"], EFFECTS)
+
+
+def test_reads_cuts() -> None:
+    llm = FakeLLM({"items": [
+        {"op": "delete", "start": "1:30", "end": "1:35.5", "gap": False}, {"op": "delete", "clip": 4, "gap": True},
+        {"op": "trim", "clip": 2, "edge": "end", "seconds": 1.5}, {"op": "trim", "clip": 2, "edge": "start", "keep": "3"},
+        {"op": "split", "start": 90}, {"op": "move", "clip": 4, "to": "before 2"}, {"op": "move", "start": "0:10", "end": "0:12", "to": "0:20"},
+        {"op": "move", "clip": 1, "to": "end"}, {"op": "explode"}]})
+    model = LLMAssistModel(llm, llm)
+    assert model.cuts("剪", ["1. 0:00.0–0:10.0 a"], ["1. 删掉 0:01.0–0:02.0"]) == [
+        CutRequest("delete", 90, 95.5), CutRequest("delete", clip=3, leave_gap=True),
+        CutRequest("trim", clip=1, seconds=1.5), CutRequest("trim", clip=1, edge="start", keep_s=3),
+        CutRequest("split", 90), CutRequest("move", clip=3, to="before", to_clip=1), CutRequest("move", 10, 12, to_s=20),
+        CutRequest("move", clip=0, to="end")]
+    prompt = str(llm.messages)
+    assert "1. 0:00.0–0:10.0 a" in prompt and "删掉 0:01.0–0:02.0" in prompt
