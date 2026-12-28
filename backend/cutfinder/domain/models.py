@@ -444,6 +444,7 @@ class EffectCue(BaseModel, frozen=True):
     # of the picture height, y up. Empty = the picture itself does not move.
     keys: list[tuple[float, float, float, float]] = []
     sfx: list[EffectSfx] = []
+    version: int = 1                 # of the template it was drawn with; an older one is drawn again
 
 
 class FcpTarget(BaseModel, frozen=True):
