@@ -4310,6 +4310,36 @@
           }
         }
       }
+    },
+    "综艺特效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Variety-show effects"
+          }
+        }
+      }
+    },
+    "分镜表完成后，自动在有笑点的地方加大头、花字、震屏等特效和音效，每分钟最多 4 处，发送到 Final Cut Pro 时自带。关掉后不再生成，导出也不带特效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once the shot list is done, comic effects and sounds (big heads, captions, screen shake…) are added to funny moments, at most 4 a minute, and go along to Final Cut Pro. When off, none are made and the export carries none."
+          }
+        }
+      }
+    },
+    "已发送到 Final Cut Pro（含 %lld 处特效）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to Final Cut Pro (with %lld effects)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
