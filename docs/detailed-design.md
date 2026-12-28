@@ -388,6 +388,7 @@ cutfinder/
   - **音效**只按路径引用 Final Cut Pro 自带文件，缺失就跳过并在发送后提示。
 - **剪辑助手**（在 Final Cut Pro 项目上直接改特效；FCP 项目是唯一依据，不看分镜表）：
   - **读资源库**（`adapters/fcp_library.py`，需要 Final Cut Pro 13）：资源库在 FCP 里打开时 `fcptool` 拒绝读写，所以先把数据库（SQLite 在线备份，只读打开）复制到临时目录，`Original Media` 用符号链接指回原文件，再对副本运行 `fcptool xml export`。原资源库不会被写。`POST /api/fcp/projects` 列出事件和项目。
+  - **读时间线**（`cutplan/fcp_timeline.py`，纯函数）：把导出的 FCPXML 变成主故事情节上的片段（时间线位置 ↔ 文件里的秒数，已减去起始时间码）。能加特效的只有看得见、按原速播放的普通视频片段；复合片段/多机位/同步片段/试演、变速、静帧、空隙、转场、被连接片段盖住的部分都排除，并给出原因。CutFinder 的特效按备注 `CutFinder 特效 <key>` 或叠加文件路径 `/effects/<片段>/overlays/<key>.mov` 识别，音效按备注或“同一片段 + 时间落在特效内 + FCP 自带音效 + 该模板会用的文件名”识别，推镜按 `applied.json` 里的时间和缩放值识别；用户改过的推镜算用户的。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
 - **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。
