@@ -285,7 +285,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         CatalogBrollInspector(
             repository,
             FfmpegFrameExtractor(default_count=prefs.broll_frame_count),
-            OpenAIVisionTagger(config),
+            OpenAIVisionTagger(config, reply_tokens=prefs.cut_max_output_tokens),
             num_frames=prefs.broll_frame_count,
         ),
         mode=prefs.cut_director_mode,

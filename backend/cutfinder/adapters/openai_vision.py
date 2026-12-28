@@ -32,7 +32,7 @@ from .vision_prompts import (
     VISION_PROMPT_ZH,
     VISION_PROMPTS,
 )
-from ._reasoning import chat_limits, raise_if_effort_rejected
+from ._reasoning import chat_limits, raise_if_effort_rejected, reply_timeout
 
 # Bound HTTP calls to the OpenAI-compatible server so a hung model server can't block the worker forever.
 # Generous read window — local MLX generation of the capped token budgets here
@@ -52,6 +52,9 @@ class OpenAIVisionTagger(VisionTagger):
     model:
         Override the vision model name from config defaults (``Qwen4-35B-A3B``).
         Useful when testing with a smaller model.
+    reply_tokens:
+        Longest reply of :meth:`describe`, thinking included; ``None`` keeps the
+        short cap that suits tagging a whole library.
 
     Examples
     --------
@@ -62,8 +65,9 @@ class OpenAIVisionTagger(VisionTagger):
     >>> tagger = OpenAIVisionTagger(config)  # doctest: +SKIP
     """
 
-    def __init__(self, config: AppConfig, model: str | None = None) -> None:
+    def __init__(self, config: AppConfig, model: str | None = None, reply_tokens: int | None = None) -> None:
         self._config = config
+        self._reply_tokens = reply_tokens
         # Precedence: explicit override > global/env > per-library prefs.
         self._model = (
             model
@@ -119,13 +123,18 @@ class OpenAIVisionTagger(VisionTagger):
         content: list[dict[str, Any]] = [text_part] + image_parts
 
         max_retries = 2
+        limits = (
+            chat_limits(self._config, 512, no_thinking=False) if self._reply_tokens is None
+            else chat_limits(self._config, self._reply_tokens, no_thinking=False, headroom=0)
+        )
+        timeout = _REQUEST_TIMEOUT_S if self._reply_tokens is None else reply_timeout(self._reply_tokens)
 
         for attempt in range(1 + max_retries):
             try:
                 client = OpenAI(
                     base_url=self._config.env.OPENAI_BASE_URL,
                     api_key=self._config.env.OPENAI_API_KEY,
-                    timeout=_REQUEST_TIMEOUT_S,
+                    timeout=timeout,
                 )
 
                 # NOTE: no strict json_schema response_format — grammar-constrained
@@ -135,7 +144,7 @@ class OpenAIVisionTagger(VisionTagger):
                 response = client.chat.completions.create(
                     model=self._model,
                     messages=[{"role": "user", "content": content}],  # type: ignore[list-item,misc]  # the server accepts plain dict messages
-                    **chat_limits(self._config, 512, no_thinking=False),
+                    **limits,
                     temperature=0.7,
                 )
 

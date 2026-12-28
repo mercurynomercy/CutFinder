@@ -204,8 +204,9 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
     var cut_critic_enabled: Bool = true
     var cut_effects_enabled: Bool = true
     var cut_vision_budget: Int = 0
-    var cut_lean_token_budget: Int = 200_000
-    var cut_staged_token_budget: Int = 200_000
+    var cut_max_output_tokens: Int = 65_536  // per model reply, thinking included
+    var cut_lean_token_budget: Int = 0  // 0 = no limit
+    var cut_staged_token_budget: Int = 0  // 0 = no limit
     var models_dir: String = ""  // "" = engine default (<repo>/models)
 
     static let masked = "***MASKED***"
@@ -240,8 +241,9 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
         cut_critic_enabled = v(.cut_critic_enabled, true)
         cut_effects_enabled = v(.cut_effects_enabled, true)
         cut_vision_budget = v(.cut_vision_budget, 0)
-        cut_lean_token_budget = v(.cut_lean_token_budget, 200_000)
-        cut_staged_token_budget = v(.cut_staged_token_budget, 200_000)
+        cut_lean_token_budget = v(.cut_lean_token_budget, 0)
+        cut_staged_token_budget = v(.cut_staged_token_budget, 0)
+        cut_max_output_tokens = v(.cut_max_output_tokens, 65_536)
         models_dir = v(.models_dir, "")
     }
 }

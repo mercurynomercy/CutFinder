@@ -66,7 +66,7 @@ def interpret_request(
     """Validated params for the *wanted* fields; ``{}`` if the model can't help."""
     today = today or _dt.date.today()
     system = _SYSTEM_PROMPT.format(
-        today=today.isoformat(), weekday=today.strftime("%A"), days=", ".join(days[:60]) or "none",
+        today=today.isoformat(), weekday=today.strftime("%A"), days=", ".join(days) or "none",
     )
     try:
         raw = llm.complete([

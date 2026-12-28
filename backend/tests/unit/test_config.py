@@ -254,6 +254,22 @@ class TestGlobalPrefs:
         save_prefs(prefs.model_copy(update={"cut_max_tool_rounds": 24}), tmp_path)
         assert load_config(tmp_path).prefs.cut_max_tool_rounds == 24           # now it is a choice
 
+    def test_old_catalog_caps_become_unlimited_once(self, global_file: Path, tmp_path: Path) -> None:
+        import json as _json
+
+        from cutfinder.config import load_config, save_prefs
+
+        file = tmp_path / ".cutfinder" / "config.json"
+        file.parent.mkdir()
+        file.write_text(_json.dumps({  # saved by a version that already had the marker for the older limits
+            "library_path": str(tmp_path), "cut_limits_default_off": True, "cut_max_tool_rounds": 24,
+            "cut_lean_token_budget": 200000, "cut_staged_token_budget": 50000}))
+        prefs = load_config(tmp_path).prefs
+        assert (prefs.cut_lean_token_budget, prefs.cut_staged_token_budget) == (0, 50000)
+        assert prefs.cut_max_tool_rounds == 24 and prefs.cut_max_output_tokens == 65536
+        save_prefs(prefs.model_copy(update={"cut_lean_token_budget": 200000}), tmp_path)
+        assert load_config(tmp_path).prefs.cut_lean_token_budget == 200000
+
     def test_resolve_env_prefers_global_over_env(
         self, global_file: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

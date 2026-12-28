@@ -187,8 +187,9 @@ class PrefsOut(BaseModel):
     cut_critic_enabled: bool = True
     cut_effects_enabled: bool = True
     cut_timeline_order: str = "strict"
-    cut_lean_token_budget: int = 200000
-    cut_staged_token_budget: int = 200000
+    cut_max_output_tokens: int = 65536
+    cut_lean_token_budget: int = 0
+    cut_staged_token_budget: int = 0
 
 
 class SettingsOut(BaseModel):
@@ -218,6 +219,7 @@ class SettingsUpdate(BaseModel):
     cut_critic_enabled: Optional[bool] = None
     cut_effects_enabled: Optional[bool] = None
     cut_timeline_order: Optional[str] = None
+    cut_max_output_tokens: Optional[int] = None
     cut_lean_token_budget: Optional[int] = None
     cut_staged_token_budget: Optional[int] = None
 

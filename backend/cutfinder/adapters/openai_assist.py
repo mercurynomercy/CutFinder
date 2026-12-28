@@ -106,6 +106,8 @@ Effect library:
 
 Output JSON only: {{"seen":"big question marks beside the head","effect":"question-head","difference":"red in the picture"}}"""
 
+_PICTURE_WIDTH = 1600                # as stored: small lettering in a screenshot stays readable
+
 _CAPTION = {"zh": "\n用户指定了花字，text 一律写：{text}", "en": "\nThe user chose the caption; text is always: {text}"}
 
 
@@ -145,7 +147,7 @@ class LLMAssistModel:
         listing = "\n".join(f"- {e.id}: {LOOKS.get(e.template, e.name)}" for e in effects)
         content: list[dict[str, Any]] = [
             {"type": "text", "text": (_MATCH_EN if self._en else _MATCH_ZH).format(effects=listing)},
-            *({"type": "image_url", "image_url": {"url": _data_uri(p)}} for p in pictures)]
+            *({"type": "image_url", "image_url": {"url": _data_uri(p, _PICTURE_WIDTH)}} for p in pictures)]
         data = parse_json_object(self._vision.complete([{"role": "user", "content": content}]))
         if data is None:
             raise RuntimeError("the model's reading of the picture was not usable JSON")

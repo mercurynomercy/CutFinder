@@ -18,11 +18,19 @@ def _effort(config: Any) -> str:
     return value if value in ("low", "medium", "high") else ""
 
 
-def chat_limits(config: Any, max_tokens: int, *, no_thinking: bool = True) -> dict[str, Any]:
+def reply_timeout(max_tokens: int) -> float:
+    """Seconds to wait for a reply of up to *max_tokens*, at a slow 30 tokens/s."""
+    return max(600.0, max_tokens / 30)
+
+
+def chat_limits(
+    config: Any, max_tokens: int, *, no_thinking: bool = True, headroom: int = THINKING_HEADROOM,
+) -> dict[str, Any]:
     """The ``max_tokens`` / thinking kwargs for one ``chat.completions.create``.
 
     With no effort chosen the request is the plain one: the caller's cap, and
-    thinking switched off unless *no_thinking* is False.
+    thinking switched off unless *no_thinking* is False. *headroom* is added for the
+    thinking of a chosen effort; 0 when *max_tokens* already has room for it.
     """
     effort = _effort(config)
     if not effort:
@@ -31,7 +39,7 @@ def chat_limits(config: Any, max_tokens: int, *, no_thinking: bool = True) -> di
             kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
         return kwargs
     return {
-        "max_tokens": max_tokens + THINKING_HEADROOM,
+        "max_tokens": max_tokens + headroom,
         "reasoning_effort": effort,
         "extra_body": {"chat_template_kwargs": {"enable_thinking": True}},
     }

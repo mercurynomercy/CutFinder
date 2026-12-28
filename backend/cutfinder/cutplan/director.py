@@ -147,8 +147,8 @@ class CutDirector:
         max_tool_rounds: int = 0,          # 0 = unlimited
         vision_budget: int = 0,            # 0 = unlimited
         critic_enabled: bool = False,
-        lean_token_budget: int = 50000,
-        staged_token_budget: int = 40000,
+        lean_token_budget: int = 0,        # 0 = unlimited
+        staged_token_budget: int = 0,      # 0 = unlimited
         ui_language: str = "zh",
         habits: Callable[[], list[str]] = list,
     ) -> None:
@@ -806,7 +806,7 @@ class CutDirector:
             for i, s in enumerate(merged[day], 1):
                 dur = _as_float(s.get("out_s"), 0.0) - _as_float(s.get("in_s"), 0.0)
                 roll = str(s.get("roll") or "")
-                content = str(s.get("content") or "").replace("\n", " ")[:40]
+                content = str(s.get("content") or "").replace("\n", " ")
                 mark = self._t("digest_cover") if s.get("placement") == "cover" else ""
                 lines.append(f"  {i}. {roll}-roll {dur:.0f}s {mark}{content}")
         suffix = {"talking": "_talking", "other": "_other"}.get(request.video_type or "", "")
@@ -1123,10 +1123,11 @@ class CutDirector:
         return head + self._t(f"day_prompt_json_tail{suffix}")
 
     def _build_context(
-        self, clips: list[Any], cache: dict[int, ClipDetail], token_budget: int = 8000,
+        self, clips: list[Any], cache: dict[int, ClipDetail], token_budget: int = 0,
         *, include_transcripts: bool = True,
     ) -> str:
-        """Compact text catalog of candidate clips, capped by real token count.
+        """Compact text catalog of candidate clips, capped by real token count
+        when *token_budget* is not 0.
 
 
         *include_transcripts* — when True (staged mode) each A-roll clip's timed
@@ -1147,8 +1148,8 @@ class CutDirector:
         lines: list[str] = []
         for b in clips:
             dur = f"{b.duration_s:.0f}s" if b.duration_s else "?"
-            desc = (b.summary or b.description or "").strip().replace("\n", " ")[:120]
-            tags = ",".join(b.tags[:6]) if b.tags else ""
+            desc = (b.summary or b.description or "").strip().replace("\n", " ")
+            tags = ",".join(b.tags)
             # Full timestamp (date + time of day) so the model can order shots by
             # the real shooting timeline within a day.
             when = local_stamp(b.capture_time) or self._t("no_capture_time")
@@ -1158,9 +1159,11 @@ class CutDirector:
             if include_transcripts and b.roll == "a" and b.has_transcript:
                 detail = self._fetch_detail(b.clip_id, cache)
                 if detail is not None:
-                    for s in detail.segments[:60]:
+                    for s in detail.segments:
                         lines.append(f"   ({s.start_s:.1f}-{s.end_s:.1f}) {s.text}")
         catalog = "\n".join(lines)
+        if not token_budget:
+            return catalog
 
         counter = getattr(self._llm, "count_tokens", None)
         n_tok = counter(catalog) if counter is not None else None

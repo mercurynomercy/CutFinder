@@ -121,3 +121,8 @@ def test_pictures_need_a_project(tmp_path: Path) -> None:
 
 def test_every_effect_has_a_look() -> None:
     assert set(LOOKS) == set(TEMPLATES)
+
+
+def test_a_long_entry_is_kept_whole(tmp_path: Path) -> None:
+    text = "vlog 一般这样剪，" * 200
+    assert AssistantMemory(tmp_path / "m.json").add(text).text == text

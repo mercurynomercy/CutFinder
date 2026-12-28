@@ -400,7 +400,7 @@ cutfinder/
   - **没入库的素材**（`adapters/footage_lines.py`）：先按路径、再按指纹查素材库；查不到就只截取用到的几秒转写，结果只在内存里缓存，不入库、不复制。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
-- **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。
+- **token 上限**：输入默认不限：`cut_lean_token_budget`（agent）/ `cut_staged_token_budget`（staged 及 agent 的回落路径）为 0，设了值才按真实 token 截断；片段摘要、标签、台词和审片摘要不再截短，助手把所选时间段的每一句台词和画面都交给模型。没保存过新设置的旧默认 200000 按 0 读。输出：剪辑助手的所有调用（理解指令、选特效、看图、看 B-roll 画面、粗剪、审片）都发 `max_tokens = cut_max_output_tokens`（默认 65536，含思考），等待时间按每秒 30 token 随之放宽。一定要发这个字段：不发时 OMLX 用自己的默认值（32768）。输入上限只剩模型的上下文长度，超出时服务端返回 400。
 - **开剪前一次问齐**：素材日期、目标时长、视频类型缺哪个就在一张卡片里一起问（`PendingClarification(kind="preflight", fields=[...])`）；口播/其他还带「镜头顺序」项（口播预选按话题、其他预选按拍摄时间，类型未定时由 App 在选了对应类型后显示）。时长可点按钮或自由填写（如「90 秒」），「其他」需填描述。卡片答案以普通消息文本发回，先用正则解析（`request_parse.py`），「上周末」「两分钟」等由本地模型理解（`interpret.py`），日期与数值由代码校验。原始请求与卡片答案一起（`brief`）交给导演。
 - **视频类型**：请求字段 `video_type`（`vlog` / `talking` / `other`）、`type_description`、`order`（`strict` / `topic`），存于 `request_json`，无库表变更。导演 prompt 内置 = 通用部分 + 类型部分（`prompts.py`，中英文），不可编辑；旧版保存的 `cut_director_prompt` 被忽略但保留在配置文件中。`talking` 只取 A-roll、按话题分章、默认不加 B-roll；`vlog` 恒为拍摄时间顺序；重排只在单天内（按天生成）。critic 按类型使用不同审片标准。
 - **双语支持**：`ui_language`（默认 `en`）控制界面语言与初剪文案；导演/critic prompt 按 `_ZH`/`_EN` 两版切换。
@@ -619,7 +619,7 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `worker_concurrency` | JSON / env | `1` | 顺序处理，尊重模型显存（由服务端负责换模型）|
 | `output_language` | JSON | `zh` | AI 简介/描述语言；字幕导出也沿用此值（zh=en）|
 | `ui_language` | JSON(机器全局) | `en` | 初剪导演内置 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 按实际显示的界面语言写入（启动时有变化才同步）|
-| `reasoning_effort` | JSON(机器全局) | `""` | 推理强度：空（默认，不发送）/`low`/`medium`/`high`。选定后所有 chat/completions 调用带 `reasoning_effort`、打开 thinking，并在各自 `max_tokens` 上追加 16384（thinking token 计入上限）；服务端以 400/422 拒绝该字段时直接报错，不重试。实测 OMLX 接受任意取值：`low` 思考量明显减少，`medium`/`high` 与默认几乎无差别。例外：字幕断句在默认时额外在 `chat_template_kwargs` 里带 `reasoning_effort: none`，因为 Qwen4 只收到 `enable_thinking: false` 仍会思考，占满输出上限后正文被截断 |
+| `reasoning_effort` | JSON(机器全局) | `""` | 推理强度：空（默认，不发送）/`low`/`medium`/`high`。选定后所有 chat/completions 调用带 `reasoning_effort`、打开 thinking，并在各自 `max_tokens` 上追加 16384（thinking token 计入上限；剪辑助手除外，它的上限 `cut_max_output_tokens` 已含思考）；服务端以 400/422 拒绝该字段时直接报错，不重试。实测 OMLX 接受任意取值：`low` 思考量明显减少，`medium`/`high` 与默认几乎无差别。例外：字幕断句在默认时额外在 `chat_template_kwargs` 里带 `reasoning_effort: none`，因为 Qwen4 只收到 `enable_thinking: false` 仍会思考，占满输出上限后正文被截断 |
 | `subtitle_default_formats` | JSON | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
@@ -628,8 +628,9 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `cut_vision_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
 | `cut_critic_enabled` | JSON(初剪页弹窗) | `true` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
 | `cut_effects_enabled` | JSON(初剪页弹窗) | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
-| `cut_lean_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文）；范围 1000–200000 |
-| `cut_staged_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词）；范围 1000–200000 |
+| `cut_max_output_tokens` | JSON(初剪页弹窗) | `65536` | 剪辑助手每次模型回复的 token 上限，含思考；最少 1024 |
+| `cut_lean_token_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文） |
+| `cut_staged_token_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词） |
 | `cut_default_aspect_ratio` | JSON(初剪页弹窗) | `16:9` | 初剪 Agent 默认画面比例（用户可在对话中覆盖）|
 
 ---

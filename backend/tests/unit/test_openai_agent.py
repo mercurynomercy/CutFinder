@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from cutfinder.adapters.openai_agent import OpenAIAgentClient
+from cutfinder.config import Prefs
 from cutfinder.ports.cutplan import TruncatedReply
 
 # What the SDK hands back when the server answers HTTP 200 with an error body
@@ -31,6 +32,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, response: Any) -> tuple[OpenAIAgent
     monkeypatch.setattr("openai.OpenAI", lambda **_kw: fake_sdk)
     config = SimpleNamespace(
         env=SimpleNamespace(OPENAI_BASE_URL="http://x/v1", OPENAI_API_KEY="k", TEXT_MODEL="m"),
+        prefs=Prefs(),
     )
     return OpenAIAgentClient(config), calls  # type: ignore[arg-type]
 
@@ -65,9 +67,9 @@ def test_a_truncated_reply_is_reported_as_truncation(
 ) -> None:
     client, calls = _client(monkeypatch, _CUT_OFF)
     args = ([{"role": "user", "content": "hi"}], [])[: 2 if method == "run" else 1]
-    with pytest.raises(TruncatedReply, match="32768"):
+    with pytest.raises(TruncatedReply, match="65536"):
         getattr(client, method)(*args)
-    assert calls[0]["max_tokens"] == 32768  # a 200-clip day's emit_plan must fit
+    assert calls[0]["max_tokens"] == 65536  # a 200-clip day's emit_plan must fit
     assert len(calls) == 1
 
 

@@ -18,6 +18,13 @@ struct CutplanSettingsSheet: View {
             Divider()
             if loaded {
                 Form {
+                    Section("模型输出（剪辑助手的所有模型调用）") {
+                        LabeledContent("单次输出上限（token）") {
+                            TextField("单次输出上限（token）", value: $prefs.cut_max_output_tokens, format: .number.grouping(.never))
+                                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 110)
+                        }
+                        hint(String(localized: "包括模型的思考，默认 65536，最少 1024。是否思考、思考多深，跟随“设置”里的“推理强度”。"))
+                    }
                     Section("生成方式") {
                         Picker("生成模式", selection: $prefs.cut_director_mode) {
                             Text("Agent（更精细）").tag("agent")
@@ -29,15 +36,15 @@ struct CutplanSettingsSheet: View {
                                 LabeledContent("单天最多工具轮数", value: prefs.cut_max_tool_rounds == 0 ? String(localized: "不限") : "\(prefs.cut_max_tool_rounds)")
                             }
                             hint(String(localized: "单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数（0 = 不限，模型不再查到新内容时收口）。"))
-                            Stepper(value: $prefs.cut_lean_token_budget, in: 1000...200_000, step: 1000) {
-                                LabeledContent("单日素材目录上限（token）", value: "\(prefs.cut_lean_token_budget)")
+                            Stepper(value: $prefs.cut_lean_token_budget, in: 0...1_000_000, step: 10_000) {
+                                LabeledContent("单日素材目录上限（token）", value: limit(prefs.cut_lean_token_budget))
                             }
-                            hint(String(localized: "Agent 模式下这一天能看到的素材目录大小（每片段一行摘要，台词按需用工具取）。越大越不会在素材多的日子丢片段。"))
+                            hint(String(localized: "Agent 模式下这一天能看到的素材目录大小（每片段一行摘要，台词按需用工具取）。0 = 不限；设了上限，素材多的日子可能会丢片段。"))
                         } else {
-                            Stepper(value: $prefs.cut_staged_token_budget, in: 1000...200_000, step: 1000) {
-                                LabeledContent("单日素材目录上限（token）", value: "\(prefs.cut_staged_token_budget)")
+                            Stepper(value: $prefs.cut_staged_token_budget, in: 0...1_000_000, step: 10_000) {
+                                LabeledContent("单日素材目录上限（token）", value: limit(prefs.cut_staged_token_budget))
                             }
-                            hint(String(localized: "快速模式会把台词内联进目录，所以比 Agent 模式填得更快。越大送进模型的台词越完整，本地推理开销也越高。"))
+                            hint(String(localized: "快速模式会把台词内联进目录，所以比 Agent 模式长得多。0 = 不限；设了上限，超出的台词不会送进模型。"))
                         }
                         Toggle("审片复检", isOn: $prefs.cut_critic_enabled)
                         hint(String(localized: "分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。"))
@@ -66,6 +73,10 @@ struct CutplanSettingsSheet: View {
         .task { await load() }
     }
 
+    private func limit(_ tokens: Int) -> String {
+        tokens == 0 ? String(localized: "不限") : "\(tokens)"
+    }
+
     private func hint(_ s: String) -> some View {
         Text(s).font(Theme.caption).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
     }
@@ -90,6 +101,7 @@ struct CutplanSettingsSheet: View {
                 "cut_critic_enabled": prefs.cut_critic_enabled,
                 "cut_effects_enabled": prefs.cut_effects_enabled,
                 "cut_vision_budget": prefs.cut_vision_budget,
+                "cut_max_output_tokens": max(1024, prefs.cut_max_output_tokens),
                 "cut_lean_token_budget": prefs.cut_lean_token_budget,
                 "cut_staged_token_budget": prefs.cut_staged_token_budget,
             ])

@@ -80,7 +80,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 - **剪辑助手 —— 用一句话改 Final Cut Pro 项目里的特效（beta）**：选好项目后直接说「1:30–1:46 加个特效」「2:10 换成震屏」「换一个」「去掉 2:21 的特效」。没指定特效时，本地模型看这段的台词和画面选一个；一段默认只加一个。每次都读 Final Cut Pro 里的最新版本，生成一个**新项目**（`原名 · 助手 v2`），原项目不动，你手动做的调色、剪辑和字幕都保留。目前只能加、换、去掉特效，剪辑和字幕还不能通过对话修改。需要 Final Cut Pro 13。
   - **发图**：点「图片」、粘贴或拖入最多 4 张截图，本地视觉模型找出特效库里最接近的一个；没有接近的会直接说没有，不改项目。震屏、推近这类动作从静态图看不出来，请直接说名字。全新的特效仍要另写渲染代码和画原创素材。
   - **记忆**：说「记住：vlog 一般 5 分钟左右」或「以后不要用震屏」就会记下，以后粗剪和加特效都会参考；点「记忆」可查看、修改、删除。只存在本机 `~/Library/Application Support/CutFinder/assistant-memory.json`，所有素材库共用。
-  - **不限次数**：每天的工具轮数和看画面次数默认不限，可在「粗剪设置」里设上限。
+  - **不限次数**：每天的工具轮数、看画面次数和送进模型的内容默认不限；单次模型输出默认 65536 token（含思考）。都可在「粗剪设置」里改。思考强度跟随「设置」里的「推理强度」。
 - **片段拍摄日期显示**：缩略图卡片和详情面板均展示片段的拍摄时间（优先使用嵌入 capture time，回退到文件创建时间）。
 - **任务队列管理**：单独的「任务队列」页可查看所有扫描/重分析任务，支持删除、重试失败项、全局暂停/恢复；队列暂停时扫描会自动提示并可选恢复。正在运行的扫描/关键帧任务会在素材库底部显示进度条，左侧「任务队列」图标也会出现活动小圆点。
 - **进度不会丢**：切换页面或重启 App 后，字幕导出和剪辑助手会自动重新挂接到引擎里仍在跑的任务，不必重新触发。
@@ -265,7 +265,7 @@ macos/CutFinder/
 | 带工具的 LLM 调用 | `adapters/openai_agent.py::OpenAIAgentClient`（`run`、`complete`、`count_tokens`） |
 | 追问修改合并进已有方案；可选 critic 复审 | `CutDirector._seed_merged`、`_apply_critic` / `_critique`（`cut_critic_enabled`，默认开） |
 | vlog / 口播 / 其他的素材与顺序规则 | `CutDirector._footage`、`director.py::_order` |
-| 导演默认值 | 单日素材目录预算 200000 token（agent 与 staged）、工具轮数和 B-roll 画面查看不限次数、审片复检开；素材库 `config.json` 里已保存的值优先 |
+| 导演默认值 | 单次模型输出 65536 token（含思考）、素材目录、工具轮数和 B-roll 画面查看不限次数、审片复检开；素材库 `config.json` 里已保存的值优先 |
 | Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
 | 读写 Final Cut Pro 资源库 | `adapters/fcp_library.py`、`cutplan/fcp_timeline.py`、`cutplan/fcp_edit.py`、`pipeline/cut_export.py` |
 | 用对话改特效 | `pipeline/assist_service.py`、`cutplan/assist_parse.py`、`adapters/openai_assist.py`（含看图找特效，画面描述在 `effects/catalog.py` 的 `LOOKS`） |

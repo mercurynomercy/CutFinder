@@ -11,18 +11,8 @@ import json
 from typing import Any
 
 from ..config import AppConfig
-from ._reasoning import chat_limits, raise_if_effort_rejected
+from ._reasoning import chat_limits, raise_if_effort_rejected, reply_timeout
 from ..ports.cutplan import AgentStep, ToolCall, TruncatedReply
-
-# Bound HTTP calls to the OpenAI-compatible server so a hung model server can't
-# stall a cut-plan turn forever. A full-length reply takes about 5.5 minutes at
-# ~100 tokens/s. A stuck request times out, is retried, then errors.
-_REQUEST_TIMEOUT_S = 600.0
-
-# Room for one day's whole shot list: about 90 tokens a shot with its reasons,
-# plus the model's thinking, so 200+ shots fit. A reply that still overflows is
-# raised as TruncatedReply.
-_MAX_TOKENS = 32768
 
 
 def _first_choice(response: Any, max_tokens: int) -> Any:
@@ -44,11 +34,13 @@ def _first_choice(response: Any, max_tokens: int) -> Any:
 
 
 class OpenAIAgentClient:
-    """Tool-calling client for the rough-cut director (text model)."""
+    """Chat client of Cut Assistance: the director, the effects and the chat edits."""
 
     def __init__(self, config: AppConfig, model: str | None = None) -> None:
         self._config = config
         self._model = model or config.env.TEXT_MODEL.strip() or config.prefs.text_model
+        # The whole reply, thinking included. One that still overflows is a TruncatedReply.
+        self._max_tokens = config.prefs.cut_max_output_tokens
 
     def run(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]],
@@ -58,7 +50,8 @@ class OpenAIAgentClient:
         client = OpenAI(
             base_url=self._config.env.OPENAI_BASE_URL,
             api_key=self._config.env.OPENAI_API_KEY,
-            timeout=_REQUEST_TIMEOUT_S,
+            timeout=reply_timeout(self._max_tokens),
+            max_retries=0,  # retried below
         )
 
         max_retries = 2
@@ -70,7 +63,7 @@ class OpenAIAgentClient:
                     tools=tools,
                     tool_choice="auto",
                     temperature=0.7,
-                    **chat_limits(self._config, _MAX_TOKENS),
+                    **chat_limits(self._config, self._max_tokens, headroom=0),
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -86,8 +79,7 @@ class OpenAIAgentClient:
                     ) from e
                 continue
 
-            limit = chat_limits(self._config, _MAX_TOKENS)["max_tokens"]
-            msg = _first_choice(response, limit).message
+            msg = _first_choice(response, self._max_tokens).message
             tool_calls: list[ToolCall] = []
             for tc in (msg.tool_calls or []):
                 try:
@@ -143,7 +135,8 @@ class OpenAIAgentClient:
         client = OpenAI(
             base_url=self._config.env.OPENAI_BASE_URL,
             api_key=self._config.env.OPENAI_API_KEY,
-            timeout=_REQUEST_TIMEOUT_S,
+            timeout=reply_timeout(self._max_tokens),
+            max_retries=0,  # retried below
         )
 
         max_retries = 2
@@ -155,7 +148,7 @@ class OpenAIAgentClient:
                     # Low temperature → more deterministic, less likely to fall
                     # into a repetition loop while emitting structured JSON.
                     temperature=0.3,
-                    **chat_limits(self._config, _MAX_TOKENS),
+                    **chat_limits(self._config, self._max_tokens, headroom=0),
                 )
             except APIConnectionError as e:
                 if attempt == max_retries:
@@ -171,7 +164,6 @@ class OpenAIAgentClient:
                     ) from e
                 continue
 
-            limit = chat_limits(self._config, _MAX_TOKENS)["max_tokens"]
-            return _first_choice(response, limit).message.content or ""
+            return _first_choice(response, self._max_tokens).message.content or ""
 
         raise RuntimeError("agent returned no completion after retries")
