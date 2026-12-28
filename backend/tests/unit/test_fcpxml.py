@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -211,7 +212,7 @@ def _cover(path: str, at: float, seconds: float) -> Shot:
 
 
 def test_cover_is_a_muted_connected_clip_in_the_parents_source_time() -> None:
-    media = {"/v/a.MP4": UHD, "/v/b.MOV": PHONE, "/v/p.HEIC": MediaInfo(4032, 3024)}
+    media = {"/v/a.MP4": UHD, "/v/b.MOV": replace(PHONE, audio_channels=2, audio_rate=48000), "/v/p.HEIC": MediaInfo(4032, 3024)}
     a1, a2 = _shot("/v/a.MP4", 2.0, 7.0, "d1"), _shot("/v/a.MP4", 9.0, 14.0, "d1")
     root = _build([a1, _cover("/v/b.MOV", 6.0, 4.0), _cover("/v/p.HEIC", 7.0, 1.0), a2], media)
 
@@ -224,7 +225,11 @@ def test_cover_is_a_muted_connected_clip_in_the_parents_source_time() -> None:
     assert [c.tag for c in first] == ["asset-clip", "video", "chapter-marker"]
 
     cover, still = first[0], first[1]
-    assert (cover.get("lane"), cover.get("srcEnable"), still.get("lane")) == ("1", "video", "1")
+    assert (cover.get("lane"), still.get("lane")) == ("1", "1")
+    # Final Cut Pro 13 drops srcEnable="video", so the sound is turned all the way down instead.
+    assert cover.get("srcEnable") is None
+    assert [v.get("amount") for v in cover.findall("adjust-volume")] == ["-96dB"]
+    assert first.find("adjust-volume") is None  # the speaker stays audible
     # 6.0s in the source is 4.0s into the A-roll shot; snapped to the sequence grid.
     assert _t(cover.get("offset", "")) == round((_t(first.get("start", "")) + 4) / FD) * FD
     # The cover runs past the jump cut; the next one starts where it ends.
@@ -235,13 +240,20 @@ def test_cover_is_a_muted_connected_clip_in_the_parents_source_time() -> None:
         _t(first.get("duration", "")) + _t(second.get("duration", "")))
 
 
+def test_cover_without_sound_has_no_volume() -> None:
+    root = _build([_shot("/v/a.MP4", 0.0, 9.0), _cover("/v/b.MOV", 3.0, 3.0)], {"/v/a.MP4": UHD, "/v/b.MOV": PHONE})
+    assert root.find(".//asset-clip[@lane='1']") is not None
+    assert root.find(".//adjust-volume") is None
+
+
 _DTD = Path("/Applications/Final Cut Pro.app/Contents/Frameworks/Interchange.framework"
             "/Versions/A/Resources/FCPXMLv1_11.dtd")
 
 
 @pytest.mark.skipif(not _DTD.exists(), reason="needs Final Cut Pro's FCPXML DTD")
 def test_cover_export_is_dtd_valid(tmp_path: Path) -> None:
-    media = {"/v/a.MP4": UHD, "/v/b.MOV": DJI, "/v/p.HEIC": MediaInfo(4032, 3024)}
+    media = {"/v/a.MP4": UHD, "/v/b.MOV": replace(DJI, audio_channels=2, audio_rate=48000),
+             "/v/p.HEIC": MediaInfo(4032, 3024)}
     xml = build_fcpxml(CutPlan(shots=[
         _shot("/v/a.MP4", 0.0, 12.0, "d1"), _cover("/v/b.MOV", 3.0, 3.0), _cover("/v/p.HEIC", 7.0, 2.0),
     ]), media, "p")
