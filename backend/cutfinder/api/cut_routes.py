@@ -7,8 +7,13 @@ service + director, reached via the worker queue.
 
 from __future__ import annotations
 
+import base64
+import io
 import json as _json
+import shutil
+import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TypeVar
 
 from fastapi import Request  # module-level: FastAPI resolves annotations via globalns
@@ -18,6 +23,29 @@ from cutfinder.domain.models import FcpTarget
 from cutfinder.pipeline.cut_export import CutExporter, ExportError
 
 _T = TypeVar("_T")
+
+
+def _keep_pictures(folder: Path | None, images: list[str]) -> list[str]:
+    """Store pictures of the chat as JPEGs next to the catalog → their paths."""
+    from PIL import Image, ImageOps
+
+    if not images:
+        return []
+    if folder is None:
+        raise ValueError("no library")
+    pictures = []
+    for data in images:
+        with Image.open(io.BytesIO(base64.b64decode(data, validate=True))) as im:
+            picture = ImageOps.exif_transpose(im).convert("RGB")
+        picture.thumbnail((1600, 1600))
+        pictures.append(picture)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for picture in pictures:
+        path = folder / f"{uuid.uuid4().hex}.jpg"
+        picture.save(path, quality=88)
+        paths.append(str(path))
+    return paths
 
 
 def _build_router(ctx: Any) -> Any:
@@ -33,6 +61,10 @@ def _build_router(ctx: Any) -> Any:
         if getattr(ctx, "cut_store", None) is None:
             raise HTTPException(status_code=503, detail="Rough-cut sessions not available")
         return ctx.cut_store
+
+    def _pictures_dir(session_id: int) -> Path | None:
+        library = getattr(ctx, "library_path", None)
+        return Path(library) / ".cutfinder" / "chat-pictures" / str(session_id) if library else None
 
     def _session_dict(s: Any) -> dict[str, Any]:
         pending = getattr(s, "pending", None)
@@ -95,7 +127,8 @@ def _build_router(ctx: Any) -> Any:
         if session is None:
             raise HTTPException(status_code=404, detail="Session not found")
         messages = [
-            {"role": m.role, "content": m.content, "created_at": m.created_at, "queued": m.queued}
+            {"role": m.role, "content": m.content, "created_at": m.created_at, "queued": m.queued,
+             "images": m.images}
             for m in store.get_messages(session_id)
             if m.role in ("user", "assistant")
         ]
@@ -116,6 +149,8 @@ def _build_router(ctx: Any) -> Any:
         if store.get_session(session_id) is None:
             raise HTTPException(status_code=404, detail="Session not found")
         store.delete_session(session_id)
+        if folder := _pictures_dir(session_id):
+            shutil.rmtree(folder, ignore_errors=True)
         return {"status": "ok", "session_id": session_id}
 
     # ── messages (enqueue a director turn) ───────────────────────
@@ -147,7 +182,11 @@ def _build_router(ctx: Any) -> Any:
         # job is enqueued — so it survives even if the worker is slow, queued, or
         # the process restarts before the turn finishes. It stays queued until
         # the service starts its turn.
-        store.append_message(session_id, ChatMessage(role="user", content=body.text, queued=True))
+        try:
+            images = await run_in_threadpool(_keep_pictures, _pictures_dir(session_id), body.images)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=422, detail=f"Not a usable picture: {exc}") from exc
+        store.append_message(session_id, ChatMessage(role="user", content=body.text, queued=True, images=images))
         if req_obj is not None:
             import json as _j
 

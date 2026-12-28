@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from ..cutplan.habits import habits_note
 from ..domain.models import EffectDef
-from ..effects.catalog import clean_text
-from ..ports.assist import Instruction, Look, Suggestion
+from ..effects.catalog import LOOKS, clean_text
+from ..ports.assist import Instruction, Look, PictureMatch, Suggestion
 from ..ports.cutplan import LLMAgentClient
 from ._jsonparse import parse_json_object
 from .openai_cover import _data_uri
@@ -80,6 +81,31 @@ Effects:
 
 Output JSON only: {{"items":[{{"i":1,"quote":"way too hard","effect":"punch-in","text":"Too hard!"}}]}}"""
 
+_MATCH_ZH = """用户发来图片，里面有想要的综艺特效。对照特效库，找出长得最像的一个。
+只看后期加上去的东西（贴图、花字、描边、背景图案、画面处理），不看拍的是谁、在哪里。
+主要的图案或手法一样才算接近；只是情绪相近、或都有花字，不算。没有接近的，effect 填 ""，不要勉强选。
+- seen：图里的特效是什么样子，一句话，不超过 30 个字；看不出有后期特效就写“没有看到特效”
+- effect：最接近的特效 id，或 ""
+- difference：那个特效和图里主要哪里不一样，不超过 20 个字；没有就填 ""
+
+特效库：
+{effects}
+
+只输出 JSON：{{"seen":"头两边冒出大问号","effect":"question-head","difference":"图里的问号是红色"}}"""
+
+_MATCH_EN = """The user sent pictures showing a variety-show effect they want. Find the one in the library that looks most like it.
+Look only at what was added afterwards (stickers, lettering, outlines, patterns, treatment), not at who or where it is.
+It is close only when the main drawing or technique is the same; a similar mood, or lettering on both, is not enough.
+When nothing is close, effect is ""; don't force a choice.
+- seen: what the effect in the picture looks like, one phrase of at most 20 words; "no effect visible" when there is none
+- effect: the id of the closest effect, or ""
+- difference: the main difference between that effect and the picture, at most 12 words, or ""
+
+Effect library:
+{effects}
+
+Output JSON only: {{"seen":"big question marks beside the head","effect":"question-head","difference":"red in the picture"}}"""
+
 _CAPTION = {"zh": "\n用户指定了花字，text 一律写：{text}", "en": "\nThe user chose the caption; text is always: {text}"}
 
 
@@ -114,6 +140,19 @@ class LLMAssistModel:
             effect=effect if effect in known else "",
             text=clean_text(data.get("text")), count=min(max(1, _int(data.get("count"))), 5),
         )
+
+    def match(self, pictures: list[Path], effects: list[EffectDef]) -> PictureMatch:
+        listing = "\n".join(f"- {e.id}: {LOOKS.get(e.template, e.name)}" for e in effects)
+        content: list[dict[str, Any]] = [
+            {"type": "text", "text": (_MATCH_EN if self._en else _MATCH_ZH).format(effects=listing)},
+            *({"type": "image_url", "image_url": {"url": _data_uri(p)}} for p in pictures)]
+        data = parse_json_object(self._vision.complete([{"role": "user", "content": content}]))
+        if data is None:
+            raise RuntimeError("the model's reading of the picture was not usable JSON")
+        effect = str(data.get("effect") or "")
+        return PictureMatch(
+            seen=clean_text(data.get("seen"), 120), effect=effect if effect in {e.id for e in effects} else "",
+            difference=clean_text(data.get("difference"), 80))
 
     def suggest(self, looks: list[Look], effects: list[EffectDef], caption: str) -> list[Suggestion]:
         lang = "en" if self._en else "zh"

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 from ..adapters._reasoning import ReasoningEffortRejected
@@ -120,6 +121,12 @@ class CutPlanService:
         """Keep *text* for good, then do the *rest* of the message, if there is any."""
         session_id = session.id
         assert session_id is not None
+        pictures = self._pictures(session_id)
+        if text and pictures and self._assist is not None:
+            try:
+                text += f"（{self._assist.picture_note(pictures)}）"
+            except RuntimeError as exc:
+                logger.warning("The picture was not read: %s", exc)
         said = message("remembered", self._ui_language, text=memory.add(text).text) if text else message(
             "remember_what", self._ui_language)
         if not re.search(r"\w", rest):
@@ -136,6 +143,8 @@ class CutPlanService:
         if (self._assist is not None and target is not None and target.project
                 and request is None and answered is None and not wants_new_cut(user_text)):
             return self._assist_turn(self._assist, session_id, user_text)
+        if answered is None and self._pictures(session_id):
+            return self._reply(session_id, message("picture_no_project", self._ui_language))
 
         prior_plan = self._store.get_latest_plan(session_id)
         req = request if request is not None else self._request_from_text(
@@ -184,7 +193,7 @@ class CutPlanService:
             self._store.append_event(session_id, CutEvent(kind="step", text=text))
 
         try:
-            reply = assist.handle(session_id, instruction, on_step)
+            reply = assist.handle(session_id, instruction, on_step, self._pictures(session_id))
         except Exception:
             self._set_failed(session_id)
             self._store.clear_session_progress(session_id)
@@ -198,6 +207,11 @@ class CutPlanService:
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return CutDirectorResult(reply, None)
+
+    def _pictures(self, session_id: int) -> list[Path]:
+        """The pictures sent with the message being handled."""
+        asked = [m for m in self._store.get_messages(session_id) if m.role == "user" and not m.queued]
+        return [p for p in map(Path, asked[-1].images) if p.is_file()] if asked else []
 
     def _start_message(self, session_id: int, user_text: str) -> None:
         """The message's turn begins: un-queue it (or store it, if nobody has)."""

@@ -14,7 +14,7 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -33,7 +33,7 @@ from ..cutplan.fcpxml import EffectClip, parse_audio_probe, parse_probe
 from ..cutplan.prompts import message
 from ..domain.models import AssistEdit, EditedEffect, EffectCue, EffectDef, FcpTarget, PendingClarification
 from ..effects.catalog import TEMPLATES, clean_text
-from ..ports.assist import AssistModel, FootageLines, Instruction, Look
+from ..ports.assist import AssistModel, FootageLines, Instruction, Look, PictureMatch
 from ..ports.cutplan import CutSessionStore
 from ..ports.effects import EffectUnavailable
 from ..ports.fcp import FcpError, FinalCut
@@ -49,6 +49,8 @@ _MAX_TRIES = 6
 _SHORTEST_S = min(t.dur_s for t in TEMPLATES.values())
 # Work on any picture, so there is always something to add.
 _ANYWHERE = ("punch-in", "speed-lines", "screen-shake", "caption-bar")
+# An effect found in a picture, carried along while a question is answered.
+_PICTURED = re.compile(r"\s*\[picture:([\w-]+)\]")
 _COMMAND = re.compile(r"加|换|去掉|删|移除|add|replace|remove|delete", re.I)
 
 ASK, ASK_VERSION = "assist_ask", "assist_version"
@@ -87,6 +89,7 @@ class _Work:
     removed: list[EditedEffect] = field(default_factory=list)
     clips: list[EffectClip] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)     # said before what was changed
 
 
 class AssistService:
@@ -113,21 +116,31 @@ class AssistService:
                 self._store.set_target(session_id, target.model_copy(update={"project": chosen, "known": known}))
                 return asked
             return answer
-        return answer if _COMMAND.search(answer) else f"{asked}\n{answer}"
+        pictured = _PICTURED.search(asked)
+        if _COMMAND.search(answer):
+            return answer + (pictured[0] if pictured else "")
+        return f"{asked}\n{answer}"
 
-    def handle(self, session_id: int, text: str, on_step: Callable[[str], None]) -> str | PendingClarification:
+    def picture_note(self, pictures: list[Path]) -> str:
+        """What the *pictures* show, in words that can be remembered."""
+        found, effect = self._look(pictures)
+        return found.seen + (f"；{effect_label(effect.name, '')}" if effect else "")
+
+    def handle(self, session_id: int, text: str, on_step: Callable[[str], None],
+               pictures: list[Path] | None = None) -> str | PendingClarification:
         """Carry out one instruction → the reply, or a question when something is missing."""
         target = self._store.get_target(session_id)
         assert target is not None and target.project
         with tempfile.TemporaryDirectory(prefix="cutfinder-assist-") as tmp:
             try:
-                return self._handle(session_id, target, text, on_step, Path(tmp))
+                return self._handle(session_id, target, text, on_step, Path(tmp), pictures or [])
             except _Reply as question:
                 return question.pending
             except (_Stop, FcpError) as why:
                 return str(why)
 
-    def _handle(self, session_id: int, target: FcpTarget, text: str, on_step: Callable[[str], None], tmp: Path) -> str:
+    def _handle(self, session_id: int, target: FcpTarget, text: str, on_step: Callable[[str], None], tmp: Path,
+                pictures: list[Path]) -> str:
         on_step(self._say("assist_reading"))
         library = Path(target.library)
         root = ET.parse(self._fcp.export(library, tmp)).getroot()
@@ -138,7 +151,7 @@ class AssistService:
             raise _Stop(self._say("assist_gone", event=target.event, project=target.project))
 
         work = _Work(timeline, target, on_step)
-        edit = self._change(work, session_id, text, tmp)
+        edit = self._change(work, session_id, text, tmp, pictures)
 
         name = next_version(target.project, [p.name for p in projects], self._lang)
         document = as_new_project(timeline, target.event, name)
@@ -155,7 +168,7 @@ class AssistService:
             "project": name, "known": _family(target.project, list_projects(arrived_root), target.event)}))
         rows = [self._say(f"assist_{what}", list="；".join(self._row(e) for e in items))
                 for what, items in (("removed", work.removed), ("added", work.added)) if items]
-        return "\n".join([*rows, *work.warnings,
+        return "\n".join([*work.notes, *rows, *work.warnings,
                           self._say("assist_done", project=name, event=target.event, old=target.project)])
 
     @staticmethod
@@ -179,24 +192,35 @@ class AssistService:
 
     # ── understanding ────────────────────────────────────────────
 
-    def _change(self, work: _Work, session_id: int, text: str, tmp: Path) -> AssistEdit:
+    def _change(self, work: _Work, session_id: int, text: str, tmp: Path, pictures: list[Path]) -> AssistEdit:
         """Do what *text* says to the timeline → the record of it, still without its result."""
         timeline = work.timeline
         placed = timeline.effects(self._effects.record_of)
         blank = AssistEdit(event=work.target.event, from_project=work.target.project, to_project="")
-        if is_another(text):
+        carried = _PICTURED.search(text)
+        text = _PICTURED.sub("", text).strip()
+        if is_another(text) and not pictures:
             return self._another(work, session_id, placed, blank, tmp)
 
         library = self._effects.library.load()
         rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
-        asked = self._model.understand(text, rows, library)
+        told = f"{text}\n{self._say('assist_with_picture')}" if pictures or carried else text
+        asked = self._model.understand(told, rows, library) if text else Instruction("add")
         span = self._range(timeline, text, asked)
         if not asked.op:
             raise _Stop(self._say("assist_help"))
 
+        if asked.op != "remove" and not asked.effect:
+            if pictures:
+                asked = replace(asked, effect=self._from_picture(work, pictures))
+                text = f"{text} [picture:{asked.effect}]"
+            elif carried:
+                asked = replace(asked, effect=carried[1])
+                text += carried[0]
+
         if asked.op == "add":
             if span is None:
-                raise self._ask(self._say("assist_ask_range"), text)
+                raise self._ask("\n".join([*work.notes, self._say("assist_ask_range")]), text)
             start, end = span
             wanted = next((e for e in library if e.id == asked.effect), None)
             self._add(work, start, end, wanted, set(), asked.text, asked.count, tmp)
@@ -223,6 +247,23 @@ class AssistService:
         wanted = next((e for e in library if e.id == asked.effect), None)
         self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp)
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": [old.record.effect]})
+
+    def _look(self, pictures: list[Path]) -> tuple[PictureMatch, EffectDef | None]:
+        off = self._effects.library.disabled()
+        library = [e for e in self._effects.library.load() if e.id not in off]
+        found = self._model.match(pictures, library)
+        return found, next((e for e in library if e.id == found.effect), None)
+
+    def _from_picture(self, work: _Work, pictures: list[Path]) -> str:
+        """The library effect closest to the picture; says so when there is none."""
+        work.on_step(self._say("assist_picture"))
+        found, effect = self._look(pictures)
+        if effect is None:
+            raise _Stop(self._say("assist_picture_none", seen=found.seen))
+        name = effect_label(effect.name, "")
+        work.notes.append(self._say("assist_picture_close", seen=found.seen, name=name) + (
+            self._say("assist_picture_differs", what=found.difference) if found.difference else ""))
+        return effect.id
 
     def _another(self, work: _Work, session_id: int, placed: list[PlacedEffect], blank: AssistEdit, tmp: Path) -> AssistEdit:
         last = next((e for e in reversed(self._store.get_edits(session_id)) if e.added), None)

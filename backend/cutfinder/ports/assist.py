@@ -39,7 +39,19 @@ class Suggestion:
     text: str = ""                   # caption
 
 
+@dataclass(frozen=True)
+class PictureMatch:
+    """What a picture the user sent shows, and the library effect closest to it."""
+
+    seen: str
+    effect: str = ""                 # library id; "" when nothing is close
+    difference: str = ""             # what that effect does differently
+
+
 class AssistModel(Protocol):
+    def match(self, pictures: list[Path], effects: list[EffectDef]) -> PictureMatch:
+        """Find the effect the *pictures* show among *effects*."""
+
     def understand(self, text: str, placed: list[str], effects: list[EffectDef]) -> Instruction:
         """Read an instruction. *placed* describes the effects now on the timeline."""
 

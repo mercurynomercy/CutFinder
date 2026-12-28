@@ -5576,6 +5576,66 @@
           }
         }
       }
+    },
+    "图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture"
+          }
+        }
+      }
+    },
+    "选择图片…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose pictures…"
+          }
+        }
+      }
+    },
+    "粘贴剪贴板里的图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste picture from clipboard"
+          }
+        }
+      }
+    },
+    "移除图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove picture"
+          }
+        }
+      }
+    },
+    "没有找到可用的图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable picture found"
+          }
+        }
+      }
+    },
+    "发一张想要的特效的截图，也可以直接把图片拖进来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send a screenshot of the effect you want, or drop a picture here"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

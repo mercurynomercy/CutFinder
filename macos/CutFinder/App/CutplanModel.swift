@@ -140,15 +140,15 @@ final class CutplanModel {
 
     // MARK: Turns
 
-    func send(_ raw: String, _ api: APIClient) async throws {
+    func send(_ raw: String, pictures: [Data] = [], _ api: APIClient) async throws {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty || !pictures.isEmpty else { return }
         if busy, let id = activeID {
             // The running poll picks it up; it waits its turn on the engine.
             messages.append(CutMessage(role: "user", content: text, queued: true))
             sends += 1
             defer { sends += 1 }
-            do { try await api.sendCutMessage(id, text: text) } catch {
+            do { try await api.sendCutMessage(id, text: text, pictures: pictures) } catch {
                 if let i = messages.lastIndex(where: { $0.queued == true && $0.content == text }) {
                     messages.remove(at: i)
                 }
@@ -171,7 +171,7 @@ final class CutplanModel {
         messages.append(CutMessage(role: "user", content: text))
         pending = nil; busy = true; dayIndex = nil; dayTotal = nil
         openTraces.insert(currentTurn)
-        do { try await api.sendCutMessage(id, text: text) } catch {
+        do { try await api.sendCutMessage(id, text: text, pictures: pictures) } catch {
             busy = false
             throw error
         }
