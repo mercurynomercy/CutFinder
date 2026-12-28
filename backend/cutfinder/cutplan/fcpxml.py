@@ -3,6 +3,8 @@
 No I/O: the caller runs ffprobe and passes the results in. Hard cuts only —
 standalone shots go, in shot-list order, onto the primary storyline; a cover
 shot is a muted connected clip on lane 1 of the A-roll shot listed before it.
+Effects add a transparent overlay on lane 2, sounds below the storyline, and
+keyframed zooms on the shot itself.
 
 All times are exact rationals (``Fraction``); Final Cut Pro rejects edits that
 do not land on a frame boundary, so nothing here goes through float seconds
@@ -15,7 +17,7 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -59,6 +61,28 @@ class MediaInfo:
     audio_channels: int = 0            # 0 → no audio
     audio_rate: int = 0
     color_space: str | None = None
+
+
+@dataclass(frozen=True)
+class AudioInfo:
+    """What FCPXML needs to know about one sound effect."""
+
+    duration: Fraction
+    channels: int
+    rate: int
+
+
+@dataclass(frozen=True)
+class EffectClip:
+    """One effect to place on a storyline shot."""
+
+    shot: int                          # index into the plan's shots
+    at_s: float                        # source time of the shot's clip
+    dur_s: float
+    overlay: str                       # transparent video, a key of ``media``
+    # (seconds from at_s, scale, x, y): x and y in percent of the picture height, y up.
+    keys: Sequence[tuple[float, float, float, float]] = ()
+    sounds: Sequence[tuple[str, float, float]] = ()  # (file, seconds from at_s, gain in dB)
 
 
 # ── ffprobe JSON → MediaInfo ─────────────────────────────────────
@@ -158,6 +182,18 @@ def parse_probe(data: Mapping[str, Any]) -> MediaInfo:
     )
 
 
+def parse_audio_probe(data: Mapping[str, Any]) -> AudioInfo:
+    """Read ffprobe output for a sound file."""
+    audio = next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), None)
+    if audio is None:
+        raise ValueError("no audio stream")
+    rate = int(audio["sample_rate"])
+    seconds = float(audio.get("duration") or data.get("format", {}).get("duration") or 0)
+    if seconds <= 0:
+        raise ValueError("no duration")
+    return AudioInfo(Fraction(math.floor(seconds * rate), rate), int(audio["channels"]), rate)
+
+
 # ── MediaInfo + CutPlan → XML ────────────────────────────────────
 
 
@@ -204,10 +240,23 @@ def _sequence_format(shots: list[Shot], media: Mapping[str, MediaInfo]) -> tuple
     return max(weights, key=lambda k: weights[k])
 
 
-def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: str) -> str:
+def _attach(parent: ET.Element, element: ET.Element) -> None:
+    """Connect *element* to *parent*; the DTD wants connected clips before the parent's markers."""
+    marker = parent.find("chapter-marker")
+    parent.insert(list(parent).index(marker) if marker is not None else len(parent), element)
+
+
+def build_fcpxml(
+    plan: CutPlan,
+    media: Mapping[str, MediaInfo],
+    project_name: str,
+    effects: Sequence[EffectClip] = (),
+    sounds: Mapping[str, AudioInfo] | None = None,
+) -> str:
     """Render *plan* as an FCPXML document with one new project.
 
-    ``media`` is keyed by each shot's ``clip_path``; every shot must be there.
+    ``media`` is keyed by each shot's ``clip_path``; every shot must be there,
+    and so must every effect's overlay. ``sounds`` describes the effects' sounds.
     """
     if not plan.shots:
         raise ValueError("the shot list is empty")
@@ -258,6 +307,17 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
             ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
         return assets[path]
 
+    def sound_id(path: str, info: AudioInfo) -> str:
+        if path not in assets:
+            assets[path] = f"r{next(next_id)}"
+            asset = ET.SubElement(resources, "asset", {
+                "id": assets[path], "name": _clean(Path(path).stem), "start": "0s",
+                "duration": _time(info.duration), "hasAudio": "1", "audioSources": "1",
+                "audioChannels": str(info.channels), "audioRate": str(info.rate),
+            })
+            ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
+        return assets[path]
+
     event = ET.SubElement(root, "event", name="CutFinder")
     project = ET.SubElement(event, "project", name=_clean(project_name))
     sequence = ET.SubElement(project, "sequence", format=seq_format, tcStart="0s",
@@ -305,6 +365,7 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
     # The A-roll shot covers attach to: (element, shot, offset, source start, index).
     host: tuple[ET.Element, Shot, Fraction, Fraction, int] | None = None
     covered_to = Fraction(0)  # timeline end of the last cover
+    storyline: dict[int, tuple[ET.Element, Fraction, int]] = {}  # shot index → (element, source start, length)
     for index, shot in enumerate(plan.shots):
         if shot.placement == "cover" and host is not None and shot.cover_at_s is not None:
             parent, a_shot, a_offset, a_start, a_index = host
@@ -329,15 +390,13 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
                 continue
             covered_to = begin + length * seq_frame
             element, _ = add_clip(parent, shot, at, length, lane="1")
-            # DTD order: connected clips come before the parent's markers.
-            marker = parent.find("chapter-marker")
-            if marker is not None:
-                parent.remove(element)
-                parent.insert(list(parent).index(marker), element)
+            parent.remove(element)
+            _attach(parent, element)
             continue
         length = frames(shot)[1]
         element, start = add_clip(spine, shot, offset, length)
         host = (element, shot, offset, start, index) if shot.roll == "a" else None
+        storyline[index] = (element, start, length)
         # On every change, not first sight: a 口播 topic can come back later.
         if shot.chapter and shot.chapter != chapter:
             chapter = shot.chapter
@@ -346,6 +405,58 @@ def build_fcpxml(plan: CutPlan, media: Mapping[str, MediaInfo], project_name: st
             ET.SubElement(element, "chapter-marker", start=_time(start),
                           duration=_time(1 / rate if rate else seq_frame), value=_clean(shot.chapter))
         offset += length * seq_frame
+
+    moves: dict[int, list[tuple[Fraction, float, float, float]]] = {}  # shot index → keyframes
+    for effect in sorted(effects, key=lambda e: (e.shot, e.at_s)):
+        parent, start, length = storyline[effect.shot]
+        shot = plan.shots[effect.shot]
+        # In the parent's source time but on the sequence's frame grid, like a cover.
+        first = max(round((start + Fraction(effect.at_s - shot.in_s)) / seq_frame), math.ceil(start / seq_frame))
+        end = math.floor(start / seq_frame) + length
+        count = min(math.floor(effect.dur_s * seq_rate + 0.01), end - first)
+        if count < 1:
+            continue
+        picture = Shot(clip_id=shot.clip_id, roll="effect", in_s=0, out_s=effect.dur_s, clip_path=effect.overlay)
+        element, _ = add_clip(parent, picture, first * seq_frame, min(count, frames(picture)[1]), lane="2")
+        parent.remove(element)
+        _attach(parent, element)
+        for number, (path, delay, gain) in enumerate(effect.sounds, start=1):
+            sound = (sounds or {})[path]
+            sound_at = first + round(delay * seq_rate)
+            sound_frames = min(math.floor(sound.duration * seq_rate), end - sound_at)
+            if sound_frames < 1:
+                continue
+            clip = ET.Element("asset-clip", {
+                "ref": sound_id(path, sound), "name": _clean(Path(path).stem), "lane": str(-number),
+                "offset": _time(sound_at * seq_frame), "start": "0s",
+                "duration": _time(sound_frames * seq_frame), "audioRole": "effects",
+            })
+            ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
+            _attach(parent, clip)
+        if effect.keys:
+            info = media[shot.clip_path or ""]
+            # Positions are relative to the frame; a clip of another shape does not fill its height.
+            fitted = min(1.0, seq_width * info.height / (info.width * seq_height))
+            last = -1
+            for t, scale, x, y in effect.keys:
+                at_frame = min(first + round(t * seq_rate), end - 1)
+                if at_frame > last:      # a lower frame rate can fold two keyframes into one
+                    moves.setdefault(effect.shot, []).append(
+                        (at_frame * seq_frame, scale, x * fitted, y * fitted))
+                    last = at_frame
+                else:
+                    moves[effect.shot][-1] = (at_frame * seq_frame, scale, x * fitted, y * fitted)
+    for index, keyframes in moves.items():
+        parent = storyline[index][0]
+        transform = ET.Element("adjust-transform")
+        parent.insert(1 if parent.find("conform-rate") is not None else 0, transform)
+        for name in ("position", "scale"):
+            param = ET.SubElement(transform, "param", name=name)
+            animation = ET.SubElement(param, "keyframeAnimation")
+            for time, scale, x, y in keyframes:
+                value = f"{x:.4f} {y:.4f}" if name == "position" else f"{scale:g} {scale:g}"
+                # In the clip's own (source) time, like its markers.
+                ET.SubElement(animation, "keyframe", time=_time(time), value=value, interp="linear", curve="linear")
 
     sequence.set("duration", _time(offset))
     ET.indent(root)

@@ -202,6 +202,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
     var cut_director_mode: String = "agent"
     var cut_max_tool_rounds: Int = 24
     var cut_critic_enabled: Bool = true
+    var cut_effects_enabled: Bool = true
     var cut_vision_budget: Int = 30
     var cut_lean_token_budget: Int = 200_000
     var cut_staged_token_budget: Int = 200_000
@@ -237,6 +238,7 @@ nonisolated struct Prefs: Codable, Equatable, Sendable {
         cut_director_mode = v(.cut_director_mode, "agent")
         cut_max_tool_rounds = v(.cut_max_tool_rounds, 24)
         cut_critic_enabled = v(.cut_critic_enabled, true)
+        cut_effects_enabled = v(.cut_effects_enabled, true)
         cut_vision_budget = v(.cut_vision_budget, 30)
         cut_lean_token_budget = v(.cut_lean_token_budget, 200_000)
         cut_staged_token_budget = v(.cut_staged_token_budget, 200_000)
@@ -336,6 +338,12 @@ nonisolated extension [CutShot] {
     var timelineSeconds: Double {
         filter { $0.placement != "cover" }.reduce(0) { $0 + Swift.max(0, $1.out_s - $1.in_s) }
     }
+}
+
+/// What the Final Cut Pro export carries besides the shots.
+nonisolated struct CutEffects: Codable, Sendable {
+    var count: Int
+    var notes: [String]
 }
 
 nonisolated struct CutPlan: Codable, Hashable, Sendable {

@@ -10,7 +10,15 @@ from typing import Any
 
 import pytest
 
-from cutfinder.cutplan.fcpxml import MediaInfo, build_fcpxml, parse_probe, timecode_to_seconds
+from cutfinder.cutplan.fcpxml import (
+    AudioInfo,
+    EffectClip,
+    MediaInfo,
+    build_fcpxml,
+    parse_audio_probe,
+    parse_probe,
+    timecode_to_seconds,
+)
 from cutfinder.domain.models import CutPlan, Shot
 
 NTSC = Fraction(30000, 1001)
@@ -311,3 +319,73 @@ def test_cover_at_the_start_of_a_later_shot_stays_inside_its_parent() -> None:
     first = root.find("event/project/sequence/spine")[0]  # type: ignore[index]
     lead = _t(first[-1].get("offset", "")) - _t(first.get("start", ""))
     assert 0 <= lead < Fraction(1, 50)
+
+
+# ── effects ──────────────────────────────────────────────────────
+
+SOUNDS = {"/s/hit.caf": AudioInfo(Fraction(3, 2), 2, 44100)}
+
+
+def _with_effects(a_roll: MediaInfo, main: MediaInfo) -> str:
+    media = {"/v/a.MP4": a_roll, "/v/b.MOV": PHONE, "/v/main.MP4": main,
+             "/fx/1.mov": MediaInfo(1920, 1080, a_roll.rate, frames=100),
+             "/fx/2.mov": MediaInfo(1920, 1080, a_roll.rate, frames=100)}
+    shots = [_shot("/v/a.MP4", 1.013, 13.0, "d1"), _cover("/v/b.MOV", 3.13, 2.0), _shot("/v/main.MP4", 0.0, 30.0, "d2")]
+    keys = [(0.0, 1.0, 0.0, 0.0), (0.02, 1.4, -3.0, 5.0), (0.03, 1.5, -3.0, 5.0), (1.7, 1.0, 0.0, 0.0)]
+    effects = [EffectClip(0, 9.977, 1.8, "/fx/2.mov", [], [("/s/hit.caf", 0.5, -8)]),
+               EffectClip(0, 6.391, 1.8, "/fx/1.mov", keys, [("/s/hit.caf", 0.0, -6)])]
+    return build_fcpxml(CutPlan(shots=shots), media, "p", effects, SOUNDS)
+
+
+_RATES = pytest.mark.parametrize(("a_roll", "main"), [
+    (UHD, UHD), (UHD, DJI), (MediaInfo(1920, 1080, Fraction(50), frames=3000, start=Fraction(763825, 50)), UHD),
+])
+
+
+@_RATES
+def test_effects_sit_above_the_covers_on_their_moment(a_roll: MediaInfo, main: MediaInfo) -> None:
+    root = ET.fromstring(_with_effects(a_roll, main).split("<!DOCTYPE fcpxml>\n", 1)[1])
+    _assert_on_frame_grids(root)
+    first = root.find("event/project/sequence/spine")[0]  # type: ignore[index]
+    seq_frame = 1 / main.rate  # type: ignore[operator]
+    start = _t(first.get("start", ""))
+
+    overlays = first.findall("*[@lane='2']")
+    assert [round(float(_t(o.get("offset", "")) - start), 1) for o in overlays] == [5.4, 9.0]
+    sounds = first.findall("*[@lane='-1']")
+    assert [s.get("audioRole") for s in sounds] == ["effects", "effects"]
+    assert [s.find("adjust-volume").get("amount") for s in sounds] == ["-6dB", "-8dB"]  # type: ignore[union-attr]
+    assert _t(sounds[0].get("offset", "")) == _t(overlays[0].get("offset", ""))
+
+    times = [_t(k.get("time", "")) for k in first.findall("adjust-transform/param[@name='scale']//keyframe")]
+    assert times[0] == _t(overlays[0].get("offset", ""))
+    assert times == sorted(set(times)) and all((t / seq_frame).denominator == 1 for t in times)
+    position = first.find("adjust-transform/param[@name='position']//keyframe[2]")
+    assert position is not None and position.get("value") == "-3.0000 5.0000"
+
+
+@pytest.mark.skipif(not _DTD.exists(), reason="needs Final Cut Pro's FCPXML DTD")
+@_RATES
+def test_effects_export_is_dtd_valid(tmp_path: Path, a_roll: MediaInfo, main: MediaInfo) -> None:
+    (tmp_path / "out.fcpxml").write_text(_with_effects(a_roll, main))
+    (tmp_path / "dtd").symlink_to(_DTD)
+    result = subprocess.run(["xmllint", "--noout", "--dtdvalid", "dtd", "out.fcpxml"],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_an_effect_never_outlasts_its_shot() -> None:
+    media = {"/v/a.MP4": DJI, "/fx/1.mov": MediaInfo(1920, 1080, Fraction(50), frames=100)}
+    xml = build_fcpxml(CutPlan(shots=[_shot("/v/a.MP4", 0, 5)]), media, "p",
+                       [EffectClip(0, 4.0, 2.0, "/fx/1.mov", [(0.0, 1.0, 0.0, 0.0), (1.9, 1.5, 0.0, 0.0)],
+                                   [("/s/hit.caf", 0.0, 0)])], SOUNDS)
+    clip = ET.fromstring(xml.split("<!DOCTYPE fcpxml>\n", 1)[1]).find("event/project/sequence/spine/asset-clip")
+    assert clip is not None
+    assert [c.get("duration") for c in clip.findall("asset-clip")] == ["1s", "1s"]
+
+
+def test_parse_audio_probe() -> None:
+    stream = {"codec_type": "audio", "channels": 2, "sample_rate": "44100", "duration": "1.500000"}
+    assert parse_audio_probe({"streams": [stream]}) == AudioInfo(Fraction(3, 2), 2, 44100)
+    with pytest.raises(ValueError, match="no audio"):
+        parse_audio_probe({"streams": []})

@@ -304,6 +304,9 @@ class Prefs(BaseModel, frozen=True):
     # the dates it flags. Costs one more LLM call + the flagged days' redo.
     # See task 28 Part B.
     cut_critic_enabled: bool = True
+    # On by default: once the shot list is done, add comic effects to its funny
+    # moments; they travel with the project to Final Cut Pro.
+    cut_effects_enabled: bool = True
     # No longer read: shot order now comes with each request (RoughCutRequest.order).
     # Kept so saving settings doesn't drop the value from an existing config.json.
     cut_timeline_order: Literal["strict", "free"] = "strict"

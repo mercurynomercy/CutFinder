@@ -69,7 +69,7 @@ disallow_untyped_defs = false
 
 # Third-party packages without type stubs / py.typed markers.
 [[tool.mypy.overrides]]
-module = ["silero_vad.*", "demucs.*", "torchaudio.*", "mlx_audio.*"]
+module = ["silero_vad.*", "demucs.*", "torchaudio.*", "mlx_audio.*", "scipy.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

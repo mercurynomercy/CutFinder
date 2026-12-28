@@ -530,6 +530,15 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "应用重启了，排队中的消息没有处理，需要的话请重新发送。",
         "The app restarted before the queued message was processed. Send it again if you still need it.",
     ),
+    # effects (after the shot list)
+    "effects_picking": ("正在找适合加特效的瞬间…", "Looking for moments that deserve an effect…"),
+    "effects_rendering": ("正在制作特效 {n}/{total}…", "Making effect {n} of {total}…"),
+    "effects_done": ("特效：共 {n} 处", "Effects: {n} in the cut"),
+    "effects_failed": ("特效没有加上，分镜表不受影响：{reason}", "No effects were added; the shot list is unaffected: {reason}"),
+    "effects_lost": ("{n} 处特效的叠加层文件不见了，已跳过；再发一条消息会重新生成。",
+                     "{n} effects were left out because their overlay files are gone. Send another message to make them again."),
+    "effects_no_sound": ("这台 Mac 上没有这些 Final Cut Pro 自带音效，已跳过：{names}",
+                         "Left out sounds that Final Cut Pro has not installed on this Mac: {names}"),
     # agent loop (per-day)
     "accepted_text_shotlist": (
         "导演直接给出文字分镜，已采纳",

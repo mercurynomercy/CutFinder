@@ -198,6 +198,43 @@ def test_fcpxml_export(tmp_path: Any, monkeypatch: Any) -> None:
     assert source.as_uri() in resp.text
 
 
+def test_fcpxml_export_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> None:
+    from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
+    from cutfinder.api.cut_routes import _build_router
+    from cutfinder.cutplan.fcpxml import EffectClip
+
+    for name in ("a.mov", "fx.mov", "hit.caf"):
+        (tmp_path / name).write_bytes(b"x")
+    video = {"codec_type": "video", "width": 1920, "height": 1080, "duration": "10",
+             "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}
+    audio = {"codec_type": "audio", "channels": 2, "sample_rate": "48000", "duration": "1"}
+    monkeypatch.setattr(FfmpegProbe, "probe_json",
+                        lambda self, path: {"streams": [audio if path.suffix == ".caf" else video]})
+    effect = EffectClip(0, 1.0, 1.0, str(tmp_path / "fx.mov"), [], [(str(tmp_path / "hit.caf"), 0.0, -6)])
+    exported: list[Any] = []
+    service = SimpleNamespace(for_export=lambda sid, plan: ([effect], ["note"]), mark_exported=exported.append)
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    store.save_plan(s.id, CutPlan(shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=5, clip_path=str(tmp_path / "a.mov"))]))
+    app = FastAPI()
+    app.include_router(_build_router(SimpleNamespace(cut_store=store, worker_queue=None, effects=service)))
+    client = TestClient(app)
+
+    resp = client.get(f"/api/cut/sessions/{s.id}/fcpxml")
+    assert resp.status_code == 200
+    assert 'lane="2"' in resp.text and 'audioRole="effects"' in resp.text
+    assert exported == [[effect]]
+    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 1, "notes": ["note"]}
+
+
+def test_effects_are_empty_without_a_plan() -> None:
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    client = _client(store)
+    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 0, "notes": []}
+    assert client.get("/api/cut/sessions/999/effects").status_code == 404
+
+
 def test_fcpxml_export_names_every_missing_file(tmp_path: Any) -> None:
     store = MemoryCutSessionStore()
     s = store.create_session()

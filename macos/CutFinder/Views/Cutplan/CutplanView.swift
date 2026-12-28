@@ -600,7 +600,12 @@ private struct ShotPanel: View {
                     .appendingPathComponent("CutFinder-\(id)-\(Int(Date().timeIntervalSince1970)).fcpxml")
                 try data.write(to: file)
                 _ = try await NSWorkspace.shared.open([file], withApplicationAt: fcp, configuration: NSWorkspace.OpenConfiguration())
-                app.notify(.success, String(localized: "已发送到 Final Cut Pro"))
+                let effects = try? await app.api.cutEffects(id)
+                let count = effects?.count ?? 0, notes = effects?.notes ?? []
+                app.notify(notes.isEmpty ? .success : .warning,
+                           count > 0 ? String(localized: "已发送到 Final Cut Pro（含 \(count) 处特效）")
+                                     : String(localized: "已发送到 Final Cut Pro"),
+                           notes.joined(separator: "\n"))
             } catch {
                 app.report(error, String(localized: "发送到 Final Cut Pro 失败"))
             }

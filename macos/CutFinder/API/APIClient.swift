@@ -81,6 +81,8 @@ nonisolated struct APIClient: Sendable {
     }
     func cutFCPXML(_ id: Int) async throws -> Data { try await send("GET", "cut/sessions/\(id)/fcpxml") }
 
+    func cutEffects(_ id: Int) async throws -> CutEffects { try await get("cut/sessions/\(id)/effects") }
+
     // MARK: Subtitles
 
     func exportSubtitles(video: String, outDir: String, formats: [String]) async throws -> JobRef {

@@ -188,6 +188,7 @@ Qwen4 生成「简介+标签」(OpenAI 兼容服务端)  │
 | `cut_max_tool_rounds` | `24`（上限 200） | Agent 模式单天工具调用环最大轮数护栏；初剪页「初剪设置」弹窗可调 |
 | `cut_vision_budget` | `30`（0=不限） | Agent 单次生成内视觉确认调用上限；弱机宜限、强机可放开 |
 | `cut_critic_enabled` | `true` | 初剪审片复检：拼好后跑一轮 critic LLM 评主观质量并对点名日期重做 |
+| `cut_effects_enabled` | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
 | `cut_lean_token_budget` | `200000`（范围 1000–200000） | Agent 模式单日素材目录 token 上限（精简版上下文，台词按需取）；按真实 token 计 |
 | `cut_staged_token_budget` | `200000`（范围 1000–200000） | Staged 模式单日素材目录 token 上限（内联台词版，填得更快） |
 | `cut_default_aspect_ratio` | `16:9` | 初剪 Agent 默认画面比例，用户可在对话中覆盖 |

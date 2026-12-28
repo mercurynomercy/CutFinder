@@ -1,7 +1,11 @@
-// Vision helper for the cover generator.
+// Vision helper for the cover generator and the rough-cut effects.
 //   cover_vision ocr <img>...             one JSON line per image: {"t": [[text, y, height], ...]}
 //   cover_vision mask <out_dir> <img>...  one JSON line per image:
 //                                         {"people": [{"mask", "area", "top", "bottom", "x", "face"}, ...]}
+//   cover_vision faces <img>...           one JSON line per image: {"f": [[x, y, width, height], ...]},
+//                                         the centre and size of each face
+//   cover_vision marks <img>...           as faces, each followed by the points between the lids of the
+//                                         eye on the left, the one on the right, and under the nose
 // Coordinates are normalised with the origin at the bottom-left.
 import CoreImage
 import Foundation
@@ -32,6 +36,35 @@ func recognise(_ path: String) {
         }
     }
     emit(["t": items])
+}
+
+func faces(_ path: String) {
+    let request = VNDetectFaceRectanglesRequest()
+    try? VNImageRequestHandler(url: URL(fileURLWithPath: path)).perform([request])
+    let boxes = (request.results ?? []).map { face -> [Double] in
+        let box = face.boundingBox
+        return [box.midX, box.midY, box.width, box.height]
+    }
+    emit(["f": boxes])
+}
+
+func marks(_ path: String) {
+    let request = VNDetectFaceLandmarksRequest()
+    try? VNImageRequestHandler(url: URL(fileURLWithPath: path)).perform([request])
+    let rows = (request.results ?? []).compactMap { face -> [Double]? in
+        guard let marks = face.landmarks, let one = marks.leftEye, let two = marks.rightEye, let nose = marks.nose
+        else { return nil }
+        let box = face.boundingBox
+        func centre(_ region: VNFaceLandmarkRegion2D) -> [Double] {
+            let points = region.normalizedPoints, count = Double(points.count)
+            return [box.minX + box.width * points.map { Double($0.x) }.reduce(0, +) / count,
+                    box.minY + box.height * points.map { Double($0.y) }.reduce(0, +) / count]
+        }
+        let eyes = [centre(one), centre(two)].sorted { $0[0] < $1[0] }
+        let under = box.minY + box.height * Double(nose.normalizedPoints.map(\.y).min() ?? 0)
+        return [box.midX, box.midY, box.width, box.height] + eyes[0] + eyes[1] + [centre(nose)[0], under]
+    }
+    emit(["f": rows])
 }
 
 /// A single-channel float mask as a plain array (row 0 is the top of the image).
@@ -150,6 +183,10 @@ var arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "ocr":
     for path in arguments.dropFirst() { autoreleasepool { recognise(path) } }
+case "faces":
+    for path in arguments.dropFirst() { autoreleasepool { faces(path) } }
+case "marks":
+    for path in arguments.dropFirst() { autoreleasepool { marks(path) } }
 case "mask" where arguments.count >= 2:
     let context = CIContext()
     let out = arguments[1]
@@ -159,6 +196,6 @@ case "mask" where arguments.count >= 2:
         }
     }
 default:
-    FileHandle.standardError.write("usage: cover_vision ocr <img>... | mask <out_dir> <img>...\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: cover_vision ocr <img>... | faces|marks <img>... | mask <out_dir> <img>...\n".data(using: .utf8)!)
     exit(2)
 }

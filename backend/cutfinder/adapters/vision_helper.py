@@ -1,4 +1,4 @@
-"""SwiftVisionAnalyzer — OCR and per-person masks via a small macOS Vision helper.
+"""SwiftVisionAnalyzer — OCR, face boxes and per-person masks via a small macOS Vision helper.
 
 The Swift source ships next to this module and is compiled once with ``swiftc``
 into the cache (recompiled when the source changes).
@@ -68,6 +68,23 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
                     progress(len(out) / len(paths))
         if len(out) != len(paths):
             raise RuntimeError("the Vision helper returned an incomplete OCR result")
+        return out
+
+    def face_boxes(self, paths: list[Path]) -> list[list[tuple[float, ...]]]:
+        """(centre x, centre y, width, height) of each face per image; 0..1, origin bottom-left."""
+        return self._faces("faces", paths)
+
+    def face_marks(self, paths: list[Path]) -> list[list[tuple[float, ...]]]:
+        """As :meth:`face_boxes`, each followed by x, y of the left eye, the right eye and under the nose."""
+        return self._faces("marks", paths)
+
+    def _faces(self, mode: str, paths: list[Path]) -> list[list[tuple[float, ...]]]:
+        out: list[list[tuple[float, ...]]] = []
+        for start in range(0, len(paths), _CHUNK):
+            for row in self._run([mode, *map(str, paths[start:start + _CHUNK])]):
+                out.append([tuple(f) for f in row["f"]])
+        if len(out) != len(paths):
+            raise RuntimeError("the Vision helper returned an incomplete face result")
         return out
 
     def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:

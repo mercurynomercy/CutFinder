@@ -1,0 +1,152 @@
+"""The effect renderer: geometry, and every template on a synthetic clip."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer, dot_row, interpolate, pop, smooth_faces, split_word
+from cutfinder.domain.models import SubjectMask
+from cutfinder.effects.catalog import DOTS, TEMPLATES
+from cutfinder.ports.effects import EffectUnavailable, RenderJob
+
+
+def test_dots_grow_outwards_from_the_head() -> None:
+    spots, size = dot_row(960, 120, 1920)
+    assert (len(spots), size) == (DOTS, 120)
+    assert [s > 960 for s in spots] == [True, False, True, False, True]
+    assert sorted(abs(s - 960) for s in spots)[0] > 120                       # none on the head
+    assert np.diff(sorted([*spots, 960])).max() <= 120 * 1.3                   # an even row
+
+
+@pytest.mark.parametrize(("head_x", "head_w"), [(150, 200), (1800, 200), (960, 900), (540, 500)])
+def test_dots_stay_in_the_frame_and_off_the_head(head_x: float, head_w: float) -> None:
+    spots, size = dot_row(head_x, head_w, 1920)
+    assert len(spots) == DOTS
+    assert all(size / 2 <= s <= 1920 - size / 2 and abs(s - head_x) > head_w / 2 for s in spots)
+
+
+def test_faces_are_tracked_through_gaps_and_other_people() -> None:
+    me, other = (.4, .6, .1, .2), (.8, .6, .08, .16)
+    rows = [[me, other], [other], [(.41, .6, .1, .2)], [other, me], [me]]
+    track = smooth_faces(rows, .5)
+    assert abs(track[:, 0] - .4).max() < .02
+    assert smooth_faces([[me], [], [], [], []], .5) is None
+    assert smooth_faces([[]], .5) is None
+
+
+def test_pop_and_interpolate() -> None:
+    assert (pop(0, 5, 10), pop(15, 5, 10)) == (0, 1)
+    assert max(pop(i, 0, 20) for i in range(20)) > 1
+    assert interpolate([(0, 1, 0, 0), (10, 2, 20, -10)], 5) == (1.5, 10, -5)
+
+
+class FakeAnalyzer:
+    """One person, a little left of the middle, in a 640x360 picture."""
+
+    def face_boxes(self, paths: list[Path]) -> list[Any]:
+        return [[(.4, .6, .1, .2)] for _ in paths]
+
+    def face_marks(self, paths: list[Path]) -> list[Any]:
+        return [[(.4, .6, .1, .2, .38, .63, .42, .63, .4, .57)] for _ in paths]
+
+    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        mask = Image.new("L", (640, 360))
+        ImageDraw.Draw(mask).rectangle((190, 90, 320, 359), fill=255)
+        mask.save(out_dir / "m.png")
+        return [[SubjectMask(mask_path=str(out_dir / "m.png"), area=.15, x=.4)] for _ in paths]
+
+
+class NobodyAnalyzer(FakeAnalyzer):
+    def face_boxes(self, paths: list[Path]) -> list[Any]:
+        return [[] for _ in paths]
+
+    def face_marks(self, paths: list[Path]) -> list[Any]:
+        return [[] for _ in paths]
+
+    def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
+        return [[] for _ in paths]
+
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+
+
+@pytest.fixture(scope="module")
+def clip(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("clip") / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10:duration=4",
+                    "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+def _render(analyzer: Any, clip: Path, template: str, out: Path) -> Any:
+    return FfmpegEffectRenderer(analyzer).render(
+        RenderJob("k", clip, 1.0, template, dict(TEMPLATES[template].params), "好笑", out))
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("template", list(TEMPLATES))
+def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> None:
+    before = clip.read_bytes()
+    result = _render(FakeAnalyzer(), clip, template, tmp_path)
+    info = json.loads(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", str(result.overlay)]))["streams"][0]
+    assert (info["codec_name"], info["width"], info["height"]) == ("prores", 640, 360)
+    assert info["pix_fmt"].startswith("yuva444")
+    assert int(info["nb_read_frames"]) == round(TEMPLATES[template].dur_s * 10)
+    assert result.preview.is_file() and result.poster.is_file()
+    if result.keys:      # the picture starts and ends where it was
+        assert result.keys[0] == (0.0, 1.0, 0.0, 0.0) and result.keys[-1][1:] == (1.0, 0.0, 0.0)
+    assert clip.read_bytes() == before
+    assert not list(tmp_path.rglob(".*"))
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("template", ["bighead-track", "person-popout", "question-head", "exclaim-head", "freeze-frame",
+                                      "speechless-dots", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
+                                      "swirl-sky"])
+def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
+    with pytest.raises(EffectUnavailable):
+        _render(NobodyAnalyzer(), clip, template, tmp_path)
+
+
+def test_a_giant_word_is_split_into_pieces() -> None:
+    assert split_word("太硬了！") == ["太", "硬", "了！"]
+    assert split_word("So good!") == ["So", "good!"]
+    assert split_word("") == []
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("text", ["", "这句话实在太长了"])
+def test_giant_letters_need_a_short_caption(text: str, clip: Path, tmp_path: Path) -> None:
+    job = RenderJob("k", clip, 1.0, "giant-word", dict(TEMPLATES["giant-word"].params), text, tmp_path)
+    with pytest.raises(EffectUnavailable):
+        FfmpegEffectRenderer(FakeAnalyzer()).render(job)
+
+
+@needs_ffmpeg
+def test_the_swirl_sky_leaves_the_person_visible(clip: Path, tmp_path: Path) -> None:
+    result = _render(FakeAnalyzer(), clip, "swirl-sky", tmp_path)
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(result.overlay), "-frames:v", "1",
+                                   "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+    alpha = np.frombuffer(raw, dtype="uint8").reshape(360, 640, 4)[..., 3]
+    assert alpha[150:250, 210:300].max() < 8          # the person
+    assert alpha[20:250, 400:].min() > 247            # the sky
+
+
+@needs_ffmpeg
+def test_no_hat_on_a_head_at_the_top_of_the_frame(clip: Path, tmp_path: Path) -> None:
+    class Tall(FakeAnalyzer):
+        def face_boxes(self, paths: list[Path]) -> list[Any]:
+            return [[(.4, .9, .1, .2)] for _ in paths]
+
+    with pytest.raises(EffectUnavailable):
+        _render(Tall(), clip, "kettle-steam", tmp_path)

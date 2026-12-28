@@ -12,7 +12,7 @@ import json
 from sqlite3 import Connection as _Conn
 from typing import Any
 
-from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, PendingClarification
+from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, PendingClarification, SessionEffects
 
 _CREATE_SESSIONS = """
 CREATE TABLE IF NOT EXISTS cut_sessions (
@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS cut_events (
     created_at TEXT NOT NULL
 )"""
 
+# One row per session. Not part of the plan: plans are rebuilt on every turn.
+_CREATE_EFFECTS = """
+CREATE TABLE IF NOT EXISTS cut_effects (
+    session_id   INTEGER PRIMARY KEY REFERENCES cut_sessions(id) ON DELETE CASCADE,
+    effects_json TEXT NOT NULL
+)"""
+
 
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat()
@@ -79,6 +86,7 @@ class SqliteCutSessionStore:
         c.execute(_CREATE_MESSAGES)
         c.execute(_CREATE_PLANS)
         c.execute(_CREATE_EVENTS)
+        c.execute(_CREATE_EFFECTS)
         c.execute("CREATE INDEX IF NOT EXISTS idx_cut_events_session ON cut_events(session_id, id)")
         # Migration: older on-disk DBs predate the pause/resume feature.
         c.execute("PRAGMA table_info(cut_sessions)")
@@ -169,6 +177,7 @@ class SqliteCutSessionStore:
         c.execute("DELETE FROM cut_messages WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_plans WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_events WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM cut_effects WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_sessions WHERE id = ?", (session_id,))
         self._conn.commit()
         self._progress.pop(session_id, None)
@@ -343,6 +352,28 @@ class SqliteCutSessionStore:
             return None
         data: dict[str, Any] = json.loads(r[0])
         return CutPlan(**data)
+
+    # ── effects ──────────────────────────────────────────────────
+
+    def save_effects(self, session_id: int, effects: SessionEffects) -> None:
+        c = self._conn.cursor()
+        c.execute(
+            "INSERT OR REPLACE INTO cut_effects (session_id, effects_json) VALUES (?, ?)",
+            (session_id, json.dumps(effects.model_dump(), ensure_ascii=False)),
+        )
+        self._conn.commit()
+
+    def get_effects(self, session_id: int) -> SessionEffects:
+        c = self._conn.cursor()
+        c.execute("SELECT effects_json FROM cut_effects WHERE session_id = ?", (session_id,))
+        r = c.fetchone()
+        return SessionEffects(**json.loads(r[0])) if r else SessionEffects()
+
+    def effect_keys(self) -> set[str]:
+        """Keys of every effect any session still uses."""
+        c = self._conn.cursor()
+        c.execute("SELECT effects_json FROM cut_effects")
+        return {cue["key"] for r in c.fetchall() for cue in json.loads(r[0])["cues"]}
 
     def close(self) -> None:
         self._conn.close()

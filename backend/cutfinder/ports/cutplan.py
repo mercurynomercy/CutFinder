@@ -24,6 +24,7 @@ from ..domain.models import (
     CutPlan,
     CutSession,
     PendingClarification,
+    SessionEffects,
     VisionResult,
 )
 
@@ -163,3 +164,12 @@ class CutSessionStore(Protocol):
 
     def get_events(self, session_id: int, after: int = 0) -> list[CutEvent]:
         """Return the session's generation trace (events with id > *after*)."""
+
+    def save_effects(self, session_id: int, effects: SessionEffects) -> None:
+        """Store the session's effects (kept apart from its plans)."""
+
+    def get_effects(self, session_id: int) -> SessionEffects:
+        """The session's effects; empty when it has none."""
+
+    def effect_keys(self) -> set[str]:
+        """Keys of every effect any session still uses."""

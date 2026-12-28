@@ -269,6 +269,7 @@ macos/CutFinder/
 | vlog / 口播 / 其他的素材与顺序规则 | `CutDirector._footage`、`director.py::_order` |
 | 导演默认值 | 单日素材目录预算 200000 token（agent 与 staged）、B-roll 画面查看 30 次、审片复检开；素材库 `config.json` 里已保存的值优先 |
 | Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
+| 综艺特效（`cut_effects_enabled`，默认开） | 分镜表完成后由 `pipeline/effects_service.py::EffectsService` 处理：`adapters/openai_effects.py` 按台词和画面挑瞬间，`effects/placement.py` 定位置和密度，`adapters/effect_renderer.py` 渲染透明叠加层到 `<素材库>/<日期>/effects/<片段>/`，`cutplan/fcpxml.py` 写进导出。11 个内置特效在 `effects/catalog.py`；库在 `~/Library/Application Support/CutFinder/effects/library/`，分 `builtin/`（随 App 刷新）和 `custom/`（永不改动） |
 
 #### 任务、队列与进度
 

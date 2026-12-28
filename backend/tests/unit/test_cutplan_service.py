@@ -547,3 +547,36 @@ def test_resumes_a_pause_saved_by_the_old_one_question_flow() -> None:
 
     assert result.pending is None
     assert director.calls[0][0].date_from == "2026-04-25"
+
+
+class FakeEffects:
+    def __init__(self, store: MemoryCutSessionStore) -> None:
+        self.store = store
+        self.plans: list[CutPlan] = []
+        self.status: str | None = None
+
+    def update(self, session_id: int, plan: CutPlan, on_step: Any) -> None:
+        self.plans.append(plan)
+        self.status = self.store.get_session(session_id).status
+        on_step("1/2", False)
+        on_step("done\n00:05 x", True)
+
+
+def test_effects_run_on_the_finished_plan_before_the_turn_ends() -> None:
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    plan = CutPlan(shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=5)])
+    effects = FakeEffects(store)
+    CutPlanService(store, FakeDirector(CutDirectorResult("好了", plan)), effects=effects).handle(s.id, "剪一条")
+
+    assert effects.plans == [plan] and effects.status == "running"
+    assert [e.text for e in store.get_events(s.id)][-1] == "done\n00:05 x"
+    assert store.get_session(s.id).status == "idle"
+
+
+def test_no_plan_means_no_effects() -> None:
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    effects = FakeEffects(store)
+    CutPlanService(store, FakeDirector(CutDirectorResult("没有素材", None)), effects=effects).handle(s.id, "剪一条")
+    assert effects.plans == []
