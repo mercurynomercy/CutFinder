@@ -227,6 +227,54 @@ def test_fcpxml_export_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> N
     assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 1, "notes": ["note"]}
 
 
+def test_send_adds_the_cut_to_the_chosen_library(tmp_path: Any, monkeypatch: Any) -> None:
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+
+    from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
+    from cutfinder.api.cut_routes import _build_router
+    from cutfinder.ports.fcp import FcpError
+
+    (tmp_path / "a.mov").write_bytes(b"x")
+    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {"streams": [
+        {"codec_type": "video", "width": 1920, "height": 1080, "duration": "10",
+         "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}]})
+
+    class FakeFcp:
+        def send(self, document: ET.Element, library: Path, workdir: Path) -> ET.Element:
+            if library.name == "bad.fcpbundle":
+                raise FcpError("没有导入")
+            arrived = ET.fromstring(ET.tostring(document))
+            clip = arrived.find(".//spine/asset-clip")
+            assert clip is not None
+            clip.remove(clip.find("chapter-marker"))  # type: ignore[arg-type]
+            return arrived
+
+    store = MemoryCutSessionStore()
+    s = store.create_session("周末")
+    app = FastAPI()
+    app.include_router(_build_router(SimpleNamespace(cut_store=store, worker_queue=None, fcp=FakeFcp())))
+    client = TestClient(app)
+    url = f"/api/cut/sessions/{s.id}"
+    assert client.get(url).json()["target"] is None
+    assert client.post(url + "/send").status_code == 409  # nowhere to send it
+
+    target = {"library": "/x/trial.fcpbundle", "event": "事件", "project": ""}
+    assert client.put(url + "/target", json=target).json() == target
+    assert client.post(url + "/send").status_code == 404  # no plan yet
+    store.save_plan(s.id, CutPlan(shots=[
+        Shot(clip_id=1, roll="a", in_s=0, out_s=2, chapter="第一章", clip_path=str(tmp_path / "a.mov"))]))
+    sent = client.post(url + "/send").json()
+    assert sent["project"].startswith("周末 ") and sent["lost"] == ["第一章"] and sent["effects"] == 0
+    assert client.get(url).json()["target"] == {**target, "project": sent["project"]}  # it goes on from there
+
+    client.put(url + "/target", json={**target, "library": "/x/bad.fcpbundle"})
+    failed = client.post(url + "/send")
+    assert failed.status_code == 409 and failed.json()["detail"] == "没有导入"
+    store.delete_session(s.id)
+    assert store.get_target(s.id) is None
+
+
 def test_effects_are_empty_without_a_plan() -> None:
     store = MemoryCutSessionStore()
     s = store.create_session()

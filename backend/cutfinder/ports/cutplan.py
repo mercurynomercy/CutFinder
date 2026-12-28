@@ -23,6 +23,7 @@ from ..domain.models import (
     ClipDetail,
     CutPlan,
     CutSession,
+    FcpTarget,
     PendingClarification,
     SessionEffects,
     VisionResult,
@@ -170,6 +171,12 @@ class CutSessionStore(Protocol):
 
     def get_effects(self, session_id: int) -> SessionEffects:
         """The session's effects; empty when it has none."""
+
+    def set_target(self, session_id: int, target: FcpTarget | None) -> None:
+        """Remember where in Final Cut Pro the session works."""
+
+    def get_target(self, session_id: int) -> FcpTarget | None:
+        """Where in Final Cut Pro the session works, if that was set."""
 
     def effect_keys(self) -> set[str]:
         """Keys of every effect any session still uses."""

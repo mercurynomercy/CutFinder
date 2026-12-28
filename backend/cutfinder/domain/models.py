@@ -438,6 +438,14 @@ class EffectCue(BaseModel, frozen=True):
     sfx: list[EffectSfx] = []
 
 
+class FcpTarget(BaseModel, frozen=True):
+    """Where a conversation works in Final Cut Pro."""
+
+    library: str                     # path of the .fcpbundle
+    event: str
+    project: str = ""                # "" until the first rough cut has been sent there
+
+
 class SessionEffects(BaseModel, frozen=True):
     """A rough-cut session's effects, kept apart from its (often rewritten) plan."""
 

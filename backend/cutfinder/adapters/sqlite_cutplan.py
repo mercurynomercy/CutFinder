@@ -12,7 +12,7 @@ import json
 from sqlite3 import Connection as _Conn
 from typing import Any
 
-from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, PendingClarification, SessionEffects
+from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, FcpTarget, PendingClarification, SessionEffects
 
 _CREATE_SESSIONS = """
 CREATE TABLE IF NOT EXISTS cut_sessions (
@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS cut_effects (
     effects_json TEXT NOT NULL
 )"""
 
+_CREATE_TARGETS = """
+CREATE TABLE IF NOT EXISTS cut_targets (
+    session_id  INTEGER PRIMARY KEY REFERENCES cut_sessions(id) ON DELETE CASCADE,
+    target_json TEXT NOT NULL
+)"""
+
 
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat()
@@ -87,6 +93,7 @@ class SqliteCutSessionStore:
         c.execute(_CREATE_PLANS)
         c.execute(_CREATE_EVENTS)
         c.execute(_CREATE_EFFECTS)
+        c.execute(_CREATE_TARGETS)
         c.execute("CREATE INDEX IF NOT EXISTS idx_cut_events_session ON cut_events(session_id, id)")
         # Migration: older on-disk DBs predate the pause/resume feature.
         c.execute("PRAGMA table_info(cut_sessions)")
@@ -178,6 +185,7 @@ class SqliteCutSessionStore:
         c.execute("DELETE FROM cut_plans WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_events WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_effects WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM cut_targets WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM cut_sessions WHERE id = ?", (session_id,))
         self._conn.commit()
         self._progress.pop(session_id, None)
@@ -374,6 +382,22 @@ class SqliteCutSessionStore:
         c = self._conn.cursor()
         c.execute("SELECT effects_json FROM cut_effects")
         return {cue["key"] for r in c.fetchall() for cue in json.loads(r[0])["cues"]}
+
+    # ── Final Cut Pro ────────────────────────────────────────────
+
+    def set_target(self, session_id: int, target: FcpTarget | None) -> None:
+        c = self._conn.cursor()
+        c.execute("DELETE FROM cut_targets WHERE session_id = ?", (session_id,))
+        if target is not None:
+            c.execute("INSERT INTO cut_targets (session_id, target_json) VALUES (?, ?)",
+                      (session_id, target.model_dump_json()))
+        self._conn.commit()
+
+    def get_target(self, session_id: int) -> FcpTarget | None:
+        c = self._conn.cursor()
+        c.execute("SELECT target_json FROM cut_targets WHERE session_id = ?", (session_id,))
+        r = c.fetchone()
+        return FcpTarget.model_validate_json(r[0]) if r else None
 
     def close(self) -> None:
         self._conn.close()

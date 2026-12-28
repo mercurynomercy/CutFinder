@@ -8,15 +8,16 @@ service + director, reached via the worker queue.
 from __future__ import annotations
 
 import json as _json
-from collections.abc import Sequence
-from datetime import datetime
-from pathlib import Path
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from fastapi import Request, Response  # module-level: FastAPI resolves annotations via globalns
 from fastapi.concurrency import run_in_threadpool
 
-from cutfinder.cutplan.fcpxml import EffectClip
+from cutfinder.domain.models import FcpTarget
+from cutfinder.pipeline.cut_export import CutExporter, ExportError
+
+_T = TypeVar("_T")
 
 
 def _build_router(ctx: Any) -> Any:
@@ -56,6 +57,13 @@ def _build_router(ctx: Any) -> Any:
         data["markdown"] = to_shotlist_markdown(plan)
         return data
 
+    def _exported(action: Callable[[CutExporter], _T]) -> _T:
+        exporter = CutExporter(_store(), getattr(ctx, "effects", None), getattr(ctx, "fcp", None))
+        try:
+            return action(exporter)
+        except ExportError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
     # ── sessions CRUD ────────────────────────────────────────────
 
     @router.post("/sessions")
@@ -92,8 +100,10 @@ def _build_router(ctx: Any) -> Any:
             if m.role in ("user", "assistant")
         ]
         plan = store.get_latest_plan(session_id)
+        target = store.get_target(session_id)
         return {
             "session": _session_dict(session),
+            "target": target.model_dump() if target is not None else None,
             "messages": messages,
             "plan": _plan_dict(plan) if plan is not None else None,
             "events": [e.model_dump() for e in store.get_events(session_id, after=events_after)],
@@ -160,21 +170,23 @@ def _build_router(ctx: Any) -> Any:
 
     @router.get("/sessions/{session_id}/fcpxml")
     async def get_fcpxml(session_id: int) -> Response:
-        store = _store()
-        session = store.get_session(session_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail="Session not found")
-        plan = store.get_latest_plan(session_id)
-        if plan is None or not plan.shots:
-            raise HTTPException(status_code=404, detail="No shot list to export yet")
-        stamp = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
-        project = f"{session.title or '粗剪'} {stamp}"
-        service = getattr(ctx, "effects", None)
-        effects = service.for_export(session_id, plan)[0] if service is not None else []
-        xml = await run_in_threadpool(_export_fcpxml, plan, project, effects)
-        if service is not None and effects:
-            await run_in_threadpool(service.mark_exported, effects)
+        xml = await run_in_threadpool(_exported, lambda e: e.fcpxml(session_id))
         return Response(content=xml, media_type="application/xml")
+
+    @router.put("/sessions/{session_id}/target")
+    async def set_target(session_id: int, body: FcpTarget) -> dict[str, Any]:
+        """Choose the library, event and (when there is one already) project this session works on."""
+        store = _store()
+        if store.get_session(session_id) is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        store.set_target(session_id, body)
+        return body.model_dump()
+
+    @router.post("/sessions/{session_id}/send")
+    async def send_to_final_cut(session_id: int) -> dict[str, Any]:
+        """Add the rough cut to the session's library as a new project, which the session then works on."""
+        sent = await run_in_threadpool(_exported, lambda e: e.send(session_id))
+        return {"project": sent.project, "effects": sent.effects, "notes": sent.notes, "lost": sent.lost}
 
     @router.get("/sessions/{session_id}/effects")
     async def get_effects(session_id: int) -> dict[str, Any]:
@@ -188,48 +200,6 @@ def _build_router(ctx: Any) -> Any:
         return {"count": len(effects), "notes": notes}
 
     return router
-
-
-def _export_fcpxml(plan: Any, project_name: str, effects: Sequence[EffectClip] = ()) -> str:
-    """Probe every file the plan and its *effects* reference (read-only) and render the FCPXML."""
-    from fastapi import HTTPException
-
-    from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
-    from cutfinder.adapters.pillow_image import image_size
-    from cutfinder.cutplan.fcpxml import AudioInfo, MediaInfo, build_fcpxml, parse_audio_probe, parse_probe
-
-    missing = sorted({
-        s.clip_path or f"clip #{s.clip_id}"
-        for s in plan.shots
-        if not (s.clip_path and Path(s.clip_path).is_absolute() and Path(s.clip_path).is_file())
-    })
-    if missing:
-        raise HTTPException(status_code=409, detail="找不到这些素材文件，未导出：\n" + "\n".join(missing))
-
-    probe = FfmpegProbe()
-    media: dict[str, MediaInfo] = {}
-    for shot in plan.shots:
-        path = shot.clip_path
-        if path in media:
-            continue
-        try:
-            if shot.roll == "photo":
-                media[path] = MediaInfo(*image_size(Path(path)))
-            else:
-                media[path] = parse_probe(probe.probe_json(Path(path)))
-        except Exception as exc:  # noqa: BLE001 — name the file that can't be read
-            raise HTTPException(status_code=422, detail=f"无法读取素材信息：{path}（{exc}）") from exc
-    sounds: dict[str, AudioInfo] = {}
-    try:
-        for effect in effects:
-            path = effect.overlay
-            media[path] = parse_probe(probe.probe_json(Path(path)))
-            for path, _, _ in effect.sounds:
-                if path not in sounds:
-                    sounds[path] = parse_audio_probe(probe.probe_json(Path(path)))
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=422, detail=f"无法读取特效文件：{path}（{exc}）") from exc
-    return build_fcpxml(plan, media, project_name, effects, sounds)
 
 
 __all__: list[str] = []

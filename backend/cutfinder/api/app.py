@@ -258,6 +258,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     from cutfinder.cutplan.director import CutDirector
     from cutfinder.cutplan.prompts import message as cut_message
     from cutfinder.effects.library import EffectLibrary
+    from cutfinder.pipeline.cut_export import CutExporter
     from cutfinder.pipeline.cutplan_service import CutPlanService
     from cutfinder.pipeline.effects_service import EffectsService
 
@@ -302,9 +303,10 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         enabled=prefs.cut_effects_enabled,
         ui_language=prefs.ui_language,
     )
+    fcp = FcpTool(prefs.ui_language)
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
-        ui_language=prefs.ui_language, effects=effects,
+        ui_language=prefs.ui_language, effects=effects, exporter=CutExporter(cut_store, effects, fcp),
     )
 
     # When the work queue drains, unload the in-process models (whisper +
@@ -334,7 +336,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     ctx.worker_queue = worker_queue
     ctx.cut_store = cut_store
     ctx.effects = effects
-    ctx.fcp = FcpTool(prefs.ui_language)
+    ctx.fcp = fcp
     ctx.prefs = config.prefs  # per-library prefs (incl. ui_language) for route access
 
 

@@ -20,6 +20,7 @@ from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
 from ..domain.models import ChatMessage, CutEvent, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
+from .cut_export import CutExporter, ExportError
 from .effects_service import EffectsService
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class CutPlanService:
         llm: LLMAgentClient | None = None,
         ui_language: str = "zh",
         effects: EffectsService | None = None,
+        exporter: CutExporter | None = None,
     ) -> None:
         self._store = store
         self._director = director
@@ -44,6 +46,7 @@ class CutPlanService:
         self._llm = llm
         self._ui_language = ui_language
         self._effects = effects
+        self._exporter = exporter
         # Per session, messages already queued when a turn paused on a question:
         # they were not written as its answer, so they run after the answer.
         self._held: dict[int, list[str]] = {}
@@ -204,6 +207,8 @@ class CutPlanService:
         if result.plan is not None:
             self._store.save_plan(session_id, result.plan)
         self._add_effects(session_id)
+        if result.plan is not None:
+            self._send(session_id)
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return result
@@ -220,6 +225,24 @@ class CutPlanService:
                 self._store.append_event(session_id, CutEvent(kind="step", text=text))
 
         self._effects.update(session_id, plan, on_step)
+
+    def _send(self, session_id: int) -> None:
+        """Put the new rough cut into the Final Cut Pro library chosen for the session, if any."""
+        target = self._store.get_target(session_id)
+        if self._exporter is None or target is None:
+            return
+        lang = self._ui_language
+        self._store.set_session_progress(session_id, message("fcp_sending", lang))
+        try:
+            sent = self._exporter.send(session_id)
+        except ExportError as exc:
+            text = str(exc)
+        else:
+            text = "\n".join([
+                message("fcp_sent", lang, event=target.event, project=sent.project), *sent.notes,
+                *([message("fcp_lost", lang, names="、".join(sent.lost))] if sent.lost else []),
+            ])
+        self._store.append_message(session_id, ChatMessage(role="assistant", content=text))
 
     def _resume(self, session: CutSession, user_text: str) -> CutDirectorResult:
         """Continue a paused turn: pre-flight re-enters ``handle`` fresh; a

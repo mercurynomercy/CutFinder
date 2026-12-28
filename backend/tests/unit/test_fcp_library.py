@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from cutfinder.adapters import fcp_library
 from cutfinder.adapters.fcp_library import FcpTool, snapshot
 from cutfinder.api.fcp_routes import _build_router
 from cutfinder.cutplan.fcp_timeline import ProjectInfo, list_events, list_projects
@@ -103,6 +104,48 @@ def test_failures_are_explained(library: Path, tmp_path: Path) -> None:
         broken.export(library, work)
     with pytest.raises(FcpError, match="不是 Final Cut Pro 资源库"):
         broken.export(tmp_path, work)
+
+
+SEND = """<fcpxml version="1.15"><resources><format id="r1" frameDuration="1/30s"/></resources>
+<event name="事件 1"><project name="新版"><sequence format="r1"><spine><gap duration="1s"/></spine></sequence></project></event>
+</fcpxml>"""
+
+
+@pytest.mark.parametrize("is_open", [False, True])
+def test_send_adds_a_project(library: Path, tmp_path: Path, is_open: bool) -> None:
+    """fcptool imports into a closed library; Final Cut Pro itself is asked when it has the library open."""
+    work = tmp_path / "work"
+    (work / "export.fcpxmld").mkdir(parents=True)
+    (work / "export.fcpxmld" / "Info.fcpxml").write_text("old")
+    (work / "export.fcpxmld" / "tracking.data").write_text("t")
+    add = f'mkdir -p "{library}/事件 1/新版"; cp "{library}/事件 1/项目/CurrentVersion.fcpevent" "{library}/事件 1/新版/"'
+    imported = "echo 'Error: Library permissions error: x' >&2; exit 1" if is_open else add
+    tool = _tool(tmp_path, f"""case "$2" in
+export) mkdir "$5"; cp "{tmp_path}/work/send.fcpxmld/Info.fcpxml" "$5/Info.fcpxml";;
+import) echo "$@" >> "{tmp_path}/imports"; {imported};;
+esac""")
+    opener = tmp_path / "opener"
+    opener.write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/opened"; {add}\n')
+    opener.chmod(0o755)
+    root = FcpTool(tool=tool, opener=(str(opener), "-g")).send(ET.fromstring(SEND), library, work)
+    assert [p.name for p in list_projects(root)] == ["新版"]
+    assert (tmp_path / "opened").exists() == is_open
+    sent = work / "send.fcpxmld"
+    assert (tmp_path / "imports").read_text() == f"xml import {sent} --into {library}\n"
+    assert (sent / "tracking.data").read_text() == "t"
+    options = {o.get("key"): o.get("value") for o in ET.parse(sent / "Info.fcpxml").iter("option")}
+    assert options == {"library location": library.resolve().as_uri() + "/", "copy assets": "0", "suppress warnings": "1"}
+
+
+def test_send_reports_when_nothing_arrives(library: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fcp_library, "_ARRIVAL_TIMEOUT_S", .2)
+    monkeypatch.setattr(fcp_library, "_POLL_S", .05)
+    for name, script, reason in (("a", "echo 'Library permissions error' >&2; exit 1", "没有导入“新版”"),
+                                 ("b", "echo 'bad xml' >&2; exit 1", "bad xml")):
+        work = tmp_path / name
+        work.mkdir()
+        with pytest.raises(FcpError, match=reason):
+            FcpTool(tool=_tool(tmp_path, script), opener=("/usr/bin/true",)).send(ET.fromstring(SEND), library, work)
 
 
 def test_projects_newest_first() -> None:
