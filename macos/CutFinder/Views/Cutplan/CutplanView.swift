@@ -276,7 +276,7 @@ private struct ChatPanel: View {
                 }
             HStack {
                 Button { showSettings = true } label: {
-                    Label("粗剪设置", systemImage: "slider.horizontal.3")
+                    Label("助手设置", systemImage: "slider.horizontal.3")
                 }
                 .buttonStyle(.ghost)
                 Menu {

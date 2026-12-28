@@ -366,7 +366,7 @@ cutfinder/
 - **硬约束**：全程只读编目与副本，不碰源文件、不渲染、不联网；素材须先入库。
 - **首要风险**：本地模型 function-calling 不收敛（Qwen3.6 上实测）——已退化为「分阶段受限调用」并设为默认：检索由 Director 用代码完成，再把紧凑素材清单交给模型结构化补全分镜表 JSON。
 - **按天 mini-agent**：每个拍摄日期跑一个 scoped 工具调用环——只给 `get_clip_detail`/`inspect_broll`/`emit_plan`，不给 `search_footage`（当天素材已确定性检索好喂进上下文）。开关 `cut_director_mode`（agent/staged，默认 agent）；含每日去重护栏 + round-cap 半程催收。
-- **失败日期与输出上限**：导演每次回复上限 `max_tokens=32768`（超时 600s）；`finish_reason=length` 按“被截断”报告而非空回复。某天生成失败时记入 `CutPlan.failed_days`（日期 + 简短原因），App 对话、Markdown 和已保存方案里标为“生成失败”，FCPXML 只导出成功的日期；再次生成该日期成功即移除标记。工具环回退原因写入日志和进度。单日内容超过一次回复上限时不分批。
+- **失败日期与输出上限**：每次回复上限为 `cut_max_output_tokens`（默认 65536，等待时间随之放宽）；`finish_reason=length` 按“被截断”报告而非空回复。某天生成失败时记入 `CutPlan.failed_days`（日期 + 简短原因），App 对话、Markdown 和已保存方案里标为“生成失败”，FCPXML 只导出成功的日期；再次生成该日期成功即移除标记。工具环回退原因写入日志和进度。单日内容超过一次回复上限时不分批。
 - **实时进度与生成过程**：Director 每一步都发一个 `CutEvent`（kind：step / day_start / day_done / day_failed / fallback / review / critic_issue / critic_done / note_replaced 等，带日期和数据），写进 `cut_events`，按轮次（第几条用户消息）归组；内存里的 progress 串只做实时那一行。`GET /api/cut/sessions/{id}?events_after=<id>` 只取新事件，App 轮询增量读取，所以快步骤不会漏、切换对话或重启后过程还在。已完成日期的部分 plan 照旧先渲染。
 - **导演笔记（按天）**：每天的 `note`（怎么剪的）和可选 `todo`（需要用户处理的事：缺镜头、没用上的素材、要确认的地方）存进 `CutPlan.day_notes`，每天只留当前版本——审片或 refine 重做某天就替换那天的笔记，旧笔记作为 `note_replaced` 事件留在生成过程里。`CutPlan.note` 不再拼接每天的笔记（旧方案仍保留它，App 照常显示）。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
@@ -399,7 +399,7 @@ cutfinder/
   - **发图**（`LLMAssistModel.match`、`effects/catalog.py` 的 `LOOKS`）：消息最多带 4 张图，存成 JPEG 放在 `<library>/.cutfinder/chat-pictures/<对话>/`，随对话一起删除。本地视觉模型对照每个特效的画面描述，选出最接近的一个再加；没有接近的就直接说没有，不改项目。静态图看不出动作，所以震屏、推镜这类特效要用文字说。
   - **没入库的素材**（`adapters/footage_lines.py`）：先按路径、再按指纹查素材库；查不到就只截取用到的几秒转写，结果只在内存里缓存，不入库、不复制。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
-- **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
+- **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到剪辑助手页面「助手设置」弹窗。
 - **token 上限**：输入默认不限：`cut_lean_token_budget`（agent）/ `cut_staged_token_budget`（staged 及 agent 的回落路径）为 0，设了值才按真实 token 截断；片段摘要、标签、台词和审片摘要不再截短，助手把所选时间段的每一句台词和画面都交给模型。没保存过新设置的旧默认 200000 按 0 读。输出：剪辑助手的所有调用（理解指令、选特效、看图、看 B-roll 画面、粗剪、审片）都发 `max_tokens = cut_max_output_tokens`（默认 65536，含思考），等待时间按每秒 30 token 随之放宽。一定要发这个字段：不发时 OMLX 用自己的默认值（32768）。输入上限只剩模型的上下文长度，超出时服务端返回 400。
 - **开剪前一次问齐**：素材日期、目标时长、视频类型缺哪个就在一张卡片里一起问（`PendingClarification(kind="preflight", fields=[...])`）；口播/其他还带「镜头顺序」项（口播预选按话题、其他预选按拍摄时间，类型未定时由 App 在选了对应类型后显示）。时长可点按钮或自由填写（如「90 秒」），「其他」需填描述。卡片答案以普通消息文本发回，先用正则解析（`request_parse.py`），「上周末」「两分钟」等由本地模型理解（`interpret.py`），日期与数值由代码校验。原始请求与卡片答案一起（`brief`）交给导演。
 - **视频类型**：请求字段 `video_type`（`vlog` / `talking` / `other`）、`type_description`、`order`（`strict` / `topic`），存于 `request_json`，无库表变更。导演 prompt 内置 = 通用部分 + 类型部分（`prompts.py`，中英文），不可编辑；旧版保存的 `cut_director_prompt` 被忽略但保留在配置文件中。`talking` 只取 A-roll、按话题分章、默认不加 B-roll；`vlog` 恒为拍摄时间顺序；重排只在单天内（按天生成）。critic 按类型使用不同审片标准。
@@ -571,7 +571,7 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `Views/Library` | 筛选栏（类型/月份日期/标签）、搜索、日期分组缩略图墙（缩略图直接读磁盘）、扫描进度条 |
 | `Views/Detail` | 右侧详情面板：预览、拍摄时间（回退文件时间时提示）、改 A/B、标签增删、剪辑点建议、转写、文件信息、重新分析 |
 | `Views/Jobs` · `Views/Logs` | 任务队列（暂停/恢复/重试/删除）；后端日志实时尾随与级别过滤 |
-| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（每轮的生成过程、澄清选项）/ 对话里的导演笔记（需要你处理、按天笔记、拷贝 Markdown）/ 右侧 Final Cut Pro 面板（资源库、事件、项目、修改记录）；粗剪设置弹窗（生成参数）。窗口够宽（内容 ≥1200pt）时三栏全显示，否则对话列表收起 |
+| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与助手对话（每轮的生成过程、澄清选项）/ 对话里的导演笔记（需要你处理、按天笔记、拷贝 Markdown）/ 右侧 Final Cut Pro 面板（资源库、事件、项目、修改记录）；助手设置弹窗（生成参数）。窗口够宽（内容 ≥1200pt）时三栏全显示，否则对话列表收起 |
 | `Views/Subtitles` (§3.13) | 选成片与输出目录（NSOpenPanel）、勾选 iTT/SRT、阶段化进度、产出列表；重启后挂接运行中的导出任务 |
 | `App/AppLanguage` + `Resources/Localizable.xcstrings` | 界面语言：源语言 zh-Hans + 英文翻译（String Catalog）。设置 →「界面语言」（跟随系统/中文/English）写入 App 自己的 `AppleLanguages`，重启后生效；与「AI 输出语言」独立。`String` 类型的文案（模型层标签、toast 等）用 `String(localized:)`，SwiftUI 字面量自动本地化 |
 | `Views/Settings` | ⌘, 设置窗口：素材库/源文件夹/扩展名、AI 模型服务（含测试连接）、语音引擎、分析参数、维护 |
@@ -623,15 +623,15 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `subtitle_default_formats` | JSON | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
-| `cut_director_mode` | JSON(初剪页弹窗) | `agent` | 初剪 Agent 生成模式：`agent`=按天 scoped 工具环 / `staged`=每天一次纯 JSON |
-| `cut_max_tool_rounds` | JSON(初剪页弹窗) | `0`（不限） | 初剪 Agent 单天工具调用环最大轮数（仅 agent 模式）|
-| `cut_vision_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
-| `cut_critic_enabled` | JSON(初剪页弹窗) | `true` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
-| `cut_effects_enabled` | JSON(初剪页弹窗) | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
-| `cut_max_output_tokens` | JSON(初剪页弹窗) | `65536` | 剪辑助手每次模型回复的 token 上限，含思考；最少 1024 |
-| `cut_lean_token_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文） |
-| `cut_staged_token_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词） |
-| `cut_default_aspect_ratio` | JSON(初剪页弹窗) | `16:9` | 初剪 Agent 默认画面比例（用户可在对话中覆盖）|
+| `cut_director_mode` | JSON(助手设置弹窗) | `agent` | 初剪 Agent 生成模式：`agent`=按天 scoped 工具环 / `staged`=每天一次纯 JSON |
+| `cut_max_tool_rounds` | JSON(助手设置弹窗) | `0`（不限） | 初剪 Agent 单天工具调用环最大轮数（仅 agent 模式）|
+| `cut_vision_budget` | JSON(助手设置弹窗) | `0`（不限） | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
+| `cut_critic_enabled` | JSON(助手设置弹窗) | `true` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
+| `cut_effects_enabled` | JSON(助手设置弹窗) | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
+| `cut_max_output_tokens` | JSON(助手设置弹窗) | `65536` | 剪辑助手每次模型回复的 token 上限，含思考；最少 1024 |
+| `cut_lean_token_budget` | JSON(助手设置弹窗) | `0`（不限） | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文） |
+| `cut_staged_token_budget` | JSON(助手设置弹窗) | `0`（不限） | 初剪 **staged** 模式单日素材目录 token 上限（完整版上下文，内联台词） |
+| `cut_default_aspect_ratio` | JSON(助手设置弹窗) | `16:9` | 初剪 Agent 默认画面比例（用户可在对话中覆盖）|
 
 ---
 

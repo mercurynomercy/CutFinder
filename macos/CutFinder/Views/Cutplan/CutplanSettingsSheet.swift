@@ -11,7 +11,7 @@ struct CutplanSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("粗剪设置").font(Theme.title)
+                Text("助手设置").font(Theme.title)
                 Spacer()
             }
             .padding(.horizontal, 20).frame(height: 52)
@@ -86,7 +86,7 @@ struct CutplanSettingsSheet: View {
             prefs = try await app.api.settings().prefs
             loaded = true
         } catch {
-            app.report(error, String(localized: "读取导演设置失败"))
+            app.report(error, String(localized: "读取助手设置失败"))
             dismiss()
         }
     }
@@ -105,8 +105,8 @@ struct CutplanSettingsSheet: View {
                 "cut_lean_token_budget": prefs.cut_lean_token_budget,
                 "cut_staged_token_budget": prefs.cut_staged_token_budget,
             ])
-            app.notify(.success, String(localized: "导演设置已保存"))
+            app.notify(.success, String(localized: "助手设置已保存"))
             dismiss()
-        } catch { app.report(error, String(localized: "保存导演设置失败")) }
+        } catch { app.report(error, String(localized: "保存助手设置失败")) }
     }
 }

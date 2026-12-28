@@ -630,12 +630,12 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "effect_preview_failed": ("制作预览时出错：{reason}", "Making the preview failed: {reason}"),
     # agent loop (per-day)
     "accepted_text_shotlist": (
-        "导演直接给出文字分镜，已采纳",
-        "Director gave a text shot list directly — accepted",
+        "助手直接给出文字分镜，已采纳",
+        "The assistant gave a text shot list directly — accepted",
     ),
     "director_replied_text": (
-        "导演未用工具、直接回了文字：{reply}",
-        "Director replied in text without tools: {reply}",
+        "助手未用工具、直接回了文字：{reply}",
+        "The assistant replied in text without tools: {reply}",
     ),
     "nudge_use_tools_prose": (
         "不要用纯文字回复。请**用工具**推进：用 get_clip_detail(clip_id) "
@@ -645,7 +645,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "to read transcripts for A-roll clips marked [has transcript], or call emit_plan directly"
         "to submit today's shot list (shots in tool arguments).",
     ),
-    "director_thinking": ("导演思路：{reasoning}", "Director thinking: {reasoning}"),
+    "director_thinking": ("助手思路：{reasoning}", "Assistant thinking: {reasoning}"),
     "tool_already_called": (
         "（你已用相同参数调用过该工具，结果同上；请改用已有信息，或直接调用 emit_plan。）",
         "You already called this tool with the same arguments — use what you have, "
