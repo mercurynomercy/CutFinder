@@ -396,6 +396,7 @@ def create_app(
 
     # ── Routers ─────────────────────────────────────────────────────
     from cutfinder.api.cut_routes import _build_router as cut_router
+    from cutfinder.api.effect_routes import _build_router as effect_router
     from cutfinder.api.library_routes import _build_router as library_router
     from cutfinder.api.routes import _build_router as main_router
     from cutfinder.api.settings_routes import _build_router as settings_router
@@ -424,6 +425,7 @@ def create_app(
     )
     app.include_router(library_router(ctx, rebind_library))
     app.include_router(cut_router(ctx))
+    app.include_router(effect_router(ctx))
 
     # ── Startup / shutdown — start/stop the worker queue ────────────
     @app.on_event("startup")
