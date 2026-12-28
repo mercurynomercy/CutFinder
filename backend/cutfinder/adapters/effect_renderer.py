@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from fractions import Fraction
+from functools import partial
 from pathlib import Path
 from typing import IO, Any
 
@@ -26,7 +27,9 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d, label
 from ..cutplan.fcpxml import MediaInfo, parse_probe
 from ..domain.models import SubjectMask
 from ..effects.catalog import (
+    BOLTS_S,
     BUBBLE_POP_S,
+    BURST_STEP_S,
     DOT_FIRST_S,
     DOT_STEP_S,
     DOTS,
@@ -237,6 +240,7 @@ class _Scene:
         self._faces: Any = None
         self._rows: list[list[tuple[float, ...]]] = []
         self._masks: dict[int, list[SubjectMask]] = {}
+        self._everyone: Image.Image | None = None
         self._cache: tuple[int, list[tuple[SubjectMask, Image.Image]]] = (-1, [])
 
     def f(self, seconds: float) -> int:
@@ -308,6 +312,15 @@ class _Scene:
     def person(self, i: int, x: float) -> Image.Image | None:
         people = self.people(i)
         return min(people, key=lambda p: abs(p[0].x - x))[1] if people else None
+
+    def everyone(self, i: int) -> Image.Image | None:
+        """One mask of all people who matter in the picture; the last one known when a frame has none."""
+        kept = [m for p, m in self.people(i) if p.area > .03]
+        if kept:
+            self._everyone = kept[0]
+            for more in kept[1:]:
+                self._everyone = ImageChops.lighter(self._everyone, more)
+        return self._everyone
 
     def caption(self, colour: Colour, size: float = 150, outer: Colour | None = _WHITE) -> Image.Image | None:
         if not self.job.text:
@@ -1039,11 +1052,256 @@ def _faded(im: Image.Image, strength: float) -> Image.Image:
     return out
 
 
+def _orbit(turn: float, rx: float, ry: float, lean: float) -> tuple[float, float, float]:
+    """(x, y, nearness -1..1) on a leaning ring seen from slightly above; at 90 degrees it passes in front."""
+    a = math.radians(turn)
+    x, y = math.cos(a) * rx, math.sin(a) * ry
+    return x * math.cos(lean) - y * math.sin(lean), x * math.sin(lean) + y * math.cos(lean), math.sin(a)
+
+
+def _thinking(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.07)
+    if s.everyone(s.n // 2) is None:
+        raise EffectUnavailable("nobody to cut out")
+    fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
+    rng, u = random.Random(s.job.key), s.u
+    rx, ry, rz = 1.6 * fw, .8 * fh, .8 * fw
+    # Puffs spread evenly over an egg around the head. The egg turns, so they come round the front and go again.
+    count = 64
+    shell = []
+    for j in range(count):
+        high = 1 - 2 * (j + .5) / count
+        shell.append((high * 1.02, math.sqrt(1 - high * high), j * 2.39996 + rng.uniform(-.2, .2), rng.uniform(.32, .56) * fw))
+    ramp = [(0.0, _tint(s.colour, -.72)[:3]), (.28, _tint(s.colour, -.38)[:3]), (.52, s.colour[:3]),
+            (.76, _tint(s.colour, .45)[:3]), (1.0, _tint(s.colour, .88)[:3])]
+    size = (2 * (rx + .7 * fw), 2 * (ry + .7 * fw))
+    bolts = [bolt(rng.uniform(.85, 1.15) * fw, .035 * fw, f"{s.job.key}{j}", (215, 200, 255)) for j in range(len(BOLTS_S))]
+    sides = [(rng.uniform(.72, 1.0) * (-1 if j % 2 else 1), rng.uniform(-.35, .0)) for j in range(len(bolts))]
+    blue, yellow = (92, 178, 255), (255, 226, 60)
+    # Radii in face sizes, lean, speed in degrees a second, colour, first angle.
+    rings = [(1.95, .8, -.2, 165, blue, 10), (1.72, .66, -.3, 205, yellow, 190)]
+    words = s.job.text.split() or [str(s.job.params["text"])]
+    if len(words) == 1:
+        words = words * 2 if len(words[0]) > 5 else words * 3
+    labels = [text_image(word, max(30 * u, .34 * fw), _WHITE if j % 2 else (*yellow, 255), stroke=_tint(s.colour, -.7),
+                         outer=None, max_width=1.5 * fw, rounded=True) for j, word in enumerate(words)]
+
+    def ring(pen: ImageDraw.ImageDraw, k: float, middle: tuple[float, float], t: float, near: bool, grown: float) -> None:
+        for a, b, lean, speed, colour, first in rings:
+            head, long = first + speed * t, 235 * grown
+            for hair, thin in ((-1, .35), (1, .35), (0, 1.0)):            # a brush leaves stray hairs beside the stroke
+                last: tuple[float, float] | None = None
+                for q in range(61):
+                    x, y, z = _orbit(head - long * (1 - q / 60) - (0 if thin == 1 else 14), a * fw, b * fh, lean)
+                    at = ((middle[0] + x) * k, (middle[1] + y + hair * .045 * fw) * k)
+                    if last is not None and (z >= 0) == near:
+                        wide = .075 * fw * (.72 + .4 * z) * (min(1.0, q / 22) ** .7) * thin * k
+                        pen.line((*last, *at), fill=(*colour, 255), width=max(1, round(wide)))
+                        if thin == 1:
+                            r = wide / 2
+                            pen.ellipse((at[0] - r, at[1] - r, at[0] + r, at[1] + r), fill=(*colour, 255))
+                    last = at
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, (cx, cy) = i / float(s.rate), faces[i][:2]
+        cy -= .22 * fh
+        grown = min(1.12, pop(i, 0, s.f(.5)))
+        lean, spin = .1 * math.sin(t * 2.1), t * 2.3
+        puffs: list[Puff] = []
+        for high, wide, a, r in shell:
+            x, z = math.cos(a + spin) * wide * rx, math.sin(a + spin) * wide * rz
+            y = -high * ry
+            puffs.append((x * math.cos(lean) - y * math.sin(lean), x * math.sin(lean) + y * math.cos(lean), z,
+                          r * (1 + .05 * math.sin(t * 3 + a))))
+        lit = max((1 - (t - at) / .2 for at in BOLTS_S if 0 <= t - at < .2), default=0.0)
+        put(canvas, cloud_image(puffs, size, [(at - .12 * lit, c) for at, c in ramp]), cx, cy, grown)
+        for sprite, at, (x, y) in zip(bolts, BOLTS_S, sides):
+            if 0 <= t - at < .3:
+                flicker = 1.0 if (t - at) % .1 < .066 else .45
+                put(canvas, _faded(sprite, flicker * (1.25 - (t - at) / .3)), cx + x * rx, cy + y * ry + .3 * fw, 1, -14 * x)
+        mask = s.everyone(i)
+        assert mask is not None
+        # The cloud is darker right behind the hair, so the person stands out from it.
+        quarter = mask.resize((max(1, s.w // 4), max(1, s.h // 4))).filter(ImageFilter.GaussianBlur(.05 * fw))
+        shade = Image.new("RGBA", canvas.size, (*_tint(s.colour, -.8)[:3], 0))
+        shade.putalpha(ImageChops.multiply(quarter.resize(canvas.size).point(lambda a: int(a * .8)), canvas.getchannel("A")))
+        canvas.alpha_composite(shade)
+
+        middle, sheet = (2.4 * fw, 2 * fh), (4.8 * fw, 4 * fh)
+        opened = min(1.0, max(0.0, (t - .15) / .5))
+        spots = sorted((_orbit(20 + j * 360 / len(labels) + 125 * t, 2.0 * fw, .95 * fh, -.25) + (j,)
+                        for j in range(len(labels))), key=lambda o: o[2])
+        for near in (False, True):
+            if near:                                          # what is painted so far is behind the people
+                canvas.putalpha(ImageChops.subtract(canvas.getchannel("A"), mask))
+            if opened:
+                put(canvas, _sprite(*sheet, partial(ring, middle=middle, t=t, near=near, grown=opened)), cx, cy + .28 * fh)
+            for x, y, z, j in spots:
+                if (z >= 0) == near:
+                    turn = max(-24.0, min(24.0, -math.degrees(-.25) - 16 * math.cos(math.atan2(y, x)) * (1 if z >= 0 else -1)))
+                    put(canvas, labels[j], cx + x, cy + .28 * fh + y, pop(i, s.f(.25 + .12 * j), s.f(.3)) * (.8 + .25 * z), turn)
+
+    return [], draw
+
+
+def _bent(text: str, colour: Colour, size: float, radius: float) -> Image.Image:
+    """*text* standing on a circle of *radius*, as a sprite centred on the circle's centre line."""
+    letters = [text_image(c, size, colour, outer=_WHITE, stroke=_tint(colour, -.72), rounded=True) for c in text]
+    steps = [size * (.62 if c.isascii() else 1.08) for c in text]
+    total = sum(steps)
+    out = Image.new("RGBA", (round(total + 2 * size), round(size * 2.2 + total * total / radius / 8)))
+    at = -total / 2
+    for letter, step in zip(letters, steps):
+        a = (at + step / 2) / radius
+        put(out, letter, out.width / 2 + math.sin(a) * radius, size * 1.1 + (1 - math.cos(a)) * radius, 1, -math.degrees(a))
+        at += step
+    return out
+
+
+def _burst(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.06)
+    pieces = split_word(s.job.text)
+    if not 1 <= len(pieces) <= 4:
+        raise EffectUnavailable("the caption is not a short sound")
+    latin = any(c.isascii() and c.isalpha() for c in s.job.text)
+    sound = " ".join(pieces) if latin else "".join(pieces)
+    times = max(1, min(4, round((14 if latin else 6) / len(sound))))
+    fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
+    full = 2.5 * fw                               # radius of the arcs when they are largest
+    line = " ".join([sound] * times)
+    long = sum(.62 if c.isascii() else 1.08 for c in line)
+    size = min(.62 * fw, 1.25 * full / long)      # an arc covers about 70 degrees of its circle
+    strips = [_bent(line, colour, size, full) for colour in (s.colour, _tint(s.colour, 0, .47), _tint(s.colour, .1, .12))]
+    rng = random.Random(s.job.key)
+    last = TEMPLATES[s.job.template].dur_s - .55
+    # (starts at, side, tilt): they leave to the left and the right in turn.
+    shots = [(at, -1 if j % 2 else 1, rng.uniform(20, 40)) for j, at in enumerate(np.arange(0, last, BURST_STEP_S))]
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, (cx, cy) = i / float(s.rate), faces[i][:2]
+        top = cy + .1 * fh
+        for j, (at, side, tilt) in reversed(list(enumerate(shots))):       # the older, larger ones in front
+            age = (t - at) / 1.15
+            if not 0 <= age < 1:
+                continue
+            grown = .4 + .6 * age ** .8
+            strip, a = strips[j % 3], math.radians(side * tilt * (.55 + .45 * age))
+            r = grown * full + (size * 1.1 - strip.height / 2) * grown      # the sprite's middle lies below its letters
+            shown = _faded(strip, min(1.0, age / .1, (1 - age) / .18))
+            put(canvas, shown, cx + math.sin(a) * r, top - math.cos(a) * r, grown,
+                -math.degrees(a) + 3 * math.sin(t * 22 + j))
+
+    return [], draw
+
+
+def _loading(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.07)
+    fw, fh, u = float(np.median(faces[:, 2])), float(np.median(faces[:, 3])), s.u
+    cx, cy = float(np.median(faces[:, 0])), float(np.median(faces[:, 1]))
+    title = s.job.text or str(s.job.params["text"])
+    latin = any(c.isascii() and c.isalpha() for c in title)
+    px = min(190 * u, s.w * .84 / sum(.6 if c.isascii() else 1.06 for c in title))
+    letters = [text_image(c, px, _WHITE, stroke=_tint(s.colour, -.7), outer=s.colour, rounded=True) if c != " " else None
+               for c in title]
+    steps = [px * (.6 if c.isascii() else 1.06) for c in title]
+    y_title = px * .85 if cy - 1.05 * fh > px * 1.5 else s.h - px * (1.35 if latin else 1.3)
+    side = -1 if cx > s.w * .35 else 1            # the ring's side; the sweat runs on the other
+    size = .62 * fw
+    ink = _tint(s.colour, -.7)
+
+    def wheel(step: int) -> Image.Image:
+        def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+            r = size * k
+            pen.ellipse((0, 0, r - 1, r - 1), fill=ink)
+            pen.ellipse((.035 * r, .035 * r, .965 * r, .965 * r), fill=_WHITE)
+            pen.ellipse((.29 * r, .29 * r, .71 * r, .71 * r), fill=ink)
+            pen.ellipse((.325 * r, .325 * r, .675 * r, .675 * r), fill=(0, 0, 0, 0))
+            for j in range(10):
+                behind = (step - j) % 10          # 0 is the bright head of the chase
+                fill = _tint(s.colour, min(.82, .13 * behind))
+                pen.arc((.075 * r, .075 * r, .925 * r, .925 * r), j * 36 - 88, j * 36 - 62, fill=fill, width=round(.175 * r))
+
+        return _sprite(size, size, paint)
+
+    wheels = [wheel(j) for j in range(10)]
+
+    def sweat(pen: ImageDraw.ImageDraw, k: float) -> None:
+        x, y = .22 * fw * k, .32 * fw * k
+        for grow, fill in ((0.0, (40, 92, 160, 255)), (.09, (128, 208, 255, 255))):
+            r = x * (.5 - grow)
+            pen.ellipse((x / 2 - r, y - x / 2 - r, x / 2 + r, y - x / 2 + r), fill=fill)
+            pen.polygon([(x / 2, y * grow * 1.6), (x / 2 - r * .92, y - x * .68), (x / 2 + r * .92, y - x * .68)], fill=fill)
+        pen.ellipse((x * .26, y * .6, x * .42, y * .78), fill=(255, 255, 255, 235))
+
+    drop = _sprite(.22 * fw, .32 * fw, sweat)
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, (x, y) = i / float(s.rate), faces[i][:2]
+        for j in range(3):                        # beads flung from the temple, one after another
+            age = ((t - .55 - j * .3) % .9) / .6
+            if t > .55 + j * .3 and age < 1:
+                put(canvas, _faded(drop, (1 - age) * 3), x - side * (.62 + .1 * j + .42 * age) * fw,
+                    y - (.62 - .2 * j + .5 * age - .75 * age * age) * fh, .55 + .45 * min(1.0, age * 3),
+                    -side * (38 + 14 * j) * (1 - .5 * age))
+        put(canvas, wheels[int(t * 14) % 10], x + side * .55 * fw, max(y - .78 * fh, .54 * size), pop(i, s.f(.05), s.f(.3)))
+        at = s.w / 2 - sum(steps) / 2
+        for j, (letter, step) in enumerate(zip(letters, steps)):
+            if letter is not None:
+                wave = max(0.0, math.sin(t * 6.5 - j * .7)) ** 3 if t > .7 else 0.0
+                put(canvas, letter, at + step / 2, y_title - .16 * px * wave, pop(i, s.f(.12 + .05 * j), s.f(.28)))
+            at += step
+
+    return [], draw
+
+
+def _laughs(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.08)
+    fw, fh, u = float(np.median(faces[:, 2])), float(np.median(faces[:, 3])), s.u
+    if s.person(s.n // 2, float(np.median(faces[:, 0])) / s.w) is None:
+        raise EffectUnavailable("nobody to cut out")
+    x0 = float(np.median(faces[:, 0]))
+    side = -1 if x0 > s.w / 2 else 1              # towards the emptier half, unless they would fly past another face
+    if any((x - x0) * side > 0 for x, *_ in s.neighbours()) and (x0 if side > 0 else s.w - x0) > 1.2 * fw:
+        side = -side
+    bands = [(max(4.0, .085 * fw), s.colour), (max(2.0, .03 * fw), _WHITE)]
+    flight, last = 1.05, TEMPLATES[s.job.template].dur_s - 1.0
+    shots = list(np.arange(0, last, .22))
+    goals = [.24 * s.h, .42 * s.h, .32 * s.h]
+    largest = min(1.25, .5 * s.h / (1.75 * fh))
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, (cx, cy, w, h) = i / float(s.rate), faces[i][:4]
+        person = s.person(i, cx / s.w)
+        if person is not None:
+            shape = Image.new("L", (s.w, s.h))
+            ImageDraw.Draw(shape).ellipse((cx - .74 * w, cy - 1.05 * h, cx + .74 * w, cy + .62 * h), fill=255)
+            mask = ImageChops.multiply(person, shape.filter(ImageFilter.GaussianBlur(2 * u)))
+            box = (int(max(0, cx - .8 * w)), int(max(0, cy - 1.12 * h)), int(min(s.w, cx + .8 * w)), int(min(s.h, cy + .7 * h)))
+            head = _cut_out(picture, mask, bands, box) if box[2] - box[0] > 8 and box[3] - box[1] > 8 else None
+            for j, at in reversed(list(enumerate(shots))):       # the first ones are nearest
+                age = (t - at) / flight
+                if head is None or not 0 <= age < 1:
+                    continue
+                mouth = (cx, cy + .3 * h)
+                away = age ** 1.35
+                far = (abs((s.w if side > 0 else 0) - mouth[0]) + .9 * fw)
+                x = mouth[0] + side * far * away
+                y = mouth[1] + (goals[j % 3] - mouth[1]) * math.sin(away * math.pi / 2)
+                # They only show once they have left the mouth, or they would sit on the teeth.
+                put(canvas, _faded(head, (age - .12) / .1), x, y, .12 + (largest - .12) * away, -side * 10 * math.sin(t * 9 + j * 1.3))
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
+
+    return [], draw
+
+
 _DRAWERS: dict[str, Callable[[_Scene], tuple[Keys, Draw]]] = {
     "bighead-track": _bighead, "person-popout": _popout, "question-head": _headzoom, "exclaim-head": _headzoom,
     "caption-bar": _bar, "caption-haha": _haha, "punch-in": _punch, "screen-shake": _shake, "speed-lines": _speed,
     "freeze-frame": _freeze, "speechless-dots": _dots, "fire-eyes": _fire, "kettle-steam": _kettle,
     "gloom-cloud": _cloud, "snot-bubble": _snot, "swirl-sky": _swirl, "giant-word": _giant,
+    "thinking-cloud": _thinking, "sound-burst": _burst, "brain-loading": _loading, "laugh-heads": _laughs,
 }
 
 

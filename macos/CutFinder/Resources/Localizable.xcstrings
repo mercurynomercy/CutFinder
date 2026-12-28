@@ -5321,6 +5321,171 @@
           }
         }
       }
+    },
+    "紫色思考云（花字用空格分成 2–3 个短词）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purple thinking cloud (2–3 short words)"
+          }
+        }
+      }
+    },
+    "魔性字喷涌（花字写 1–4 个字的拟声词）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sound words bursting out (a short sound word)"
+          }
+        }
+      }
+    },
+    "大脑启动中（花字就是大标题）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brain starting up (the caption is the title)"
+          }
+        }
+      }
+    },
+    "哈哈哈飞头": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flying laughing heads"
+          }
+        }
+      }
+    },
+    "苦想": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "thinking hard"
+          }
+        }
+      }
+    },
+    "等灵感": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "waiting for inspiration"
+          }
+        }
+      }
+    },
+    "接收信号": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "receiving a signal"
+          }
+        }
+      }
+    },
+    "嚼嚼嚼": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "munching"
+          }
+        }
+      }
+    },
+    "魔性重复": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "saying it over and over"
+          }
+        }
+      }
+    },
+    "碎碎念": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "muttering"
+          }
+        }
+      }
+    },
+    "反应不过来": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "slow to catch on"
+          }
+        }
+      }
+    },
+    "卡壳": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stuck for words"
+          }
+        }
+      }
+    },
+    "努力理解": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trying to understand"
+          }
+        }
+      }
+    },
+    "笑出声": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "laughing out loud"
+          }
+        }
+      }
+    },
+    "嘲笑": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "teasing"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

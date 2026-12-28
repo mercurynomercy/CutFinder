@@ -121,7 +121,7 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
 @needs_ffmpeg
 @pytest.mark.parametrize("template", ["bighead-track", "person-popout", "question-head", "exclaim-head", "freeze-frame",
                                       "speechless-dots", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
-                                      "swirl-sky"])
+                                      "swirl-sky", "thinking-cloud", "sound-burst", "brain-loading", "laugh-heads"])
 def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
     with pytest.raises(EffectUnavailable):
         _render(NobodyAnalyzer(), clip, template, tmp_path)
@@ -149,6 +149,33 @@ def test_a_cloud_is_lit_from_above_and_ends_softly() -> None:
     assert cloud[70, 120, 0] > cloud[170, 120, 0] + 60
     assert cloud[120, 120, 3] == 255 and cloud[0, :, 3].max() == 0
     assert ((cloud[120, :, 3] > 20) & (cloud[120, :, 3] < 235)).sum() > 8
+
+
+def _alpha(overlay: Path, at: float) -> Any:
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(at), "-i", str(overlay), "-frames:v", "1",
+                                   "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+    return np.frombuffer(raw, dtype="uint8").reshape(360, 640, 4)[..., 3]
+
+
+@needs_ffmpeg
+def test_the_thinking_cloud_stays_behind_the_face(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "thinking-cloud", tmp_path).overlay, 1.5)
+    assert alpha[110:165, 230:280].max() < 8          # the face
+    assert alpha[110:140, 160:185].min() > 200        # the cloud beside it
+
+
+@needs_ffmpeg
+def test_laughing_heads_fly_to_the_emptier_side_and_off_the_mouth(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "laugh-heads", tmp_path).overlay, .9)
+    assert alpha[60:200, 330:].max() > 200 and alpha[60:200, :180].max() == 0
+    assert alpha[155:170, 246:266].max() < 40
+
+
+@needs_ffmpeg
+def test_sound_words_must_be_short(clip: Path, tmp_path: Path) -> None:
+    job = RenderJob("k", clip, 1.0, "sound-burst", dict(TEMPLATES["sound-burst"].params), "这句话实在太长了", tmp_path)
+    with pytest.raises(EffectUnavailable):
+        FfmpegEffectRenderer(FakeAnalyzer()).render(job)
 
 
 def test_a_giant_word_is_split_into_pieces() -> None:

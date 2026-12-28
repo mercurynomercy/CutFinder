@@ -26,6 +26,8 @@ BUBBLE_POP_S = 2.1
 WORD_FIRST_S = .1
 WORD_LAST_S = .32
 GLOOM_BOLT_S = .95                       # it flickers a second time .2 s later
+BOLTS_S = (.7, 1.25, 1.9, 2.45)          # lightning around the thinking head
+BURST_STEP_S = .17                       # between two strings of sound words
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -103,6 +105,21 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              1.7, needs=("short_caption",), params={"color": "#FFFFFF"},
              sfx=_sfx(("Impacts & Crashes/Impact Knock.caf", WORD_FIRST_S, -4),
                       ("Impacts & Crashes/Impact Hit.caf", WORD_LAST_S, -6))),
+    Template("thinking-cloud", "紫色思考云（花字用空格分成 2–3 个短词）", "head", ("苦想", "等灵感", "接收信号"),
+             ("怎么说呢", "我在想", "想想", "灵感"), 3.0, needs=("face", "person_mask"),
+             params={"text": "让我想想", "color": "#8A5CE6"},
+             sfx=_sfx(("Motions & Transitions/Shimmer Motion.caf", 0, 4),
+                      *(("Motions & Transitions/Zap.caf", at, -12) for at in BOLTS_S))),
+    Template("sound-burst", "魔性字喷涌（花字写 1–4 个字的拟声词）", "head", ("嚼嚼嚼", "魔性重复", "碎碎念"),
+             ("噼里啪啦", "嗡嗡", "咔嚓", "嘎嘣脆"), 2.6, needs=("face", "short_caption"), params={"color": "#FF5C8A"},
+             sfx=_sfx(*(("Motions & Transitions/Cartoon Accent 16.caf", round(i * BURST_STEP_S, 2), -10) for i in range(12)))),
+    Template("brain-loading", "大脑启动中（花字就是大标题）", "head", ("反应不过来", "卡壳", "努力理解"),
+             ("反应过来", "等一下", "没听懂", "什么意思"), 2.6, needs=("face",),
+             params={"text": "大脑启动中", "color": "#2F9BFF"},
+             sfx=_sfx(("Motions & Transitions/Cartoon Accent 22.caf", .1, -12), ("Motions & Transitions/Clock Cartoon.caf", .5, -2))),
+    Template("laugh-heads", "哈哈哈飞头", "head", ("大笑", "笑出声", "嘲笑"), ("哈哈", "笑死", "太好笑"),
+             2.6, needs=("face", "person_mask"), copies_picture=True, params={"color": "#4AA8FF"},
+             sfx=_sfx(("People/Laugh Cartoon 3.caf", 0, -6), ("People/Laugh Cartoon 5.caf", 1.0, -10))),
 )}
 # Needs nothing from the picture, and is no longer than any template it stands in for.
 FALLBACK = "punch-in"
