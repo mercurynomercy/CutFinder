@@ -371,6 +371,13 @@ class SqliteRepository:
         return self.get_clip(row[0])
 
     @_locked
+    def find_by_path(self, path: str) -> Clip | None:
+        c = self._conn.cursor()
+        c.execute("SELECT id FROM clips WHERE library_path = ? OR source_path = ? LIMIT 1", (path, path))
+        row = c.fetchone()
+        return self.get_clip(row[0]) if row is not None else None
+
+    @_locked
     def set_library_path(self, clip_id: int, library_path: str) -> None:
         c = self._conn.cursor()
         c.execute("UPDATE clips SET library_path = ? WHERE id = ?", (library_path, clip_id))

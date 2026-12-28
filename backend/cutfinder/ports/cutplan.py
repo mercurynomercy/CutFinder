@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from ..domain.models import (
+    AssistEdit,
     ChatMessage,
     CutEvent,
     ClipBrief,
@@ -177,6 +178,12 @@ class CutSessionStore(Protocol):
 
     def get_target(self, session_id: int) -> FcpTarget | None:
         """Where in Final Cut Pro the session works, if that was set."""
+
+    def add_edit(self, session_id: int, edit: AssistEdit) -> None:
+        """Record a new version the assistant made."""
+
+    def get_edits(self, session_id: int) -> list[AssistEdit]:
+        """The session's versions, oldest first."""
 
     def effect_keys(self) -> set[str]:
         """Keys of every effect any session still uses."""

@@ -854,6 +854,9 @@ class _NoOpRepository(CatalogRepository):
     def find_by_fingerprint(self, fp: str) -> Clip | None:
         return None
 
+    def find_by_path(self, path: str) -> Clip | None:
+        return None
+
     def delete_clip(self, clip_id: int) -> None:
         pass
 

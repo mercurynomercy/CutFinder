@@ -140,6 +140,10 @@ class FakeCatalogRepository:
         cid = self._clip_by_fp.get(fp)
         return self._clips.get(cid) if cid is not None else None
 
+    def find_by_path(self, path: str) -> Clip | None:
+        """Return the clip stored at *path*, or ``None``."""
+        return next((c for c in self._clips.values() if path in (c.library_path, c.source_path)), None)
+
     def delete_clip(self, clip_id: int) -> None:
         """Remove a clip. (Protocol returns None; we track for assertions.)"""
         old = self._clips.pop(clip_id, None)

@@ -392,6 +392,10 @@ cutfinder/
   - **改特效**（`cutplan/fcp_edit.py`，纯函数）：只在导出的 XML 里加或删属于特效的元素（叠加层、音效、推镜关键帧），其余原样保留；叠加层放在同时段所有连接片段之上，音效放在之下。写入方式与粗剪导出共用 `fcpxml.py` 的 `connect_effect`/`add_zoom`，两边都写备注 `CutFinder 特效 <key>`。发回时只带这个项目和它用到的资源、去掉 `uid`，用新名字 `原名 · 助手 v2`（英文 `Assist`），所以原项目不会被替换。
   - **发回 FCP**（`FcpTool.send`）：先试 `fcptool xml import --into`（资源库没打开时）；报“permissions error”说明库在 FCP 里开着，就用 `open -g` 把 FCPXML 交给 FCP，`import-options` 写明资源库，不弹选择框、不抢到前台。随后再导出一次，确认新项目已在库里，并按“类型 + 名称”计数比对，少了的内容在回复里列出。
   - **粗剪直接进 FCP**（`pipeline/cut_export.py`）：对话可绑定资源库/事件（`cut_targets` 表，`PUT /api/cut/sessions/{id}/target`）；绑定后每次生成完自动发送，也可 `POST /api/cut/sessions/{id}/send` 手动再发，并把新项目记成当前项目。
+  - **执行指令**（`pipeline/assist_service.py`）：对话绑定了项目后，消息交给助手而不是导演（“重新生成粗剪…”仍走导演）。时间先用规则解析（`cutplan/assist_parse.py`），操作、点名的特效、花字由文本模型转成 JSON；再从时间线算出素材位置，取台词 + 抽帧，由视觉模型排出 3–4 个方案，依次渲染到成功为止，都不行就用不挑画面的特效兜底。点名的特效做不出来时直接说明，不换成别的。默认一段只加一个。用户调过色的片段不用复制画面的特效，缩放/移动/裁剪过的片段不用跟踪人脸的特效，也不加推镜。
+  - **“换一个”**：去掉上次加的，在同一段再选，已试过的不再用（`AssistEdit.rejected`）。每次修改记在 `cut_edits` 表。
+  - **版本**：默认在助手最新的版本上改；若别的版本在那之后又被改过，先问用哪个（`FcpTarget.known` 记录上次看到的修改时间）。
+  - **没入库的素材**（`adapters/footage_lines.py`）：先按路径、再按指纹查素材库；查不到就只截取用到的几秒转写，结果只在内存里缓存，不入库、不复制。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
 - **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。

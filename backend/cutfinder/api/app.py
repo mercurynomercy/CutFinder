@@ -252,12 +252,15 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer
     from cutfinder.adapters.fcp_library import FcpTool
     from cutfinder.adapters.openai_agent import OpenAIAgentClient
+    from cutfinder.adapters.footage_lines import CatalogFootageLines
+    from cutfinder.adapters.openai_assist import LLMAssistModel
     from cutfinder.adapters.openai_effects import LLMEffectPicker
     from cutfinder.adapters.sqlite_cutplan import SqliteCutSessionStore
     from cutfinder.adapters.sqlite_footage import CatalogFootageRetriever
     from cutfinder.cutplan.director import CutDirector
     from cutfinder.cutplan.prompts import message as cut_message
     from cutfinder.effects.library import EffectLibrary
+    from cutfinder.pipeline.assist_service import AssistService
     from cutfinder.pipeline.cut_export import CutExporter
     from cutfinder.pipeline.cutplan_service import CutPlanService
     from cutfinder.pipeline.effects_service import EffectsService
@@ -307,6 +310,17 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
         ui_language=prefs.ui_language, effects=effects, exporter=CutExporter(cut_store, effects, fcp),
+        assist=AssistService(
+            cut_store, fcp, effects,
+            LLMAssistModel(
+                OpenAIAgentClient(config),
+                OpenAIAgentClient(config, model=config.env.VISION_MODEL.strip() or prefs.vision_model),
+                prefs.ui_language,
+            ),
+            CatalogFootageLines(repository, _make_transcriber(None, segment=False),
+                                SileroSpeechDetector(threshold=prefs.vad_threshold)),
+            ui_language=prefs.ui_language,
+        ),
     )
 
     # When the work queue drains, unload the in-process models (whisper +
