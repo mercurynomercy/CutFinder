@@ -445,12 +445,12 @@
         }
       }
     },
-    "保存导演设置失败": {
+    "保存助手设置失败": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't save director settings"
+            "value": "Couldn't save Assistance Settings"
           }
         }
       }
@@ -1129,12 +1129,12 @@
         }
       }
     },
-    "导演设置已保存": {
+    "助手设置已保存": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Director settings saved"
+            "value": "Assistance Settings saved"
           }
         }
       }
@@ -2118,7 +2118,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Max times per shot list the director looks at B-roll frames (0 = unlimited). More looks mean a closer cut, but a slower one."
+            "value": "Max times per shot list the assistant looks at B-roll frames (0 = unlimited). More looks mean a closer cut, but a slower one."
           }
         }
       }
@@ -2465,16 +2465,6 @@
         }
       }
     },
-    "粗剪": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rough cut"
-          }
-        }
-      }
-    },
     "素材": {
       "localizations": {
         "en": {
@@ -2695,12 +2685,12 @@
         }
       }
     },
-    "读取导演设置失败": {
+    "读取助手设置失败": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't load director settings"
+            "value": "Couldn't load Assistance Settings"
           }
         }
       }
@@ -5468,12 +5458,12 @@
         }
       }
     },
-    "粗剪设置": {
+    "助手设置": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rough cut settings"
+            "value": "Assistance Settings"
           }
         }
       }

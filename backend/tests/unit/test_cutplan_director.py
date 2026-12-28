@@ -726,7 +726,7 @@ def test_run_day_falls_back_after_repeated_prose() -> None:
     assert llm.complete_calls == 1     # fell back to staged
     assert result.plan is not None
     # The prose rounds are surfaced (not invisible) so the UI shows why it bailed.
-    assert any("直接回了文字" in p and "嗯" in p for p in progress_log)
+    assert any("助手未用工具、直接回了文字" in p and "嗯" in p for p in progress_log)
 
 
 def test_fallback_reuses_inspect_findings() -> None:
@@ -1020,7 +1020,7 @@ def test_progress_log_english_on_fallback() -> None:
     progress_log: list[str] = []
     director.generate(RoughCutRequest(date_from="2026-04-25"), [], "go", on_progress=progress_log.append)
     # English prose reply line should appear.
-    assert any("director replied in text" in p.lower() for p in progress_log) or \
+    assert any("assistant replied in text" in p.lower() for p in progress_log) or \
         any("no valid shots" in p.lower() for p in progress_log)
 
 

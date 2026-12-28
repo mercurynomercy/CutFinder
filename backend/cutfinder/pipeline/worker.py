@@ -969,7 +969,7 @@ class WorkerQueue:
         Returns ``(success, error)`` — counters are updated by the caller.
         """
         session_id, user_text, request = payload
-        logger.info("▶ Rough-cut turn for session #%s", session_id)
+        logger.info("▶ Cut Assistance turn for session #%s", session_id)
         self._emit({"type": "cutplan_started", "session_id": session_id})
         try:
             result = (
@@ -979,13 +979,13 @@ class WorkerQueue:
                 if self._cutplan_service else None
             )
             has_plan = bool(result and result.plan is not None)
-            logger.info("✓ Rough-cut turn done for session #%s", session_id)
+            logger.info("✓ Cut Assistance turn done for session #%s", session_id)
             self._emit({
                 "type": "cutplan_done", "session_id": session_id, "has_plan": has_plan,
             })
             return True, None
         except Exception as exc:  # noqa: BLE001 — error isolation
-            logger.error("✗ Rough-cut turn failed for session #%s: %s", session_id, exc)
+            logger.error("✗ Cut Assistance turn failed for session #%s: %s", session_id, exc)
             self._emit({
                 "type": "cutplan_error", "session_id": session_id, "error": str(exc),
             })

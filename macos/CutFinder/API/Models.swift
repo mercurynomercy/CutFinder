@@ -113,7 +113,7 @@ nonisolated struct JobItem: Codable, Identifiable, Hashable, Sendable {
         case "reanalyze": String(localized: "重新分析")
         case "keyframes": String(localized: "关键帧")
         case "subtitle": String(localized: "字幕")
-        case "cutplan": String(localized: "粗剪")
+        case "cutplan": String(localized: "剪辑助手")
         case "cover": String(localized: "封面")
         default: kind ?? "—"
         }

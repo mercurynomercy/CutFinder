@@ -59,7 +59,7 @@ def _build_router(ctx: Any) -> Any:
 
     def _store() -> Any:
         if getattr(ctx, "cut_store", None) is None:
-            raise HTTPException(status_code=503, detail="Rough-cut sessions not available")
+            raise HTTPException(status_code=503, detail="Cut Assistance is not available")
         return ctx.cut_store
 
     def _pictures_dir(session_id: int) -> Path | None:
