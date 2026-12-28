@@ -27,6 +27,7 @@ from ..domain.models import CutPlan, Shot
 
 FCPXML_VERSION = "1.11"
 _STILL_DEFAULT_S = 3.0
+_MUTE = "-96dB"          # the bottom of Final Cut Pro's volume range
 
 _NTSC = 1001
 _STANDARD_RATES = [
@@ -350,14 +351,15 @@ def build_fcpxml(
         attrs |= {"format": formats[(info.width, info.height, info.rate, info.color_space)],
                   "start": _time(start), "duration": _time(length * seq_frame),
                   "tcFormat": "DF" if info.drop_frame else "NDF"}
-        if lane:
-            attrs["srcEnable"] = "video"  # picture only: the A-roll audio carries on
         element = ET.SubElement(parent, "asset-clip", attrs)
         if info.rate != seq_rate:
             # Keep real-time speed: sample frames instead of retiming the clip.
             conform = ET.SubElement(element, "conform-rate", scaleEnabled="0")
             if info.rate in _SRC_FRAME_RATES:
                 conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+        if lane and info.audio_channels:
+            # The A-roll audio carries on. Final Cut Pro 13 ignores srcEnable="video".
+            ET.SubElement(element, "adjust-volume", amount=_MUTE)
         return element, start
 
     offset = Fraction(0)
