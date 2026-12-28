@@ -61,6 +61,7 @@ class LibraryContext:
         self.worker_queue: Any = None
         self.cut_store: Any = None  # rough-cut director sessions (§3.15)
         self.effects: Any = None  # comic effects of the rough cuts
+        self.fcp: Any = None  # reads Final Cut Pro libraries
 
     @property
     def thumbnail_root(self) -> Optional[str]:
@@ -249,6 +250,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     # retriever, and may live-inspect B-roll frames via the vision model.
     from cutfinder.adapters.broll_inspector import CatalogBrollInspector
     from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer
+    from cutfinder.adapters.fcp_library import FcpTool
     from cutfinder.adapters.openai_agent import OpenAIAgentClient
     from cutfinder.adapters.openai_effects import LLMEffectPicker
     from cutfinder.adapters.sqlite_cutplan import SqliteCutSessionStore
@@ -332,6 +334,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     ctx.worker_queue = worker_queue
     ctx.cut_store = cut_store
     ctx.effects = effects
+    ctx.fcp = FcpTool(prefs.ui_language)
     ctx.prefs = config.prefs  # per-library prefs (incl. ui_language) for route access
 
 
@@ -397,6 +400,7 @@ def create_app(
     # ── Routers ─────────────────────────────────────────────────────
     from cutfinder.api.cut_routes import _build_router as cut_router
     from cutfinder.api.effect_routes import _build_router as effect_router
+    from cutfinder.api.fcp_routes import _build_router as fcp_router
     from cutfinder.api.library_routes import _build_router as library_router
     from cutfinder.api.routes import _build_router as main_router
     from cutfinder.api.settings_routes import _build_router as settings_router
@@ -426,6 +430,7 @@ def create_app(
     app.include_router(library_router(ctx, rebind_library))
     app.include_router(cut_router(ctx))
     app.include_router(effect_router(ctx))
+    app.include_router(fcp_router(ctx))
 
     # ── Startup / shutdown — start/stop the worker queue ────────────
     @app.on_event("startup")

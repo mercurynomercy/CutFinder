@@ -386,6 +386,8 @@ cutfinder/
     - 缺预览时可以按需制作：`EffectsService.make_preview` 从当前素材库均匀挑最多 12 条视频（先 A-roll）依次试，用同一个渲染器出图；都不满足限制就返回原因。
   - **产物**：`<library>/<date>/effects/<clip>/{applied.json,overlays,previews}`，按内容哈希复用。没有对话再用的会清理；导出过的（`exported_at`）保留，因为 FCP 工程按路径链接它们。
   - **音效**只按路径引用 Final Cut Pro 自带文件，缺失就跳过并在发送后提示。
+- **剪辑助手**（在 Final Cut Pro 项目上直接改特效；FCP 项目是唯一依据，不看分镜表）：
+  - **读资源库**（`adapters/fcp_library.py`，需要 Final Cut Pro 13）：资源库在 FCP 里打开时 `fcptool` 拒绝读写，所以先把数据库（SQLite 在线备份，只读打开）复制到临时目录，`Original Media` 用符号链接指回原文件，再对副本运行 `fcptool xml export`。原资源库不会被写。`POST /api/fcp/projects` 列出事件和项目。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。
 - **逐次生成参数**：`cut_director_mode`、`cut_max_tool_rounds`、`cut_critic_enabled`、`cut_vision_budget` 从全局设置页移到初剪页面「初剪设置」弹窗。
 - **token 上限**：`cut_lean_token_budget`（agent，默认 200000）/ `cut_staged_token_budget`（staged 及 agent 的回落路径，默认 200000），按真实 token 计。
