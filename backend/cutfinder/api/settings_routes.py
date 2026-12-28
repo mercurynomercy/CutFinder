@@ -69,7 +69,7 @@ def _build_router(
 
         # Merge machine-global keys into the prefs view; mask the secret key.
         prefs = {
-            **config.prefs.model_dump(),
+            **config.prefs.model_dump(exclude={"cut_limits_default_off"}),
             "OPENAI_BASE_URL": config.env.OPENAI_BASE_URL,
             "OPENAI_API_KEY": _MASKED if config.env.OPENAI_API_KEY else "",
             "TEXT_MODEL": config.env.TEXT_MODEL,

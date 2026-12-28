@@ -241,6 +241,19 @@ class TestGlobalPrefs:
         assert prefs.vocal_separation is True
         assert prefs.keyframe_auto is False
 
+    def test_old_default_limits_become_unlimited_once(self, global_file: Path, tmp_path: Path) -> None:
+        import json as _json
+
+        from cutfinder.config import load_config, save_prefs
+
+        file = tmp_path / ".cutfinder" / "config.json"
+        file.parent.mkdir()
+        file.write_text(_json.dumps({"library_path": str(tmp_path), "cut_max_tool_rounds": 24, "cut_vision_budget": 6}))
+        prefs = load_config(tmp_path).prefs
+        assert (prefs.cut_max_tool_rounds, prefs.cut_vision_budget) == (0, 6)  # 6 was chosen, 24 was the default
+        save_prefs(prefs.model_copy(update={"cut_max_tool_rounds": 24}), tmp_path)
+        assert load_config(tmp_path).prefs.cut_max_tool_rounds == 24           # now it is a choice
+
     def test_resolve_env_prefers_global_over_env(
         self, global_file: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

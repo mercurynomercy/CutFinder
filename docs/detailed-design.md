@@ -356,7 +356,7 @@ cutfinder/
       def count_tokens(self, messages) -> int | None: ...           # token 计数（按真实分词器）
   ```
 - **in/out 时间码来源**：**A-roll 主线** in/out = 所选 transcript segment 的边界（让 LLM 按 segment 序号选段，映射回 `start_s/end_s`）；**B-roll 插空**优先用已有关键帧切点，没有则取默认窗口，必要时 `inspect_broll` 抽帧确认。
-- **护栏**：最大工具轮数 `cut_max_tool_rounds`（默认 24）；时长校验 `sum(out_s-in_s)` ∈ `[target_min_s, target_max_s]`，超/欠回灌一轮；视觉调用预算 `cut_vision_budget`（默认 30，设 0 = 不限）。时长累计与区间校验全走代码。
+- **护栏**：最大工具轮数 `cut_max_tool_rounds`（默认 0 = 不限；不限时连续几轮没有新内容就催促收口，仍不收口则回落）；时长校验 `sum(out_s-in_s)` ∈ `[target_min_s, target_max_s]`，超/欠回灌一轮；视觉调用预算 `cut_vision_budget`（默认 0 = 不限）。时长累计与区间校验全走代码。
 - **纯逻辑格式化**（`cutplan/format.py`，无 IO）：按章节（=拍摄日期）分组输出 Markdown 分镜表。
 - **B-roll 盖口播 / 单独成段**（`cutplan/cover.py`，纯函数）：模型对每个 B-roll 给 `placement`（`cover`/`standalone`）和 `cover_at_s`（A-roll 片段内时间）；分镜表里 cover 紧跟它起始所在的 A-roll 镜头。Python 强制：连续的同日 A-roll 为一段，首个 cover 前先露出说话人 2 秒；cover 互不重叠、不跨日期、可跨段内接缝；放不下时依次后移/截短、前移（下限 2 秒，原本更短则按原长），仍放不下就改为紧接该段之后的单独镜头（不静默丢素材）。cover 不计总时长。双机位：覆盖时刻 B 正在录制时按内嵌 `capture_time`（录制开始时刻，整秒精度，不校正相机钟差）对齐 B 的 in 点。旧方案缺省 `standalone`。
 - **FCPXML 导出**（`cutplan/fcpxml.py`，纯函数：CutPlan + ffprobe 数据 → FCPXML 1.11）：仅硬切，`standalone` 镜头按分镜表顺序放在主故事情节，`cover` 镜头是所属 A-roll 片段的连接片段（`lane="1"`、`srcEnable="video"` 静音，offset 用父片段的源时间；spine 与连接片段的 offset、所有 duration 都对齐**序列**帧格，即使父片段帧率不同；clip 的 start 与章节标记对齐该片段自身帧格。此规则经 Final Cut Pro 导入验证），每章首镜头打章节标记；项目名 = 会话标题 + 生成时间。时间全部用有理数并对齐整帧、限制在素材时长内；起始时间码按时间码轨自身帧率换算（含丢帧；DJI 50p 素材按 25 fps 计时间码）。序列分辨率/帧率取占镜头时长最多的格式，其他帧率的镜头抽帧适配而不变速。照片按静帧处理。任一素材缺失即整体报错并列出文件名；源文件只读。
@@ -622,8 +622,8 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
 | `cut_director_mode` | JSON(初剪页弹窗) | `agent` | 初剪 Agent 生成模式：`agent`=按天 scoped 工具环 / `staged`=每天一次纯 JSON |
-| `cut_max_tool_rounds` | JSON(初剪页弹窗) | `24` | 初剪 Agent 单天工具调用环最大轮数（仅 agent 模式）|
-| `cut_vision_budget` | JSON(初剪页弹窗) | `30` | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
+| `cut_max_tool_rounds` | JSON(初剪页弹窗) | `0`（不限） | 初剪 Agent 单天工具调用环最大轮数（仅 agent 模式）|
+| `cut_vision_budget` | JSON(初剪页弹窗) | `0`（不限） | 初剪 Agent inspect_broll 调用上限；0 = 不限（由机器性能决定）|
 | `cut_critic_enabled` | JSON(初剪页弹窗) | `true` | 初剪 Agent 审片复检开关：拼好后跑一轮 critic 评主观质量 |
 | `cut_effects_enabled` | JSON(初剪页弹窗) | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
 | `cut_lean_token_budget` | JSON(初剪页弹窗) | `200000` | 初剪 **agent** 模式单日素材目录 token 上限（精简版上下文）；范围 1000–200000 |

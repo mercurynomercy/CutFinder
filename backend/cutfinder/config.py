@@ -291,12 +291,16 @@ class Prefs(BaseModel, frozen=True):
     # per-day fall back to staged JSON when it doesn't converge); "staged" is the
     # original one-structured-JSON-call-per-date path. See task 26.
     cut_director_mode: Literal["agent", "staged"] = "agent"
-    # Max tool-calling rounds before the loop force-finalizes the current draft.
-    cut_max_tool_rounds: int = Field(default=24, ge=1, le=200)
+    # Max tool-calling rounds per day before the loop force-finalizes; 0 = unlimited
+    # (the day then ends when the model stops learning anything new).
+    cut_max_tool_rounds: int = Field(default=0, ge=0, le=200)
     # Max live inspect_broll (vision model) calls per generation; 0 = unlimited.
     # Tunable because live frame inspection adds latency — weak machines should
     # cap it, strong machines can open it up.
-    cut_vision_budget: int = Field(default=30, ge=0)
+    cut_vision_budget: int = Field(default=0, ge=0)
+    # Written with every save. A file without it still holds the old defaults (24 / 30),
+    # which load_config() takes as "not chosen".
+    cut_limits_default_off: bool = True
     # Default aspect ratio when the user doesn't state one in chat.
     cut_default_aspect_ratio: str = "16:9"
     # On by default: after assembling the plan, run one extra critic LLM pass
@@ -410,6 +414,11 @@ def load_config(library_path: str | Path) -> AppConfig:
     # Overlay machine-global pref overrides (whisper model + toggles) so one
     # value applies across all libraries; they win over the per-library file.
     prefs_dict.update(load_global_prefs())
+
+    if "cut_limits_default_off" not in prefs_dict:
+        for name, old_default in (("cut_max_tool_rounds", 24), ("cut_vision_budget", 30)):
+            if prefs_dict.get(name) == old_default:
+                del prefs_dict[name]
 
     prefs = Prefs(**prefs_dict)
 

@@ -185,8 +185,8 @@ Qwen4 生成「简介+标签」(OpenAI 兼容服务端)  │
 | `vocal_separation` | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离 |
 | `subtitle_default_formats` | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `cut_director_mode` | `agent` | 初剪 Agent（见 §7）生成模式：`agent`=按天 scoped 工具环 / `staged`=每天一次纯 JSON |
-| `cut_max_tool_rounds` | `24`（上限 200） | Agent 模式单天工具调用环最大轮数护栏；初剪页「初剪设置」弹窗可调 |
-| `cut_vision_budget` | `30`（0=不限） | Agent 单次生成内视觉确认调用上限；弱机宜限、强机可放开 |
+| `cut_max_tool_rounds` | `0`（不限；可设 1–200） | Agent 模式单天工具调用环最大轮数护栏；初剪页「初剪设置」弹窗可调 |
+| `cut_vision_budget` | `0`（不限） | Agent 单次生成内视觉确认调用上限；弱机宜限、强机可放开 |
 | `cut_critic_enabled` | `true` | 初剪审片复检：拼好后跑一轮 critic LLM 评主观质量并对点名日期重做 |
 | `cut_effects_enabled` | `true` | 初剪综艺特效总开关：关掉后不再生成，导出也不带特效 |
 | `cut_lean_token_budget` | `200000`（范围 1000–200000） | Agent 模式单日素材目录 token 上限（精简版上下文，台词按需取）；按真实 token 计 |

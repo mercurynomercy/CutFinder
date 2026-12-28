@@ -25,10 +25,10 @@ struct CutplanSettingsSheet: View {
                         }
                         hint(String(localized: "Agent：每个拍摄日期跑一个 scoped 工具环（更精细，收不了口时自动回落到快速模式）。快速：每天一次结构化补全（更快、更糙）。"))
                         if prefs.cut_director_mode == "agent" {
-                            Stepper(value: $prefs.cut_max_tool_rounds, in: 1...200) {
-                                LabeledContent("单天最多工具轮数", value: "\(prefs.cut_max_tool_rounds)")
+                            Stepper(value: $prefs.cut_max_tool_rounds, in: 0...200) {
+                                LabeledContent("单天最多工具轮数", value: prefs.cut_max_tool_rounds == 0 ? String(localized: "不限") : "\(prefs.cut_max_tool_rounds)")
                             }
-                            hint(String(localized: "单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数。越大越有余地深挖、但更慢。"))
+                            hint(String(localized: "单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数（0 = 不限，模型不再查到新内容时收口）。"))
                             Stepper(value: $prefs.cut_lean_token_budget, in: 1000...200_000, step: 1000) {
                                 LabeledContent("单日素材目录上限（token）", value: "\(prefs.cut_lean_token_budget)")
                             }
