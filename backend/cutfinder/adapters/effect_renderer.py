@@ -35,6 +35,7 @@ from ..effects.catalog import (
     DOTS,
     GLOOM_BOLT_S,
     STRIKE_S,
+    SWEAT_S,
     TEMPLATES,
     WORD_FIRST_S,
     WORD_LAST_S,
@@ -202,27 +203,35 @@ def smooth_faces(rows: list[list[tuple[float, ...]]], sigma: float) -> Any:
     return track
 
 
-def dot_row(head_x: float, head_w: float, width: float, count: int = DOTS) -> tuple[list[float], float]:
-    """Where the "。。。。。。" dots go: (centre x of each in order of appearance, diameter).
+Box = tuple[float, float, float, float]
 
-    The head keeps its own place in the row, so the dots grow outwards from it to
-    both sides. They are head-sized unless the frame is too narrow for that.
+
+def dot_row(head: Box, others: list[Box], width: float, height: float, count: int = DOTS) -> tuple[list[float], float, float]:
+    """Where the small heads that stand for "……" go: (centre x of each from left to right, their y, their width).
+
+    Half of them on each side of *head* (centre x, y, w, h; y down), evenly spaced at the height of
+    the face. They move up or down and shrink a little when that hides fewer of the *others*.
     """
-    gap = 1.2
-    left, right = max(0.0, head_x - head_w * .6), max(0.0, width - head_x - head_w * .6)
-    size = head_w
-    while size > 4 and int(left / (size * gap)) + int(right / (size * gap)) < count:
-        size *= .95
-    room = {-1: int(left / (size * gap)), 1: int(right / (size * gap))}
-    used = {-1: 0, 1: 0}
-    out: list[float] = []
-    side = 1 if right >= left else -1
-    while len(out) < count and (used[1] < room[1] or used[-1] < room[-1]):
-        if used[side] < room[side]:
-            used[side] += 1
-            out.append(head_x + side * (head_w * .6 + size * gap * (used[side] - .5)))
-        side = -side
-    return out, size
+    x, y, w, h = head
+    best: tuple[float, list[float], float, float] | None = None
+    for smaller, size in enumerate((.52 * w, .44 * w, .36 * w)):
+        gap = 1.32 * size
+        near = .86 * w + .5 * size                                  # past the hair
+        spots = sorted(x + side * (near + j * gap) for side in (-1, 1) for j in range(count // 2))
+        if spots[0] < .7 * size or spots[-1] > width - .7 * size:
+            continue
+        for moved, off in enumerate((.1, -.2, .4, -.5, -.8)):
+            row = y + off * h
+            if not size < row < height - size:
+                continue
+            hidden = sum(abs(o[0] - at) < .5 * (o[2] + size) and abs(o[1] - row) < .5 * o[3] + .7 * size
+                         for o in others for at in spots)
+            cost = 10 * hidden + smaller + .5 * moved
+            if best is None or cost < best[0]:
+                best = cost, spots, row, size
+    if best is None:
+        raise EffectUnavailable("no room for the dots")
+    return best[1:]
 
 
 # ── one effect on one moment ─────────────────────────────────────
@@ -568,27 +577,83 @@ def _freeze(s: _Scene) -> tuple[Keys, Draw]:
     return [], draw
 
 
+def _small_head(s: _Scene, i: int, picture: Image.Image, face: Any, bands: list[tuple[float, Colour]]) -> Image.Image | None:
+    """The person's own head in frame *i*, cut out with an outline, without the shoulders."""
+    cx, cy, w, h = face[:4]
+    person = s.person(i, cx / s.w)
+    if person is None:
+        return None
+    shape = Image.new("L", (s.w, s.h))
+    ImageDraw.Draw(shape).ellipse((cx - .74 * w, cy - 1.05 * h, cx + .74 * w, cy + .62 * h), fill=255)
+    mask = ImageChops.multiply(person, shape.filter(ImageFilter.GaussianBlur(2 * s.u)))
+    box = (int(max(0, cx - .8 * w)), int(max(0, cy - 1.12 * h)), int(min(s.w, cx + .8 * w)), int(min(s.h, cy + .7 * h)))
+    return _cut_out(picture, mask, bands, box) if box[2] - box[0] > 8 and box[3] - box[1] > 8 else None
+
+
 def _dots(s: _Scene) -> tuple[Keys, Draw]:
-    faces = s.need_faces(.05)
-    middle = float(np.median(faces[:, 0]))
-    spots, size = dot_row(middle, float(np.median(faces[:, 2])) * 1.35, s.w)
-    if len(spots) < DOTS or size < 24 * s.u:
-        raise EffectUnavailable("no room for the dots")
-    big = 256                                    # drawn large, then scaled down: smooth edges
-    grid = np.arange(big) / (big / 2) - 1 + 1 / big
-    xs, ys = np.meshgrid(grid, grid)
-    light = np.clip(1.12 - .5 * np.hypot(xs + .35, ys + .45), .55, 1.25)[..., None]
-    ball = np.clip(np.array(s.colour[:3]) * light + 14, 0, 255)
-    alpha = np.clip((1 - np.hypot(xs, ys)) * big / 5, 0, 1) * 247
-    dot = Image.fromarray(np.dstack([ball, alpha]).astype("uint8")).resize(
-        (round(size), round(size)), Image.Resampling.LANCZOS)
+    faces = s.need_faces(.08)
+    x, y, fw, fh = (float(v) for v in np.median(faces, axis=0)[:4])
+    if s.person(s.n // 2, x / s.w) is None:
+        raise EffectUnavailable("nobody to cut out")
+    sway = gaussian_filter1d(faces[:, 0] - x, s.f(.3)), gaussian_filter1d(faces[:, 1] - y, s.f(.3))
+    # The row moves with the person, so what counts is where the others are seen from there.
+    others = [(ox * s.w - sway[0][i], (1 - oy) * s.h - sway[1][i], ow * s.w, oh * s.h)
+              for i in range(0, s.n, 5) for ox, oy, ow, oh, *_ in s._rows[i]]
+    spots, row, size = dot_row((x, y, fw, fh), [o for o in others if abs(o[0] - x) > .8 * fw], s.w, s.h)
+    scale = size / (1.48 * fw)                                   # the cut-out is that much wider than the face
+    bands = [(max(3.0, .06 * size) / scale, s.colour)]
+    last: list[Image.Image] = []
 
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
-        dx, y = faces[i][0] - middle, faces[i][1] - faces[i][3] * .12   # the head's centre, hair included
-        for j, x in enumerate(spots):
-            put(canvas, dot, x + dx, y, pop(i, s.f(DOT_FIRST_S + j * DOT_STEP_S), s.f(.22)))
+        head = _small_head(s, i, picture, faces[i], bands) or (last[0] if last else None)
+        if head is None:
+            return
+        last[:] = [head]
+        small = head.resize((max(1, round(head.width * scale)), max(1, round(head.height * scale))), Image.Resampling.LANCZOS)
+        for j, at in enumerate(spots):
+            put(canvas, small, at + sway[0][i], row + sway[1][i], pop(i, s.f(DOT_FIRST_S + j * DOT_STEP_S), s.f(.16)))
 
     return [], draw
+
+
+def _sweat(s: _Scene) -> tuple[Keys, Draw]:
+    marks = s.marks(.08)
+    x, y, fw, fh = (float(v) for v in np.median(marks, axis=0)[:4])
+    zoom, last = 1.12, s.n - 1
+    # The picture creeps in on the face, which stays where it is, and cuts back at the end.
+    keys: Keys = [(0, 1.0, 0.0, 0.0), (last - 1, zoom, (x - s.w / 2) * (1 - zoom), (s.h / 2 - y) * (1 - zoom)),
+                  (last, 1.0, 0.0, 0.0)]
+    w, h = round(.21 * fw * zoom), round(.33 * fw * zoom)
+    # A glossy drop: how far inside each point is gives the shading, dark at the rim and lit from below.
+    k = 3
+    ys, xs = np.mgrid[0:h * k, 0:w * k].astype("float32")
+    down, across = (ys + .5) / (h * k), (xs + .5) / (w * k) * 2 - 1
+    turn = np.arccos(np.clip(1 - 2 * down, -1, 1))
+    half = np.maximum(1e-3, .97 * np.sin(turn) * np.sin(turn / 2) ** 1.25 / .79)
+    inside = np.clip((half - np.abs(across)) * w * k / 2 + .5, 0, 1)
+    depth = np.sqrt(np.clip(1 - (across / half) ** 2, 0, 1)) * np.sqrt(np.clip(1 - np.clip((down - .66) / .34, 0, 1) ** 2, 0, 1))
+    pale = np.array(_tint(s.colour, .72)[:3], dtype="float32")
+    dark = np.array(_tint(s.colour, -.42)[:3], dtype="float32")
+    middle = np.array(s.colour[:3], dtype="float32")
+    glow = np.clip(np.exp(-((across / .75) ** 2 + ((down - .8) / .17) ** 2)) * 1.1, 0, 1)[..., None]
+    rgb = dark + (middle - dark) * np.clip(depth * 1.5, 0, 1)[..., None]
+    rgb = rgb + (pale - rgb) * glow * .75
+    shine = np.exp(-(((across + .34) / .17) ** 2 + ((down - .58) / .12) ** 2) ** 2)[..., None]
+    rgb = rgb + (255 - rgb) * shine * .92
+    drop = Image.fromarray(np.dstack([rgb, inside * 242]).clip(0, 255).astype("uint8")).resize((w, h), Image.Resampling.LANCZOS)
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, m = i / float(s.rate), marks[i]
+        scale = interpolate(keys, i)[0]
+        lean = math.atan2(m[7] - m[5], m[6] - m[4])
+        grown = pop(i, s.f(SWEAT_S), s.f(.3))
+        slid = min(1.0, max(0.0, (t - SWEAT_S - .75) / 1.1))
+        out, up = .47 * fw, (.5 - .3 * slid * slid * (3 - 2 * slid)) * fh              # it hangs, then slides
+        px = m[0] + math.cos(lean) * out + math.sin(lean) * up
+        py = m[1] + math.sin(lean) * out - math.cos(lean) * up
+        put(canvas, drop, x + (px - x) * scale, y + (py - y) * scale, grown * scale / zoom, -math.degrees(lean))
+
+    return keys, draw
 
 
 def _tint(colour: Colour, light: float, turn: float = 0.0) -> Colour:
@@ -1246,7 +1311,7 @@ def _loading(s: _Scene) -> tuple[Keys, Draw]:
 
 def _laughs(s: _Scene) -> tuple[Keys, Draw]:
     faces = s.need_faces(.08)
-    fw, fh, u = float(np.median(faces[:, 2])), float(np.median(faces[:, 3])), s.u
+    fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
     if s.person(s.n // 2, float(np.median(faces[:, 0])) / s.w) is None:
         raise EffectUnavailable("nobody to cut out")
     x0 = float(np.median(faces[:, 0]))
@@ -1261,25 +1326,19 @@ def _laughs(s: _Scene) -> tuple[Keys, Draw]:
     text, y_text = s.caption(_YELLOW), s.caption_y()
 
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
-        t, (cx, cy, w, h) = i / float(s.rate), faces[i][:4]
-        person = s.person(i, cx / s.w)
-        if person is not None:
-            shape = Image.new("L", (s.w, s.h))
-            ImageDraw.Draw(shape).ellipse((cx - .74 * w, cy - 1.05 * h, cx + .74 * w, cy + .62 * h), fill=255)
-            mask = ImageChops.multiply(person, shape.filter(ImageFilter.GaussianBlur(2 * u)))
-            box = (int(max(0, cx - .8 * w)), int(max(0, cy - 1.12 * h)), int(min(s.w, cx + .8 * w)), int(min(s.h, cy + .7 * h)))
-            head = _cut_out(picture, mask, bands, box) if box[2] - box[0] > 8 and box[3] - box[1] > 8 else None
-            for j, at in reversed(list(enumerate(shots))):       # the first ones are nearest
-                age = (t - at) / flight
-                if head is None or not 0 <= age < 1:
-                    continue
-                mouth = (cx, cy + .3 * h)
-                away = age ** 1.35
-                far = (abs((s.w if side > 0 else 0) - mouth[0]) + .9 * fw)
-                x = mouth[0] + side * far * away
-                y = mouth[1] + (goals[j % 3] - mouth[1]) * math.sin(away * math.pi / 2)
-                # They only show once they have left the mouth, or they would sit on the teeth.
-                put(canvas, _faded(head, (age - .12) / .1), x, y, .12 + (largest - .12) * away, -side * 10 * math.sin(t * 9 + j * 1.3))
+        t, (cx, cy, _, h) = i / float(s.rate), faces[i][:4]
+        head = _small_head(s, i, picture, faces[i], bands)
+        for j, at in reversed(list(enumerate(shots))):       # the first ones are nearest
+            age = (t - at) / flight
+            if head is None or not 0 <= age < 1:
+                continue
+            mouth = (cx, cy + .3 * h)
+            away = age ** 1.35
+            far = (abs((s.w if side > 0 else 0) - mouth[0]) + .9 * fw)
+            x = mouth[0] + side * far * away
+            y = mouth[1] + (goals[j % 3] - mouth[1]) * math.sin(away * math.pi / 2)
+            # They only show once they have left the mouth, or they would sit on the teeth.
+            put(canvas, _faded(head, (age - .12) / .1), x, y, .12 + (largest - .12) * away, -side * 10 * math.sin(t * 9 + j * 1.3))
         if text:
             put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
 
@@ -1626,7 +1685,7 @@ def _theater(s: _Scene) -> tuple[Keys, Draw]:
 _DRAWERS: dict[str, Callable[[_Scene], tuple[Keys, Draw]]] = {
     "bighead-track": _bighead, "person-popout": _popout, "question-head": _headzoom, "exclaim-head": _headzoom,
     "caption-bar": _bar, "caption-haha": _haha, "punch-in": _punch, "screen-shake": _shake, "speed-lines": _speed,
-    "freeze-frame": _freeze, "speechless-dots": _dots, "fire-eyes": _fire, "kettle-steam": _kettle,
+    "freeze-frame": _freeze, "speechless-dots": _dots, "sweat-drop": _sweat, "fire-eyes": _fire, "kettle-steam": _kettle,
     "gloom-cloud": _cloud, "snot-bubble": _snot, "swirl-sky": _swirl, "giant-word": _giant,
     "thinking-cloud": _thinking, "sound-burst": _burst, "brain-loading": _loading, "laugh-heads": _laughs,
     "tear-falls": _tears, "sparkle-eyes": _sparkle, "electric-aura": _aura, "thunder-hair": _thunder,

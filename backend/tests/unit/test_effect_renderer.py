@@ -27,19 +27,20 @@ from cutfinder.effects.catalog import DOTS, TEMPLATES
 from cutfinder.ports.effects import EffectUnavailable, RenderJob
 
 
-def test_dots_grow_outwards_from_the_head() -> None:
-    spots, size = dot_row(960, 120, 1920)
-    assert (len(spots), size) == (DOTS, 120)
-    assert [s > 960 for s in spots] == [True, False, True, False, True]
-    assert sorted(abs(s - 960) for s in spots)[0] > 120                       # none on the head
-    assert np.diff(sorted([*spots, 960])).max() <= 120 * 1.3                   # an even row
+def test_the_small_heads_stand_three_on_each_side_in_an_even_row() -> None:
+    spots, row, size = dot_row((960, 500, 200, 200), [], 1920, 1080)
+    assert len(spots) == DOTS == 6 and spots == sorted(spots)
+    assert [s > 960 for s in spots] == [False] * 3 + [True] * 3
+    assert min(abs(s - 960) for s in spots) - size / 2 > 100                    # none on the person's own head
+    assert np.diff(spots[:3]) == pytest.approx(np.diff(spots[3:])) and 400 < row < 600
 
 
-@pytest.mark.parametrize(("head_x", "head_w"), [(150, 200), (1800, 200), (960, 900), (540, 500)])
-def test_dots_stay_in_the_frame_and_off_the_head(head_x: float, head_w: float) -> None:
-    spots, size = dot_row(head_x, head_w, 1920)
-    assert len(spots) == DOTS
-    assert all(size / 2 <= s <= 1920 - size / 2 and abs(s - head_x) > head_w / 2 for s in spots)
+def test_the_small_heads_avoid_other_faces_and_need_room() -> None:
+    friend = (1300, 520, 120, 120)
+    spots, row, size = dot_row((960, 500, 200, 200), [friend], 1920, 1080)
+    assert all(abs(s - 1300) > 60 or abs(row - 520) > 60 + size / 2 for s in spots)
+    with pytest.raises(EffectUnavailable):
+        dot_row((150, 500, 200, 200), [], 1920, 1080)
 
 
 def test_faces_are_tracked_through_gaps_and_other_people() -> None:
@@ -121,7 +122,7 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
 
 @needs_ffmpeg
 @pytest.mark.parametrize("template", ["bighead-track", "person-popout", "question-head", "exclaim-head", "freeze-frame",
-                                      "speechless-dots", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
+                                      "speechless-dots", "sweat-drop", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
                                       "swirl-sky", "thinking-cloud", "sound-burst", "brain-loading", "laugh-heads",
                                       "tear-falls", "sparkle-eyes", "electric-aura", "thunder-hair", "mind-theater"])
 def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
@@ -185,6 +186,14 @@ def test_the_fire_comes_out_of_the_ears_without_room_above(clip: Path, tmp_path:
     alpha = _alpha(_render(CloseUp(), clip, "fire-eyes", tmp_path).overlay, 1.2)
     assert alpha[40:100, 160:215].max() > 200 and alpha[40:100, 297:352].max() > 200
     assert alpha[36:108, 224:288].max() < 8
+
+
+@needs_ffmpeg
+def test_the_sweat_drop_hangs_at_the_temple_and_slides_down(clip: Path, tmp_path: Path) -> None:
+    overlay = _render(FakeAnalyzer(), clip, "sweat-drop", tmp_path).overlay
+    early, late = (np.argwhere(_alpha(overlay, at) > 120) for at in (.7, 2.3))
+    assert late[:, 0].mean() > early[:, 0].mean() + 8
+    assert min(early[:, 1].min(), late[:, 1].min()) > 270                       # beside the eye, not on it
 
 
 @needs_ffmpeg
