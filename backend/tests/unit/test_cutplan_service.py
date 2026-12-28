@@ -580,3 +580,33 @@ def test_no_plan_means_no_effects() -> None:
     effects = FakeEffects(store)
     CutPlanService(store, FakeDirector(CutDirectorResult("没有素材", None)), effects=effects).handle(s.id, "剪一条")
     assert effects.plans == []
+
+
+def test_a_finished_cut_goes_straight_to_the_chosen_library() -> None:
+    from types import SimpleNamespace
+
+    from cutfinder.domain.models import FcpTarget
+    from cutfinder.pipeline.cut_export import ExportError, SentCut
+
+    store = MemoryCutSessionStore()
+    sent: list[int] = []
+
+    def send(session_id: int) -> SentCut:
+        sent.append(session_id)
+        if len(sent) == 2:
+            raise ExportError(409, "Final Cut Pro 没有导入")
+        return SentCut("周末 1", 2, ["少了音效"], ["插件"])
+
+    service = CutPlanService(store, FakeDirector(CutDirectorResult("好", _plan())), exporter=SimpleNamespace(send=send))  # type: ignore[arg-type]
+    sid = store.create_session().id
+    assert sid is not None
+    service.handle(sid, "剪一条")
+    assert sent == []                 # nothing chosen: it stays a shot list
+    store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件"))
+    service.handle(sid, "再剪一条")
+    text = store.get_messages(sid)[-1].content
+    assert "事件“事件”里的新项目“周末 1”" in text and "少了音效" in text and "插件" in text
+    service.handle(sid, "再剪一条")
+    assert store.get_messages(sid)[-1].content == "Final Cut Pro 没有导入"
+    session = store.get_session(sid)
+    assert session is not None and session.status == "idle"

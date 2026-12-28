@@ -415,6 +415,7 @@ def build_fcpxml(
     project_name: str,
     effects: Sequence[EffectClip] = (),
     sounds: Mapping[str, AudioInfo] | None = None,
+    event_name: str = "CutFinder",
 ) -> str:
     """Render *plan* as an FCPXML document with one new project.
 
@@ -434,7 +435,7 @@ def build_fcpxml(
     resources = Resources(ET.SubElement(root, "resources"))
     seq_format = resources.format_id(seq_width, seq_height, seq_rate, _REC709)
 
-    event = ET.SubElement(root, "event", name="CutFinder")
+    event = ET.SubElement(root, "event", name=event_name)
     project = ET.SubElement(event, "project", name=clean_name(project_name))
     sequence = ET.SubElement(project, "sequence", format=seq_format, tcStart="0s",
                              tcFormat="DF" if seq_rate.denominator == _NTSC and seq_rate >= 29 else "NDF",
