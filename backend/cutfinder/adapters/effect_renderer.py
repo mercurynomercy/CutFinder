@@ -292,14 +292,14 @@ class _Scene:
         return faces
 
     def marks(self, smallest: float) -> Any:
-        """Per-frame face box, then x, y of the left eye, the right eye and under the nose, in pixels."""
+        """Per-frame face box, then x, y of the left eye, the right eye, under the nose and both lower lids, in pixels."""
         track = smooth_faces(self.analyzer.face_marks(self.frames), float(self.rate) / 25)
         if track is None:
             raise EffectUnavailable("no steady face")
         if float(np.median(track[:, 3])) < smallest:
             raise EffectUnavailable("the face is too small")
-        track[:, [1, 5, 7, 9]] = 1 - track[:, [1, 5, 7, 9]]
-        return track * np.tile([self.w, self.h], 5)
+        track[:, [1, 5, 7, 9, 11, 13]] = 1 - track[:, [1, 5, 7, 9, 11, 13]]
+        return track * np.tile([self.w, self.h], 7)
 
     def people(self, i: int) -> list[tuple[SubjectMask, Image.Image]]:
         """People in frame *i* with full-size masks. Above 30 fps every second frame is analysed."""
@@ -1349,6 +1349,7 @@ def _tears(s: _Scene) -> tuple[Keys, Draw]:
     marks = s.marks(.1)
     fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
     w, h = 1.9 * fw, 2.3 * fh                    # one stream, running from the top middle down and outwards
+    top = .014 * fw                              # where the water starts in the sprite
     edge, body, pale = _tint(s.colour, -.55), s.colour, _tint(s.colour, .55)
     rng = random.Random(s.job.key)
     lanes = [(rng.uniform(-.8, .8), rng.random(), rng.uniform(.10, .26), rng.uniform(1.0, 1.5), j % 3 == 0) for j in range(15)]
@@ -1380,6 +1381,7 @@ def _tears(s: _Scene) -> tuple[Keys, Draw]:
         for across, r, phase in foam:
             x, y = middle(long) + across * half(long) * 1.3, long * h + (.05 - .06 * math.sin(t * 17 + phase)) * fw
             r = r * fw * .8 * (.85 + .15 * math.sin(t * 13 + phase))
+            y = max(y, top + r)                  # the first splash must not cover the eye
             pen.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=(245, 252, 255, 255), outline=pale,
                         width=max(1, round(.015 * fw * k)))
 
@@ -1388,11 +1390,14 @@ def _tears(s: _Scene) -> tuple[Keys, Draw]:
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
         t, m = i / float(s.rate), marks[i]
         long = .88 * min(1.0, max(.04, t / .4))
-        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)):
+        tilt = math.atan2(m[7] - m[5], m[6] - m[4])
+        tilt *= min(1.0, (m[6] - m[4]) / (.25 * fw))      # in profile the eyes nearly meet and tell little
+        away = .03 * fh - top + h / 2            # from the lower lid down the face, so the eye stays free
+        for x, y, side in ((m[10], m[11], -1), (m[12], m[13], 1)):
             water = _sprite(w, h, partial(stream, t=t + side, long=long))
             if side < 0:
                 water = water.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-            put(canvas, _faded(water, .93), x, y + .04 * fh - .1 * fw + h / 2)
+            put(canvas, _faded(water, .93), x - away * math.sin(tilt), y + away * math.cos(tilt), turn=-math.degrees(tilt))
         if text:
             put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -3)
 

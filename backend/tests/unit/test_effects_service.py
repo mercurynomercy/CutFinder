@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
-from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectDef, Segment, Shot
-from cutfinder.effects.catalog import variant
+from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, Segment, Shot
+from cutfinder.effects.catalog import TEMPLATES, variant
 from cutfinder.effects.library import EffectLibrary
 from cutfinder.pipeline.effects_service import EffectsService
 from cutfinder.ports.effects import EffectUnavailable, Line, Moment, NewEffect, Rendered, RenderJob
@@ -181,6 +182,40 @@ def test_a_deleted_overlay_is_reported_then_made_again(tmp_path: Path) -> None:
     assert clips == [] and notes[0].startswith("1 effects were left out")
     s.update(s.shot(2, 0, 10))
     assert len(s.service.for_export(s.sid, plan)[0]) == 1
+
+
+def _new_look(monkeypatch: pytest.MonkeyPatch, template: str) -> None:
+    monkeypatch.setitem(TEMPLATES, template, replace(TEMPLATES[template], version=TEMPLATES[template].version + 1))
+
+
+def test_a_new_look_replaces_the_stored_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in", "screen-shake"]))
+    plan = s.update(s.shot(1, 0, 60))
+    old = [c.overlay for c in s.service.for_export(s.sid, plan)[0]]
+    assert len(s.renderer.jobs) == 2
+    _new_look(monkeypatch, "punch-in")
+
+    exported = [c.overlay for c in s.service.for_export(s.sid, plan)[0]]      # an export alone is enough
+    assert exported[0] != old[0] and exported[1] == old[1] and len(s.renderer.jobs) == 3
+    s.update(s.shot(1, 0, 60))                                                # and so is the next turn
+    assert [c.overlay for c in s.store.get_effects(s.sid).cues] == exported
+    assert len(s.renderer.jobs) == 3 and len(s.picker.asked) == 1             # drawn once, the model not asked again
+    assert not Path(old[0]).exists()
+
+
+def test_the_old_look_stays_when_it_cannot_be_drawn_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in"]))
+    plan = s.update(s.shot(2, 0, 10))
+    old = s.service.for_export(s.sid, plan)[0][0].overlay
+    _new_look(monkeypatch, "punch-in")
+    s.renderer.unavailable = {"punch-in"}
+    s.update(s.shot(2, 0, 10))
+    assert [c.overlay for c in s.service.for_export(s.sid, plan)[0]] == [old] and Path(old).is_file()
+
+
+def test_an_effect_saved_before_versions_counts_as_the_first() -> None:
+    assert EffectCue(key="k", effect="tear-falls", template="tear-falls", clip_id=1, at_s=0, dur_s=2.4).version == 1
+    assert TEMPLATES["tear-falls"].version == 2
 
 
 def test_sounds_are_referenced_in_place(tmp_path: Path) -> None:

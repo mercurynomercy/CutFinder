@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -65,7 +66,7 @@ class FakeAnalyzer:
         return [[(.4, .6, .1, .2)] for _ in paths]
 
     def face_marks(self, paths: list[Path]) -> list[Any]:
-        return [[(.4, .6, .1, .2, .38, .63, .42, .63, .4, .57)] for _ in paths]
+        return [[(.4, .6, .1, .2, .38, .63, .42, .63, .4, .57, .38, .62, .42, .62)] for _ in paths]
 
     def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -171,7 +172,7 @@ class CloseUp(FakeAnalyzer):
     """The same person with the hair touching the top of the picture."""
 
     def face_marks(self, paths: list[Path]) -> list[Any]:
-        return [[(.4, .8, .1, .2, .38, .83, .42, .83, .4, .77)] for _ in paths]
+        return [[(.4, .8, .1, .2, .38, .83, .42, .83, .4, .77, .38, .82, .42, .82)] for _ in paths]
 
 
 @needs_ffmpeg
@@ -194,6 +195,33 @@ def test_the_sweat_drop_hangs_at_the_temple_and_slides_down(clip: Path, tmp_path
     early, late = (np.argwhere(_alpha(overlay, at) > 120) for at in (.7, 2.3))
     assert late[:, 0].mean() > early[:, 0].mean() + 8
     assert min(early[:, 1].min(), late[:, 1].min()) > 270                       # beside the eye, not on it
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("size", [.6, 1, 1.8])
+@pytest.mark.parametrize("tilt", [-25, 0, 25])
+def test_the_tears_start_right_below_the_eyes(tilt: float, size: float, clip: Path, tmp_path: Path) -> None:
+    turn = math.radians(tilt)
+
+    def spot(across: float, down: float) -> tuple[float, float]:
+        """Pixels of a point on the tilted face, given in face-sized pixels from its middle."""
+        return (256 + size * (across * math.cos(turn) - down * math.sin(turn)),
+                144 + size * (across * math.sin(turn) + down * math.cos(turn)))
+
+    class Tilted(FakeAnalyzer):
+        def face_marks(self, paths: list[Path]) -> list[Any]:
+            points = [spot(-14, -10), spot(14, -10), spot(0, 10), spot(-14, -6), spot(14, -6)]
+            row = (.4, .6, .1 * size, .2 * size, *(v for x, y in points for v in (x / 640, 1 - y / 360)))
+            return [[row] for _ in paths]
+
+    overlay = _render(Tilted(), clip, "tear-falls", tmp_path).overlay
+    for at in (0, .1, 1.2):                       # the first splash, the falling front, the full stream
+        alpha = _alpha(overlay, at)
+        for eye in (-14, 14):
+            lid = [spot(eye + across, down) for across in (-6, 0, 6) for down in (-14, -10, -7)]
+            assert max(alpha[round(y), round(x)] for x, y in lid) < 40
+            x, y = spot(eye, 1)
+            assert alpha[round(y), round(x)] > 200
 
 
 @needs_ffmpeg
