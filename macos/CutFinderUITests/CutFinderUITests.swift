@@ -59,7 +59,7 @@ final class CutFinderUITests: XCTestCase {
         waitForText(app, "No tasks yet", timeout: 10)
 
         app.typeKey("3", modifierFlags: .command)
-        waitForText(app, "Rough-cut director", timeout: 5)
+        waitForText(app, "Cut Assistance", timeout: 5)
 
         app.typeKey("7", modifierFlags: .command)
         waitForText(app, "Effects library", timeout: 5)

@@ -78,7 +78,7 @@ struct EffectsView: View {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.warning)
                     Text("「综艺特效」总开关已关闭，下面的特效都不会使用。").font(Theme.body).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("粗剪导演设置") { app.showCutSettings = true }.buttonStyle(.ghost)
+                    Button("粗剪设置") { app.showCutSettings = true }.buttonStyle(.ghost)
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
                 .background(Theme.warning.opacity(0.08))

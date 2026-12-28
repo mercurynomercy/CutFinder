@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Top-right toast.
 struct ToastView: View {
@@ -296,6 +297,17 @@ enum Panels {
         p.allowsMultipleSelection = false
         p.message = title; p.prompt = String(localized: "选择")
         if let start { p.directoryURL = start }
+        return p.runModal() == .OK ? p.url : nil
+    }
+
+    static func chooseFinalCutLibrary() -> URL? {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = false; p.canChooseFiles = true
+        p.allowsMultipleSelection = false
+        // A library is a package, which the panel treats as a file.
+        if let type = UTType(filenameExtension: "fcpbundle", conformingTo: .package) { p.allowedContentTypes = [type] }
+        p.directoryURL = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
+        p.message = String(localized: "选择 Final Cut Pro 资源库"); p.prompt = String(localized: "选择")
         return p.runModal() == .OK ? p.url : nil
     }
 }

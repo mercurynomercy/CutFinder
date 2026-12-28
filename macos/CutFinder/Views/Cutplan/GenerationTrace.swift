@@ -87,7 +87,7 @@ struct GenerationTrace: View {
 
     private func title(_ phases: [TracePhase]) -> String {
         let steps = events.filter { $0.kind != "note_replaced" }.count
-        if running { return String(localized: "导演正在工作 · \(steps) 步") }
+        if running { return String(localized: "正在处理 · \(steps) 步") }
         var s = String(localized: "生成过程 · \(steps) 步")
         let days = phases.filter { $0.kind == .day }.count
         if days > 0 { s += String(localized: " · \(days) 天") }

@@ -21,7 +21,7 @@
 ```
 ┌─────────────────────────────────────────────────────────┐
 │  原生 macOS App (SwiftUI, macos/)                         │
-│  素材库(缩略图墙/筛选/搜索/详情) · 任务队列 · 粗剪导演 ·    │
+│  素材库(缩略图墙/筛选/搜索/详情) · 任务队列 · 剪辑助手 ·    │
 │  字幕导出 · 后端日志 · 设置；托管引擎子进程               │
 └───────────────────────────┬─────────────────────────────┘
                             │ HTTP (REST)，127.0.0.1
@@ -366,7 +366,7 @@ cutfinder/
 - **硬约束**：全程只读编目与副本，不碰源文件、不渲染、不联网；素材须先入库。
 - **首要风险**：本地模型 function-calling 不收敛（Qwen3.6 上实测）——已退化为「分阶段受限调用」并设为默认：检索由 Director 用代码完成，再把紧凑素材清单交给模型结构化补全分镜表 JSON。
 - **按天 mini-agent**：每个拍摄日期跑一个 scoped 工具调用环——只给 `get_clip_detail`/`inspect_broll`/`emit_plan`，不给 `search_footage`（当天素材已确定性检索好喂进上下文）。开关 `cut_director_mode`（agent/staged，默认 agent）；含每日去重护栏 + round-cap 半程催收。
-- **失败日期与输出上限**：导演每次回复上限 `max_tokens=32768`（超时 600s）；`finish_reason=length` 按“被截断”报告而非空回复。某天生成失败时记入 `CutPlan.failed_days`（日期 + 简短原因），App 分镜表、Markdown 和已保存方案里标为“生成失败”，FCPXML 只导出成功的日期；再次生成该日期成功即移除标记。工具环回退原因写入日志和进度。单日内容超过一次回复上限时不分批。
+- **失败日期与输出上限**：导演每次回复上限 `max_tokens=32768`（超时 600s）；`finish_reason=length` 按“被截断”报告而非空回复。某天生成失败时记入 `CutPlan.failed_days`（日期 + 简短原因），App 对话、Markdown 和已保存方案里标为“生成失败”，FCPXML 只导出成功的日期；再次生成该日期成功即移除标记。工具环回退原因写入日志和进度。单日内容超过一次回复上限时不分批。
 - **实时进度与生成过程**：Director 每一步都发一个 `CutEvent`（kind：step / day_start / day_done / day_failed / fallback / review / critic_issue / critic_done / note_replaced 等，带日期和数据），写进 `cut_events`，按轮次（第几条用户消息）归组；内存里的 progress 串只做实时那一行。`GET /api/cut/sessions/{id}?events_after=<id>` 只取新事件，App 轮询增量读取，所以快步骤不会漏、切换对话或重启后过程还在。已完成日期的部分 plan 照旧先渲染。
 - **导演笔记（按天）**：每天的 `note`（怎么剪的）和可选 `todo`（需要用户处理的事：缺镜头、没用上的素材、要确认的地方）存进 `CutPlan.day_notes`，每天只留当前版本——审片或 refine 重做某天就替换那天的笔记，旧笔记作为 `note_replaced` 事件留在生成过程里。`CutPlan.note` 不再拼接每天的笔记（旧方案仍保留它，App 照常显示）。
 - **refine 按日期合并**：以旧 plan 为基底建 `merged`，本轮只重做范围内日期——成功覆盖该天、失败保留旧那天。
@@ -548,7 +548,9 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | DELETE | `/api/cut/sessions/{id}` | **删除对话**(级联清消息与 plan) |
 | POST | `/api/cut/sessions/{id}/messages` | 发用户消息；body `{text, request?}`→ 入队 `cutplan` job |
 | GET | `/api/cut/sessions/{id}/plan` | 最近 plan(含 markdown 分镜表渲染) |
-| GET | `/api/cut/sessions/{id}/fcpxml` | 最近 plan 导出为 FCPXML（缺素材返回 409 并列出文件） |
+| PUT | `/api/cut/sessions/{id}/target` | 选择对话使用的 Final Cut Pro 资源库、事件和项目 |
+| POST | `/api/cut/sessions/{id}/send` | 把最近 plan 作为新项目送进所选资源库（缺素材返回 409 并列出文件） |
+| POST | `/api/fcp/projects` | 列出资源库里的事件和项目 |
 
 - API 层**薄**：只做参数校验(pydantic)、调用编排/仓储、序列化。
 - 纠正 `roll_type` 写入 `roll_source='manual'`，重扫不被自动判定覆盖（"记住纠正"）。
@@ -567,7 +569,7 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `Views/Library` | 筛选栏（类型/月份日期/标签）、搜索、日期分组缩略图墙（缩略图直接读磁盘）、扫描进度条 |
 | `Views/Detail` | 右侧详情面板：预览、拍摄时间（回退文件时间时提示）、改 A/B、标签增删、剪辑点建议、转写、文件信息、重新分析 |
 | `Views/Jobs` · `Views/Logs` | 任务队列（暂停/恢复/重试/删除）；后端日志实时尾随与级别过滤 |
-| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（每轮的生成过程、澄清选项）/ 按日期分组分镜表 / 导演笔记面板（概况、需要你处理、按天笔记）/ 拷贝 Markdown / 发送到 Final Cut Pro；导演设置弹窗（生成参数）。窗口够宽（内容 ≥1500pt）时四栏全显示，否则对话列表和笔记面板收起 |
+| `Views/Cutplan` + `App/CutplanModel` (§3.15) | 对话列表 / 与导演对话（每轮的生成过程、澄清选项）/ 对话里的导演笔记（需要你处理、按天笔记、拷贝 Markdown）/ 右侧 Final Cut Pro 面板（资源库、事件、项目、修改记录）；粗剪设置弹窗（生成参数）。窗口够宽（内容 ≥1200pt）时三栏全显示，否则对话列表收起 |
 | `Views/Subtitles` (§3.13) | 选成片与输出目录（NSOpenPanel）、勾选 iTT/SRT、阶段化进度、产出列表；重启后挂接运行中的导出任务 |
 | `App/AppLanguage` + `Resources/Localizable.xcstrings` | 界面语言：源语言 zh-Hans + 英文翻译（String Catalog）。设置 →「界面语言」（跟随系统/中文/English）写入 App 自己的 `AppleLanguages`，重启后生效；与「AI 输出语言」独立。`String` 类型的文案（模型层标签、toast 等）用 `String(localized:)`，SwiftUI 字面量自动本地化 |
 | `Views/Settings` | ⌘, 设置窗口：素材库/源文件夹/扩展名、AI 模型服务（含测试连接）、语音引擎、分析参数、维护 |
