@@ -378,6 +378,10 @@ cutfinder/
   - **渲染**：叠加层 ProRes 4444（lane 2，在 cover 之上）；缩放和震屏是镜头自身的 `adjust-transform` 关键帧；定格是不透明叠加层，不改时间线长度，原声继续。缺人脸/人物，或 HDR 素材上需要复制画面的特效，退回「推镜+花字」。
   - **内置特效共 17 个**，贴纸和背景全部由代码绘制。眼睛冒火、鼻涕泡靠 `cover_vision marks` 的眼睛和鼻子位置定位；水壶、乌云要求头顶有空间；漩涡天空只画背景、人物处留空，所以 HDR 素材也能用；超大字只接受 1–4 个字（英文 1–4 个词），超出则退回「推镜+花字」。
   - **特效库**：`effects/index.json` + `library/builtin/`（定义在 `effects/catalog.py`，每次加载刷新）+ `library/custom/`（只增不改）。内置特效不带预览，首次使用时在本机生成，所以仓库和 App 包里没有任何人的画面。
+  - **特效库页面**（⌘7，`Views/Effects/EffectsView.swift` → `api/effect_routes.py`）：浏览内置和自定义特效，看使用场景、限制和预览，单独开关，在 Finder 中打开文件夹；不能编辑或删除。
+    - 开关存 `effects/disabled.json`，不写进会被刷新的 `effect.json` / `index.json`，所以 App 更新后仍然有效。
+    - 关掉的特效不给模型看，也不作兜底（包括「推镜+花字」）或新特效的模板；已有粗剪里的保留记录，但不摆放、不导出，重新打开就恢复。
+    - 缺预览时可以按需制作：`EffectsService.make_preview` 从当前素材库均匀挑最多 12 条视频（先 A-roll）依次试，用同一个渲染器出图；都不满足限制就返回原因。
   - **产物**：`<library>/<date>/effects/<clip>/{applied.json,overlays,previews}`，按内容哈希复用。没有对话再用的会清理；导出过的（`exported_at`）保留，因为 FCP 工程按路径链接它们。
   - **音效**只按路径引用 Final Cut Pro 自带文件，缺失就跳过并在发送后提示。
 - **多片段日 tool 收口修复**：agent 用精简版上下文（每片段一行 + `[有台词]`），staged 仍用完整版；回落时带入已勘察 B-roll 画面描述。

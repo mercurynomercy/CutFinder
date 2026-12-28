@@ -61,7 +61,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 2. **绑定素材库** —— 首次启动会请你选一个素材库文件夹（之后可在筛选栏底部点 **切换**，或在 **设置 → 素材** 里更改）。整理后的副本、缩略图和 SQLite 目录都放在这里（全在 `<library>/.cutfinder/` 下）。**即时生效，无需重启**。
 3. **添加源文件夹并扫描** —— 在 **设置 → 素材** 添加素材文件夹，然后点 **扫描**（⌘R）。每个新片段会被判定 A-roll/B-roll、转写/打标、生成缩略图，并复制到 `<library>/YYYY-MM-DD/A-roll(或 B-roll)/`。**照片（`.jpg/.jpeg/.png/.heic`）也会一并入库** —— 作为独立的 **照片** 类型，复制到 `<library>/YYYY-MM-DD/photos/`。重新扫描只处理新文件（按指纹去重）—— 原始文件永不改动。
 4. **浏览、检索、纠正** —— 缩略图墙按拍摄日期分组；可搜索（⌘F），并按类型、日期、标签筛选。选中一个片段会在右侧打开详情面板：修正判错的 A/B 或标签（改动会被记住）、生成剪辑点建议、查看转写。
-5. **初剪与字幕** —— 在「粗剪导演」（⌘3）对话生成分镜表；在「字幕导出」（⌘4）为成片导出 Final Cut Pro 原生的 **iTT + SRT**。「**封面生成**」（⌘6）把成片做成拼贴风 16:9 封面。
+5. **初剪与字幕** —— 在「粗剪导演」（⌘3）对话生成分镜表；在「字幕导出」（⌘4）为成片导出 Final Cut Pro 原生的 **iTT + SRT**。「**封面生成**」（⌘6）把成片做成拼贴风 16:9 封面。「**特效库**」（⌘7）列出粗剪能用的全部特效，可看预览、单独开关。
 
 > 想从源码运行（用于开发）？见下方[从源码运行](#从源码运行开发)。
 
@@ -69,7 +69,7 @@ make app          # → dist/CutFinder.app（以及 dist/CutFinder.dmg）
 
 ## 它能做什么
 
-- **原生 Mac App**：SwiftUI、浅色界面；左侧图标栏对应六个区域（素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成，⌘1–⌘6），另有设置（⌘,）。缩略图直接从磁盘读取；打开 / 在 Finder 中显示 / 文件夹选择都是系统原生的。
+- **原生 Mac App**：SwiftUI、浅色界面；左侧图标栏对应七个区域（素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成 / 特效库，⌘1–⌘7），另有设置（⌘,）。缩略图直接从磁盘读取；打开 / 在 Finder 中显示 / 文件夹选择都是系统原生的。
 - **自动区分 A-roll / B-roll**：检测有无人声解说（Silero VAD），可手动纠正且会被记住。
 - **A-roll 简介 + 标签**：由可选的语音引擎转写中文解说 → Qwen 文本模型总结，转写全文一并保存可搜索。
 - **语音引擎可选（Whisper 或 Qwen3-ASR + ForcedAligner）**：在「设置」里选择；该选择会作用于**所有** A-roll 语音处理（转写、关键帧、字幕导出）。中文 / 中英混合推荐用 Qwen 组合：文本更准，且经本地强制对齐得到真实的逐字时间戳（不会像 whisper 那样时间轴漂移），按 VAD 切段因此能处理超长视频。详见 [模型服务](#模型服务)。
@@ -269,7 +269,7 @@ macos/CutFinder/
 | vlog / 口播 / 其他的素材与顺序规则 | `CutDirector._footage`、`director.py::_order` |
 | 导演默认值 | 单日素材目录预算 200000 token（agent 与 staged）、B-roll 画面查看 30 次、审片复检开；素材库 `config.json` 里已保存的值优先 |
 | Markdown 镜头清单 | `cutplan/format.py::to_shotlist_markdown` |
-| 综艺特效（`cut_effects_enabled`，默认开） | 分镜表完成后由 `pipeline/effects_service.py::EffectsService` 处理：`adapters/openai_effects.py` 按台词和画面挑瞬间，`effects/placement.py` 定位置和密度，`adapters/effect_renderer.py` 渲染透明叠加层到 `<素材库>/<日期>/effects/<片段>/`，`cutplan/fcpxml.py` 写进导出。11 个内置特效在 `effects/catalog.py`；库在 `~/Library/Application Support/CutFinder/effects/library/`，分 `builtin/`（随 App 刷新）和 `custom/`（永不改动） |
+| 综艺特效（`cut_effects_enabled`，默认开） | 分镜表完成后由 `pipeline/effects_service.py::EffectsService` 处理：`adapters/openai_effects.py` 按台词和画面挑瞬间，`effects/placement.py` 定位置和密度，`adapters/effect_renderer.py` 渲染透明叠加层到 `<素材库>/<日期>/effects/<片段>/`，`cutplan/fcpxml.py` 写进导出。11 个内置特效在 `effects/catalog.py`；库在 `~/Library/Application Support/CutFinder/effects/library/`，分 `builtin/`（随 App 刷新）和 `custom/`（永不改动）。「特效库」页（⌘7）可单独关掉某个特效，开关存在 `effects/disabled.json`，App 更新不影响 |
 
 #### 任务、队列与进度
 
