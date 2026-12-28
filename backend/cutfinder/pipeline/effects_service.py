@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import tempfile
 import threading
 from collections.abc import Callable
@@ -74,6 +75,12 @@ def _related(line: str, clips: list[ClipBrief], own: int) -> ClipBrief | None:
     named = {c.clip_id: sum(len(t) for t in set(c.tags) if len(t) > 1 and t.lower() in said) for c in clips}
     best = max((c for c in clips if c.roll == "b" and c.clip_id != own), key=lambda c: named[c.clip_id], default=None)
     return best if best is not None and named[best.clip_id] else None
+
+
+def effect_label(name: str, cue: EffectCue) -> str:
+    """What the overlay is called in Final Cut Pro: the effect and its caption."""
+    name = re.sub(r"（.*?）", "", name)   # hints for the model
+    return f"{name} {cue.text}" if cue.text and TEMPLATES[cue.template].captioned else name
 
 
 class EffectsService:
@@ -440,6 +447,7 @@ class EffectsService:
             return [], []
         clips: list[EffectClip] = []
         lost, silent = 0, set()
+        names = {e.id: e.name for e in self._effects.load()}
         for placed in place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues)):
             cue = placed.cue
             if not Path(cue.overlay).is_file():
@@ -452,7 +460,8 @@ class EffectsService:
                     sounds.append((str(path), sound.offset_s, sound.gain_db))
                 else:
                     silent.add(Path(sound.ref).stem)
-            clips.append(EffectClip(placed.shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds))
+            clips.append(EffectClip(placed.shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds,
+                                    effect_label(names.get(cue.effect, ""), cue)))
         notes = []
         if lost:
             notes.append(message("effects_lost", self._lang, n=lost))
