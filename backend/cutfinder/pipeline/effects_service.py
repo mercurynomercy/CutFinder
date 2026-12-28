@@ -76,6 +76,11 @@ def _related(line: str, clips: list[ClipBrief], own: int) -> ClipBrief | None:
     return best if best is not None and named[best.clip_id] else None
 
 
+def effect_label(name: str, cue: EffectCue) -> str:
+    """What the overlay is called in Final Cut Pro: the effect and its caption."""
+    return f"{name} {cue.text}" if cue.text and TEMPLATES[cue.template].captioned else name
+
+
 class EffectsService:
     def __init__(
         self,
@@ -440,6 +445,7 @@ class EffectsService:
             return [], []
         clips: list[EffectClip] = []
         lost, silent = 0, set()
+        names = {e.id: e.name for e in self._effects.load()}
         for placed in place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues)):
             cue = placed.cue
             if not Path(cue.overlay).is_file():
@@ -452,7 +458,8 @@ class EffectsService:
                     sounds.append((str(path), sound.offset_s, sound.gain_db))
                 else:
                     silent.add(Path(sound.ref).stem)
-            clips.append(EffectClip(placed.shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds))
+            clips.append(EffectClip(placed.shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds,
+                                    effect_label(names.get(cue.effect, ""), cue)))
         notes = []
         if lost:
             notes.append(message("effects_lost", self._lang, n=lost))

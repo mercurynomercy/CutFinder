@@ -16,6 +16,7 @@ that clip's own frames, which differ when the clip is rate-conformed.
 from __future__ import annotations
 
 import math
+import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.models import CutPlan, Shot
+from .fcp_timeline import NOTE, media_path, seconds
 
 FCPXML_VERSION = "1.11"
 _STILL_DEFAULT_S = 3.0
@@ -83,6 +85,7 @@ class EffectClip:
     # (seconds from at_s, scale, x, y): x and y in percent of the picture height, y up.
     keys: Sequence[tuple[float, float, float, float]] = ()
     sounds: Sequence[tuple[str, float, float]] = ()  # (file, seconds from at_s, gain in dB)
+    name: str = ""                     # shown on the overlay in Final Cut Pro
 
 
 # ── ffprobe JSON → MediaInfo ─────────────────────────────────────
@@ -205,7 +208,7 @@ def _time(value: Fraction) -> str:
     return f"{value.numerator}/{value.denominator}s"
 
 
-def _clean(text: str) -> str:
+def clean_name(text: str) -> str:
     """A name Final Cut Pro accepts: no "/", ":" or line breaks, nothing XML 1.0 cannot carry.
 
     FCP refuses the whole import otherwise ("the file name is invalid").
@@ -240,10 +243,169 @@ def _sequence_format(shots: list[Shot], media: Mapping[str, MediaInfo]) -> tuple
     return max(weights, key=lambda k: weights[k])
 
 
+class Resources:
+    """The ``<resources>`` of a document: finds or adds the formats and files its clips refer to."""
+
+    def __init__(self, element: ET.Element) -> None:
+        self.element = element
+        self.formats: dict[tuple[Any, ...], str] = {}
+        self._assets: dict[str, str] = {}
+        used = [int(e.get("id", "")[1:]) for e in element if re.fullmatch(r"r\d+", e.get("id", ""))]
+        self._next = max(used, default=0) + 1
+        for asset in element.iterfind("asset"):
+            path = media_path(asset)
+            if path is not None:
+                self._assets[str(path)] = asset.get("id", "")
+
+    def _new_id(self) -> str:
+        self._next += 1
+        return f"r{self._next - 1}"
+
+    def format_id(self, width: int, height: int, rate: Fraction | None, color: str | None) -> str:
+        key = (width, height, rate, color)
+        if key not in self.formats:
+            self.formats[key] = self._new_id()
+            attrs = {"id": self.formats[key], "width": str(width), "height": str(height)}
+            if rate is None:
+                attrs["name"] = "FFVideoFormatRateUndefined"
+            else:
+                attrs["frameDuration"] = _time(1 / rate)
+            if color:
+                attrs["colorSpace"] = color
+            ET.SubElement(self.element, "format", attrs)
+        return self.formats[key]
+
+    def asset_id(self, path: str, info: MediaInfo) -> str:
+        if path not in self._assets:
+            fmt = self.format_id(info.width, info.height, info.rate, info.color_space)
+            self._assets[path] = self._new_id()
+            attrs = {
+                "id": self._assets[path], "name": clean_name(Path(path).stem),
+                "start": _time(info.start),
+                "duration": _time(info.frames / info.rate) if info.rate else "0s",
+                "hasVideo": "1", "format": fmt, "videoSources": "1",
+            }
+            if info.audio_channels:
+                attrs |= {"hasAudio": "1", "audioSources": "1",
+                          "audioChannels": str(info.audio_channels), "audioRate": str(info.audio_rate)}
+            asset = ET.SubElement(self.element, "asset", attrs)
+            ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
+        return self._assets[path]
+
+    def sound_id(self, path: str, info: AudioInfo) -> str:
+        if path not in self._assets:
+            self._assets[path] = self._new_id()
+            asset = ET.SubElement(self.element, "asset", {
+                "id": self._assets[path], "name": clean_name(Path(path).stem), "start": "0s",
+                "duration": _time(info.duration), "hasAudio": "1", "audioSources": "1",
+                "audioChannels": str(info.channels), "audioRate": str(info.rate),
+            })
+            ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
+        return self._assets[path]
+
+
+# What the DTD wants after a clip's connected clips.
+_AFTER_CONNECTED = {
+    "marker", "chapter-marker", "rating", "keyword", "analysis-marker", "hidden-clip-marker",
+    "audio-channel-source", "filter-video", "filter-video-mask", "filter-audio", "metadata",
+}
+# ... and before its transform.
+_BEFORE_TRANSFORM = {
+    "note", "conform-rate", "timeMap", "object-tracker", "adjust-crop", "adjust-corners", "adjust-conform",
+}
+
+
 def _attach(parent: ET.Element, element: ET.Element) -> None:
-    """Connect *element* to *parent*; the DTD wants connected clips before the parent's markers."""
-    marker = parent.find("chapter-marker")
-    parent.insert(list(parent).index(marker) if marker is not None else len(parent), element)
+    """Connect *element* to *parent*, in the place the DTD wants."""
+    after = next((i for i, child in enumerate(parent) if child.tag in _AFTER_CONNECTED), len(parent))
+    parent.insert(after, element)
+
+
+def connect_effect(
+    resources: Resources, host: ET.Element, effect: EffectClip, at: Fraction, end: Fraction, rate: Fraction,
+    media: Mapping[str, MediaInfo], sounds: Mapping[str, AudioInfo], lane: int = 2, sound_lane: int = -1,
+) -> list[tuple[Fraction, float, float, float]]:
+    """Attach the overlay and sounds of *effect* to *host* → its zoom as (time, scale, x, y).
+
+    *at* and *end* (the last moment it may cover) are in the host's own time, on
+    the frame grid of the sequence, which runs at *rate*.
+    """
+    frame = 1 / rate
+    info = media[effect.overlay]
+    assert info.rate is not None
+    count = min(math.floor(effect.dur_s * rate + Fraction(1, 100)), (end - at) // frame,
+                math.floor(info.frames / info.rate / frame))
+    if count < 1:
+        return []
+    note = NOTE + Path(effect.overlay).stem
+    ref = resources.asset_id(effect.overlay, info)
+    fmt = next(a.get("format", "") for a in resources.element.iterfind("asset") if a.get("id") == ref)
+    overlay = ET.Element("asset-clip", {
+        "ref": ref, "name": clean_name(effect.name or Path(effect.overlay).stem), "lane": str(lane), "offset": _time(at),
+        "format": fmt, "start": _time(info.start), "duration": _time(count * frame),
+        "tcFormat": "DF" if info.drop_frame else "NDF",
+    })
+    ET.SubElement(overlay, "note").text = note
+    if info.rate != rate:
+        conform = ET.SubElement(overlay, "conform-rate", scaleEnabled="0")
+        if info.rate in _SRC_FRAME_RATES:
+            conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+    _attach(host, overlay)
+    for number, (path, delay, gain) in enumerate(effect.sounds):
+        sound = sounds[path]
+        sound_at = at + round(delay * rate) * frame
+        sound_frames = min(math.floor(sound.duration * rate), (end - sound_at) // frame)
+        if sound_frames < 1:
+            continue
+        clip = ET.Element("asset-clip", {
+            "ref": resources.sound_id(path, sound), "name": clean_name(Path(path).stem), "lane": str(sound_lane - number),
+            "offset": _time(sound_at), "start": "0s",
+            "duration": _time(sound_frames * frame), "audioRole": "effects",
+        })
+        ET.SubElement(clip, "note").text = note
+        ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
+        _attach(host, clip)
+    moves: list[tuple[Fraction, float, float, float]] = []
+    for t, scale, x, y in effect.keys:
+        key_at = min(at + round(t * rate) * frame, end - frame)
+        if moves and key_at <= moves[-1][0]:   # a lower frame rate can fold two keyframes into one
+            key_at = moves.pop()[0]
+        moves.append((key_at, scale, x, y))
+    return moves
+
+
+def add_zoom(host: ET.Element, moves: Sequence[tuple[Fraction, float, float, float]], fitted: float) -> None:
+    """Move the picture of *host*, next to the keyframes it already has.
+
+    Positions are in percent of the picture's height; *fitted* is the share of
+    the frame's height the clip fills (less than 1 when it has another shape).
+    """
+    if not moves:
+        return
+    transform = host.find("adjust-transform")
+    if transform is None:
+        transform = ET.Element("adjust-transform")
+        first = next((i for i, child in enumerate(host) if child.tag not in _BEFORE_TRANSFORM), len(host))
+        host.insert(first, transform)
+    for name in ("position", "scale"):
+        param = next((p for p in transform if p.get("name") == name), None)
+        if param is None:
+            param = ET.SubElement(transform, "param", name=name)
+        for extra in param.findall("param"):  # Final Cut Pro's speed curve covers only the old keyframes
+            param.remove(extra)
+        animation = param.find("keyframeAnimation")
+        if animation is None:
+            animation = ET.SubElement(param, "keyframeAnimation")
+        for time, scale, x, y in moves:
+            value = f"{x * fitted:.4f} {y * fitted:.4f}" if name == "position" else f"{scale:g} {scale:g}"
+            # In the clip's own (source) time, like its markers.
+            ET.SubElement(animation, "keyframe", time=_time(time), value=value, interp="linear", curve="linear")
+        animation[:] = sorted(animation, key=lambda k: seconds(k.get("time")))
+
+
+def fitted_height(clip: tuple[int, int], sequence: tuple[int, int]) -> float:
+    """The share of the frame's height a (width, height) clip fills when fitted into it."""
+    return min(1.0, sequence[0] * clip[1] / (clip[0] * sequence[1]))
 
 
 def build_fcpxml(
@@ -268,58 +430,11 @@ def build_fcpxml(
     seq_frame = 1 / seq_rate
 
     root = ET.Element("fcpxml", version=FCPXML_VERSION)
-    resources = ET.SubElement(root, "resources")
-    next_id = iter(range(1, 1_000_000))
-    formats: dict[tuple[Any, ...], str] = {}
-
-    def format_id(width: int, height: int, rate: Fraction | None, color: str | None) -> str:
-        key = (width, height, rate, color)
-        if key not in formats:
-            formats[key] = f"r{next(next_id)}"
-            attrs = {"id": formats[key], "width": str(width), "height": str(height)}
-            if rate is None:
-                attrs["name"] = "FFVideoFormatRateUndefined"
-            else:
-                attrs["frameDuration"] = _time(1 / rate)
-            if color:
-                attrs["colorSpace"] = color
-            ET.SubElement(resources, "format", attrs)
-        return formats[key]
-
-    seq_format = format_id(seq_width, seq_height, seq_rate, _REC709)
-
-    assets: dict[str, str] = {}
-
-    def asset_id(path: str, info: MediaInfo) -> str:
-        if path not in assets:
-            fmt = format_id(info.width, info.height, info.rate, info.color_space)
-            assets[path] = f"r{next(next_id)}"
-            attrs = {
-                "id": assets[path], "name": _clean(Path(path).stem),
-                "start": _time(info.start),
-                "duration": _time(info.frames / info.rate) if info.rate else "0s",
-                "hasVideo": "1", "format": fmt, "videoSources": "1",
-            }
-            if info.audio_channels:
-                attrs |= {"hasAudio": "1", "audioSources": "1",
-                          "audioChannels": str(info.audio_channels), "audioRate": str(info.audio_rate)}
-            asset = ET.SubElement(resources, "asset", attrs)
-            ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
-        return assets[path]
-
-    def sound_id(path: str, info: AudioInfo) -> str:
-        if path not in assets:
-            assets[path] = f"r{next(next_id)}"
-            asset = ET.SubElement(resources, "asset", {
-                "id": assets[path], "name": _clean(Path(path).stem), "start": "0s",
-                "duration": _time(info.duration), "hasAudio": "1", "audioSources": "1",
-                "audioChannels": str(info.channels), "audioRate": str(info.rate),
-            })
-            ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
-        return assets[path]
+    resources = Resources(ET.SubElement(root, "resources"))
+    seq_format = resources.format_id(seq_width, seq_height, seq_rate, _REC709)
 
     event = ET.SubElement(root, "event", name="CutFinder")
-    project = ET.SubElement(event, "project", name=_clean(project_name))
+    project = ET.SubElement(event, "project", name=clean_name(project_name))
     sequence = ET.SubElement(project, "sequence", format=seq_format, tcStart="0s",
                              tcFormat="DF" if seq_rate.denominator == _NTSC and seq_rate >= 29 else "NDF",
                              audioLayout="stereo", audioRate="48k")
@@ -338,7 +453,7 @@ def build_fcpxml(
         """Append one shot to *parent* at *at* (parent time) → (element, source start)."""
         path = shot.clip_path or ""
         info = media[path]
-        attrs = {"ref": asset_id(path, info), "name": _clean(Path(path).stem), "offset": _time(at)}
+        attrs = {"ref": resources.asset_id(path, info), "name": clean_name(Path(path).stem), "offset": _time(at)}
         if lane:
             attrs["lane"] = lane
         if info.rate is None:
@@ -347,7 +462,7 @@ def build_fcpxml(
         start = info.start + frames(shot)[0] / info.rate
         # Without its own ``format`` the clip inherits the sequence's, and
         # FCP then rejects e.g. tcFormat="DF" inside a 50p project.
-        attrs |= {"format": formats[(info.width, info.height, info.rate, info.color_space)],
+        attrs |= {"format": resources.formats[(info.width, info.height, info.rate, info.color_space)],
                   "start": _time(start), "duration": _time(length * seq_frame),
                   "tcFormat": "DF" if info.drop_frame else "NDF"}
         if lane:
@@ -403,7 +518,7 @@ def build_fcpxml(
             # Marker time is in the clip's own (source) timeline.
             rate = media[shot.clip_path or ""].rate
             ET.SubElement(element, "chapter-marker", start=_time(start),
-                          duration=_time(1 / rate if rate else seq_frame), value=_clean(shot.chapter))
+                          duration=_time(1 / rate if rate else seq_frame), value=clean_name(shot.chapter))
         offset += length * seq_frame
 
     moves: dict[int, list[tuple[Fraction, float, float, float]]] = {}  # shot index → keyframes
@@ -413,50 +528,11 @@ def build_fcpxml(
         # In the parent's source time but on the sequence's frame grid, like a cover.
         first = max(round((start + Fraction(effect.at_s - shot.in_s)) / seq_frame), math.ceil(start / seq_frame))
         end = math.floor(start / seq_frame) + length
-        count = min(math.floor(effect.dur_s * seq_rate + 0.01), end - first)
-        if count < 1:
-            continue
-        picture = Shot(clip_id=shot.clip_id, roll="effect", in_s=0, out_s=effect.dur_s, clip_path=effect.overlay)
-        element, _ = add_clip(parent, picture, first * seq_frame, min(count, frames(picture)[1]), lane="2")
-        parent.remove(element)
-        _attach(parent, element)
-        for number, (path, delay, gain) in enumerate(effect.sounds, start=1):
-            sound = (sounds or {})[path]
-            sound_at = first + round(delay * seq_rate)
-            sound_frames = min(math.floor(sound.duration * seq_rate), end - sound_at)
-            if sound_frames < 1:
-                continue
-            clip = ET.Element("asset-clip", {
-                "ref": sound_id(path, sound), "name": _clean(Path(path).stem), "lane": str(-number),
-                "offset": _time(sound_at * seq_frame), "start": "0s",
-                "duration": _time(sound_frames * seq_frame), "audioRole": "effects",
-            })
-            ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
-            _attach(parent, clip)
-        if effect.keys:
-            info = media[shot.clip_path or ""]
-            # Positions are relative to the frame; a clip of another shape does not fill its height.
-            fitted = min(1.0, seq_width * info.height / (info.width * seq_height))
-            last = -1
-            for t, scale, x, y in effect.keys:
-                at_frame = min(first + round(t * seq_rate), end - 1)
-                if at_frame > last:      # a lower frame rate can fold two keyframes into one
-                    moves.setdefault(effect.shot, []).append(
-                        (at_frame * seq_frame, scale, x * fitted, y * fitted))
-                    last = at_frame
-                else:
-                    moves[effect.shot][-1] = (at_frame * seq_frame, scale, x * fitted, y * fitted)
+        moves.setdefault(effect.shot, []).extend(connect_effect(
+            resources, parent, effect, first * seq_frame, end * seq_frame, seq_rate, media, sounds or {}))
     for index, keyframes in moves.items():
-        parent = storyline[index][0]
-        transform = ET.Element("adjust-transform")
-        parent.insert(1 if parent.find("conform-rate") is not None else 0, transform)
-        for name in ("position", "scale"):
-            param = ET.SubElement(transform, "param", name=name)
-            animation = ET.SubElement(param, "keyframeAnimation")
-            for time, scale, x, y in keyframes:
-                value = f"{x:.4f} {y:.4f}" if name == "position" else f"{scale:g} {scale:g}"
-                # In the clip's own (source) time, like its markers.
-                ET.SubElement(animation, "keyframe", time=_time(time), value=value, interp="linear", curve="linear")
+        info = media[plan.shots[index].clip_path or ""]
+        add_zoom(storyline[index][0], keyframes, fitted_height((info.width, info.height), (seq_width, seq_height)))
 
     sequence.set("duration", _time(offset))
     ET.indent(root)
