@@ -156,6 +156,7 @@ class EffectsService:
         kept = [c for c in stored.cues if c.clip_id in in_plan and Path(c.overlay).is_file()]
         # An overlay deleted by hand is made again: its line counts as new.
         gone = [c for c in stored.cues if c not in kept]
+        kept = self._up_to_date(plan.shots, kept, on_step)
         seen = [s for s in stored.seen if s[0] in in_plan
                 and not any(c.clip_id == s[0] and s[1] <= c.at_s + c.dur_s and c.at_s <= s[2] for c in gone)]
         library = self._enabled_effects()
@@ -248,7 +249,7 @@ class EffectsService:
     def _cue(effect: EffectDef, clip_id: int, at_s: float, text: str, score: float) -> EffectCue:
         template = TEMPLATES[effect.template]
         return EffectCue(key="", effect=effect.id, template=template.id, clip_id=clip_id, at_s=round(at_s, 3),
-                         dur_s=template.dur_s, text=text, score=score, sfx=list(template.sfx))
+                         dur_s=template.dur_s, text=text, score=score, sfx=list(template.sfx), version=template.version)
 
     def _choose(self, shots: list[Shot], kept: list[EffectCue], proposed: list[_Pick],
                 library: list[EffectDef]) -> list[_Pick]:
@@ -296,6 +297,26 @@ class EffectsService:
                     out.append(cue)
         return out
 
+    def _up_to_date(self, shots: list[Shot], cues: list[EffectCue],
+                    on_step: Callable[[str, bool], None] | None = None) -> list[EffectCue]:
+        """*cues*, those drawn by an older version of their template drawn again where possible."""
+        old = [c for c in self._switched_on(cues) if c.version != TEMPLATES[c.template].version]
+        effects = {e.id: e for e in self._effects.load()} if old else {}
+        fresh: dict[int, EffectCue] = {}
+        for n, cue in enumerate(old, start=1):
+            if on_step is not None:
+                on_step(message("effects_rendering", self._lang, n=n, total=len(old)), False)
+            try:
+                now = cue.model_copy(update={"version": TEMPLATES[cue.template].version})
+                made = self._render_exact(now, effects[cue.effect], self._clip_path(shots, cue),
+                                          self._folder(shots, cue), self._scene(_Pick(cue, cue.text)))
+                with self._record_lock:
+                    self._record(made)
+                fresh[id(cue)] = made
+            except Exception as exc:  # noqa: BLE001 — the old picture is still better than none
+                logger.warning("Effect %s at %.1fs keeps its old look: %s", cue.effect, cue.at_s, exc)
+        return [fresh.get(id(c), c) for c in cues]
+
     def _scene(self, pick: _Pick) -> tuple[Path, float] | None:
         """Footage of what the line is about, for the effect that shows some."""
         template = TEMPLATES[pick.cue.template]
@@ -328,7 +349,7 @@ class EffectsService:
                       scene: tuple[Path, float] | None = None) -> EffectCue:
         """The cue with its overlay, reused when it was made before."""
         stat = clip.stat()
-        look = [_RENDER_VERSION, effect.template, effect.version, effect.params, cue.text, str(clip), stat.st_size,
+        look = [_RENDER_VERSION, effect.template, cue.version, effect.params, cue.text, str(clip), stat.st_size,
                 int(stat.st_mtime), cue.at_s, cue.dur_s]
         if scene is not None:
             look += [str(scene[0]), scene[1]]
@@ -512,12 +533,13 @@ class EffectsService:
         lost = 0
         silent: set[str] = set()
         names = {e.id: e.name for e in self._effects.load()}
-        for placed in place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues)):
-            cue = placed.cue
+        placed = place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues))
+        # Not saved here: a turn may be changing the session's effects at the same time.
+        for spot, cue in zip(placed, self._up_to_date(plan.shots, [p.cue for p in placed])):
             if not Path(cue.overlay).is_file():
                 lost += 1
                 continue
-            clip, missing = self.effect_clip(cue, names.get(cue.effect, ""), placed.shot)
+            clip, missing = self.effect_clip(cue, names.get(cue.effect, ""), spot.shot)
             clips.append(clip)
             silent |= missing
         notes = []

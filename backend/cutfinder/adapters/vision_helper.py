@@ -75,7 +75,8 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
         return self._faces("faces", paths)
 
     def face_marks(self, paths: list[Path]) -> list[list[tuple[float, ...]]]:
-        """As :meth:`face_boxes`, each followed by x, y of the left eye, the right eye and under the nose."""
+        """As :meth:`face_boxes`, each followed by x, y of the left eye, the right eye, under the nose,
+        the left lower lid and the right lower lid."""
         return self._faces("marks", paths)
 
     def _faces(self, mode: str, paths: list[Path]) -> list[list[tuple[float, ...]]]:

@@ -5,7 +5,8 @@
 //   cover_vision faces <img>...           one JSON line per image: {"f": [[x, y, width, height], ...]},
 //                                         the centre and size of each face
 //   cover_vision marks <img>...           as faces, each followed by the points between the lids of the
-//                                         eye on the left, the one on the right, and under the nose
+//                                         eye on the left, the one on the right, under the nose, and on
+//                                         the lower lids of the eyes on the left and on the right
 // Coordinates are normalised with the origin at the bottom-left.
 import CoreImage
 import Foundation
@@ -50,6 +51,7 @@ func faces(_ path: String) {
 
 func marks(_ path: String) {
     let request = VNDetectFaceLandmarksRequest()
+    let size = CIImage(contentsOf: URL(fileURLWithPath: path))?.extent.size ?? CGSize(width: 1, height: 1)
     try? VNImageRequestHandler(url: URL(fileURLWithPath: path)).perform([request])
     let rows = (request.results ?? []).compactMap { face -> [Double]? in
         guard let marks = face.landmarks, let one = marks.leftEye, let two = marks.rightEye, let nose = marks.nose
@@ -60,9 +62,21 @@ func marks(_ path: String) {
             return [box.minX + box.width * points.map { Double($0.x) }.reduce(0, +) / count,
                     box.minY + box.height * points.map { Double($0.y) }.reduce(0, +) / count]
         }
-        let eyes = [centre(one), centre(two)].sorted { $0[0] < $1[0] }
+        let pair = [one, two].sorted { centre($0)[0] < centre($1)[0] }
+        let eyes = pair.map(centre)
+        // Down the face, at a right angle to the line between the eyes, in pixels: heads tilt.
+        let across = (eyes[1][0] - eyes[0][0]) * size.width, up = (eyes[1][1] - eyes[0][1]) * size.height
+        let length = max(hypot(across, up), 1e-9), down = (x: up / length, y: -across / length)
+        let lids = zip(pair, eyes).map { eye, middle -> [Double] in
+            let depth = eye.normalizedPoints.map { point -> Double in
+                (box.minX + box.width * Double(point.x) - middle[0]) * size.width * down.x
+                    + (box.minY + box.height * Double(point.y) - middle[1]) * size.height * down.y
+            }.max() ?? 0
+            return [middle[0] + down.x * depth / size.width, middle[1] + down.y * depth / size.height]
+        }
         let under = box.minY + box.height * Double(nose.normalizedPoints.map(\.y).min() ?? 0)
         return [box.midX, box.midY, box.width, box.height] + eyes[0] + eyes[1] + [centre(nose)[0], under]
+            + lids[0] + lids[1]
     }
     emit(["f": rows])
 }
