@@ -249,6 +249,8 @@ class AssistService:
         start, end = (Fraction(s) - (timeline.tc_start if s >= timeline.tc_start else 0) for s in said)
         if start >= timeline.end:
             raise _Stop(self._say("assist_past_end", end=clock(float(timeline.end))))
+        if start == end and asked.op == "add":
+            end = start + Fraction(_MIN_RANGE_S)           # "add one at 1:33" starts there, not before it
         if end - start < _MIN_RANGE_S:
             middle = (start + end) / 2
             start, end = middle - Fraction(_MIN_RANGE_S) / 2, middle + Fraction(_MIN_RANGE_S) / 2

@@ -143,6 +143,13 @@ def test_adds_one_effect_where_the_line_is_said(world: SimpleNamespace) -> None:
     assert any("画面和台词" in s for s in world.steps)
 
 
+def test_a_point_in_time_is_where_it_starts(world: SimpleNamespace) -> None:
+    world.model.ideas = [Suggestion(0, "exclaim-head", "", "太硬了！")]
+    world.say("0:05 加个特效")
+    (added,) = world.store.get_edits(world.sid)[0].added
+    assert 5 <= added.start_s < 9
+
+
 def test_there_is_always_something_to_add(world: SimpleNamespace) -> None:
     world.renderer.impossible = {"fire-eyes"}
     world.model.ideas = [Suggestion(0, "fire-eyes", "", "气死")]
