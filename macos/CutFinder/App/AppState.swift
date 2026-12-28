@@ -10,7 +10,7 @@ enum NavTab: Int, CaseIterable, Identifiable {
         switch self {
         case .library: String(localized: "素材库")
         case .jobs: String(localized: "任务队列")
-        case .cutplan: String(localized: "粗剪导演")
+        case .cutplan: String(localized: "剪辑助手")
         case .subtitles: String(localized: "字幕导出")
         case .logs: String(localized: "后端日志")
         case .covers: String(localized: "封面生成")

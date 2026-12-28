@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Rough-cut director state (§3.15). Lives on AppState so a running turn keeps
+/// Cut Assistance state (§3.15): conversations, the rough cut, and the Final Cut Pro project it works on. Lives on AppState so a running turn keeps
 /// polling while the user is on another tab.
 @MainActor @Observable
 final class CutplanModel {
@@ -24,11 +24,15 @@ final class CutplanModel {
     var loaded = false
     /// nil → follow the window width (shown when wide); set by the user's toggle.
     var showSessions: Bool?
-    var showNotes: Bool?
-    /// A shooting date the shot list should scroll to (set by the notes panel).
-    var scrollToDay: String?
+    var target: CutTarget?
+    /// Versions the assistant made, oldest first.
+    var edits: [AssistEdit] = []
+    /// What the target's library contains, as last read.
+    var finalCut: FinalCutLibrary?
+    var readingLibrary = false
 
     private static let activeKey = "cutfinder.cut-active-session"
+    private static let libraryKey = "cutfinder.fcp-library", eventKey = "cutfinder.fcp-event"
     private var pollToken = 0
     /// Bumped when a message to a running turn starts and ends its request
     /// (odd = in flight). A poll overlapping one may predate the stored message,
@@ -66,13 +70,14 @@ final class CutplanModel {
         let token = pollToken
         activeID = id
         UserDefaults.standard.set(id, forKey: Self.activeKey)
-        messages = []; plan = nil; busy = false; events = []; pending = nil
+        messages = []; plan = nil; busy = false; events = []; pending = nil; target = nil; edits = []
         openTraces = []; phaseToggles = [:]
         dayIndex = nil; dayTotal = nil
         guard let d = try? await api.cutSession(id), token == pollToken else { return }
         messages = d.messages
         plan = d.plan
         events = d.events ?? []
+        target = d.target; edits = d.edits ?? []
         pending = d.session.status == "waiting_for_input" ? d.session.pending : nil
         if d.session.status == "running" {
             busy = true; openTraces.insert(currentTurn)
@@ -82,6 +87,7 @@ final class CutplanModel {
 
     func newSession(_ api: APIClient) async {
         guard let s = try? await api.createCutSession(title: "") else { return }
+        await startInLastLibrary(s.id, api)
         await refreshSessions(api)
         await open(s.id, api)
     }
@@ -91,10 +97,45 @@ final class CutplanModel {
         await refreshSessions(api)
         if activeID == id {
             pollToken += 1
-            activeID = nil; messages = []; plan = nil; busy = false; events = []; pending = nil
+            activeID = nil; messages = []; plan = nil; busy = false; events = []; pending = nil; target = nil; edits = []
             UserDefaults.standard.removeObject(forKey: Self.activeKey)
             if let first = sessions.first { await open(first.id, api) }
         }
+    }
+
+    // MARK: Final Cut Pro
+
+    /// A new conversation sends its rough cut where the last one did.
+    private func startInLastLibrary(_ id: Int, _ api: APIClient) async {
+        let d = UserDefaults.standard
+        guard let library = d.string(forKey: Self.libraryKey), let event = d.string(forKey: Self.eventKey),
+              FileManager.default.fileExists(atPath: library) else { return }
+        let t = CutTarget(library: library, event: event, project: "")
+        if (try? await api.setCutTarget(id, t)) != nil, activeID == id { target = t }
+    }
+
+    func setTarget(_ t: CutTarget, _ api: APIClient) async throws {
+        if activeID == nil { await newSession(api) }
+        guard let id = activeID else { return }
+        try await api.setCutTarget(id, t)
+        target = t
+        UserDefaults.standard.set(t.library, forKey: Self.libraryKey)
+        UserDefaults.standard.set(t.event, forKey: Self.eventKey)
+    }
+
+    /// Read the library's events and projects (it may be open in Final Cut Pro).
+    func readLibrary(_ path: String, _ api: APIClient) async throws {
+        readingLibrary = true
+        defer { readingLibrary = false }
+        finalCut = nil
+        finalCut = try await api.finalCutProjects(library: path)
+    }
+
+    func sendCut(_ api: APIClient) async throws -> SentCut? {
+        guard let id = activeID else { return nil }
+        let sent = try await api.sendCut(id)
+        if activeID == id { target?.project = sent.project }
+        return sent
     }
 
     // MARK: Turns
@@ -120,6 +161,7 @@ final class CutplanModel {
             let s = try await api.createCutSession(title: String(text.prefix(24)))
             id = s.id
             activeID = s.id
+            await startInLastLibrary(s.id, api)
             UserDefaults.standard.set(s.id, forKey: Self.activeKey)
             await refreshSessions(api)
         }
@@ -159,6 +201,7 @@ final class CutplanModel {
                 if current { update(d.messages) }
                 if current, d.session.status != "running" {
                     plan = d.plan
+                    target = d.target; edits = d.edits ?? []
                     pending = d.session.pending
                     finish()
                     return

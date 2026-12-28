@@ -11,7 +11,7 @@ struct CutplanSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("粗剪导演设置").font(Theme.title)
+                Text("粗剪设置").font(Theme.title)
                 Spacer()
             }
             .padding(.horizontal, 20).frame(height: 52)

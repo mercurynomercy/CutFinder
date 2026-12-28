@@ -1,38 +1,6 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    " （该范围内素材有限，已尽量贴近）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " (limited footage in this range; got as close as possible)"
-          }
-        }
-      }
-    },
-    "%lld 个镜头": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld shot"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld shots"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld 条": {
       "localizations": {
         "en": {
@@ -659,16 +627,6 @@
         }
       }
     },
-    "分镜表": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shot list"
-          }
-        }
-      }
-    },
     "分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。": {
       "localizations": {
         "en": {
@@ -829,16 +787,6 @@
         }
       }
     },
-    "发送到 Final Cut Pro": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send to Final Cut Pro"
-          }
-        }
-      }
-    },
     "发送到 Final Cut Pro 失败": {
       "localizations": {
         "en": {
@@ -945,26 +893,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show library in Finder"
-          }
-        }
-      }
-    },
-    "在左侧描述需求，导演会按拍摄日期逐天挑选片段。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Describe what you want on the left; the director picks clips day by day."
-          }
-        }
-      }
-    },
-    "在素材库中查看": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View in library"
           }
         }
       }
@@ -1089,42 +1017,12 @@
         }
       }
     },
-    "已发送到 Final Cut Pro": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sent to Final Cut Pro"
-          }
-        }
-      }
-    },
-    "未找到 Final Cut Pro": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Final Cut Pro not found"
-          }
-        }
-      }
-    },
     "审片复检": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Critic review"
-          }
-        }
-      }
-    },
-    "对话和它生成的分镜表都会被删除，无法恢复。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The conversation and its shot list will be deleted. This can't be undone."
           }
         }
       }
@@ -1179,7 +1077,7 @@
         }
       }
     },
-    "导演正在工作 · %lld 步": {
+    "正在处理 · %lld 步": {
       "localizations": {
         "en": {
           "variations": {
@@ -1187,26 +1085,16 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Director at work · %lld step"
+                  "value": "Working · %lld step"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Director at work · %lld steps"
+                  "value": "Working · %lld steps"
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "导演设置": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Director settings"
           }
         }
       }
@@ -1443,16 +1331,6 @@
         }
       }
     },
-    "总时长：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Total: %@"
-          }
-        }
-      }
-    },
     "恢复处理": {
       "localizations": {
         "en": {
@@ -1683,16 +1561,6 @@
         }
       }
     },
-    "描述你想要的初剪。素材日期、时长、视频类型没说的话，导演会先问你。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Describe the rough cut you want. The director asks first about footage dates, length or video type you leave out."
-          }
-        }
-      }
-    },
     "搜索": {
       "localizations": {
         "en": {
@@ -1719,16 +1587,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search tags"
-          }
-        }
-      }
-    },
-    "播放": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Play"
           }
         }
       }
@@ -2587,26 +2445,6 @@
         }
       }
     },
-    "粗剪导演": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rough-cut director"
-          }
-        }
-      }
-    },
-    "粗剪导演设置": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Director settings"
-          }
-        }
-      }
-    },
     "素材": {
       "localizations": {
         "en": {
@@ -2937,16 +2775,6 @@
         }
       }
     },
-    "还没有分镜表": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No shot list yet"
-          }
-        }
-      }
-    },
     "还没有剪辑点建议": {
       "localizations": {
         "en": {
@@ -3255,16 +3083,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "The first launch installs dependencies; later launches are much faster."
-          }
-        }
-      }
-    },
-    "（目标 %@–%@%@）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " (target %@–%@%@)"
           }
         }
       }
@@ -3751,16 +3569,6 @@
         }
       }
     },
-    "生成失败：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Generation failed: %@"
-          }
-        }
-      }
-    },
     "推理强度": {
       "localizations": {
         "en": {
@@ -3835,16 +3643,6 @@
         }
       }
     },
-    "%@ · 定位到这一天 →": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · Go to this day →"
-          }
-        }
-      }
-    },
     "%@ 审片前的笔记": {
       "localizations": {
         "en": {
@@ -3883,16 +3681,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld shots · %2$@"
-          }
-        }
-      }
-    },
-    "%lld 个镜头 · %@ · A %lld / B %lld": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld shots · %2$@ · A %3$lld / B %4$lld"
           }
         }
       }
@@ -3941,88 +3729,12 @@
         }
       }
     },
-    "%lld 项待处理": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld to handle"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld to handle"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld 项需要你处理": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld item to handle"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld items to handle"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld 项需要你处理：": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld item to handle: "
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld items to handle: "
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "准备": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Preparation"
-          }
-        }
-      }
-    },
-    "天数": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Days"
           }
         }
       }
@@ -4047,76 +3759,6 @@
         }
       }
     },
-    "导演笔记": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Director's notes"
-          }
-        }
-      }
-    },
-    "导演笔记（旧版合并）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Director's notes (older combined format)"
-          }
-        }
-      }
-    },
-    "展开": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expand"
-          }
-        }
-      }
-    },
-    "总时长": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Total length"
-          }
-        }
-      }
-    },
-    "打开导演笔记": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open director's notes"
-          }
-        }
-      }
-    },
-    "按天 · 当前版本": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "By day · current version"
-          }
-        }
-      }
-    },
-    "时长不限": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No length limit"
-          }
-        }
-      }
-    },
     "显示对话列表": {
       "localizations": {
         "en": {
@@ -4127,74 +3769,12 @@
         }
       }
     },
-    "显示导演笔记": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show director's notes"
-          }
-        }
-      }
-    },
-    "显示导演笔记（%lld 项需要你处理）": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Show director's notes (%lld item to handle)"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Show director's notes (%lld items to handle)"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "本片概况": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overview"
-          }
-        }
-      }
-    },
-    "查看": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View"
-          }
-        }
-      }
-    },
     "没有意见": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No comments"
-          }
-        }
-      }
-    },
-    "没有需要你处理的事": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing for you to handle"
           }
         }
       }
@@ -4215,46 +3795,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Target %@–%@"
-          }
-        }
-      }
-    },
-    "覆盖 #%lld": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Covers #%lld"
-          }
-        }
-      }
-    },
-    "查看更早的日期": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show earlier dates"
-          }
-        }
-      }
-    },
-    "查看更晚的日期": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show later dates"
-          }
-        }
-      }
-    },
-    "跳到 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jump to %@"
           }
         }
       }
@@ -4281,32 +3821,12 @@
         }
       }
     },
-    "镜头": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shots"
-          }
-        }
-      }
-    },
     "隐藏对话列表": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Hide conversations"
-          }
-        }
-      }
-    },
-    "需要你处理": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "For you to handle"
           }
         }
       }
@@ -4327,16 +3847,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Once the shot list is done, comic effects and sounds (big heads, captions, screen shake…) are added to funny moments, at most 4 a minute, and go along to Final Cut Pro. When off, none are made and the export carries none."
-          }
-        }
-      }
-    },
-    "已发送到 Final Cut Pro（含 %lld 处特效）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sent to Final Cut Pro (with %lld effects)"
           }
         }
       }
@@ -5703,6 +5213,316 @@
           "stringUnit": {
             "state": "translated",
             "value": "Needs related B-roll in the library"
+          }
+        }
+      }
+    },
+    "%@ 生成失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ failed: %2$@"
+          }
+        }
+      }
+    },
+    "Final Cut Pro 没有接收：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Final Cut Pro did not take: %@"
+          }
+        }
+      }
+    },
+    "不选项目，生成新的粗剪": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No project: make a new rough cut"
+          }
+        }
+      }
+    },
+    "事件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Event"
+          }
+        }
+      }
+    },
+    "事件名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Event name"
+          }
+        }
+      }
+    },
+    "修改记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes"
+          }
+        }
+      }
+    },
+    "剪辑助手": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cut Assistance"
+          }
+        }
+      }
+    },
+    "发送粗剪时会在资源库里建立这个事件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The event is created in the library when the rough cut is sent."
+          }
+        }
+      }
+    },
+    "在右边选好 Final Cut Pro 资源库，然后描述你想要的粗剪；或者直接选一个已有项目来加特效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Final Cut Pro library on the right, then describe the rough cut you want. Or choose an existing project and add effects to it."
+          }
+        }
+      }
+    },
+    "好": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "对话和修改记录会被删除，无法恢复。Final Cut Pro 里的项目不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The conversation and its list of changes are deleted for good. Projects in Final Cut Pro are not affected."
+          }
+        }
+      }
+    },
+    "已发送到 Final Cut Pro：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to Final Cut Pro: %@"
+          }
+        }
+      }
+    },
+    "当前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current"
+          }
+        }
+      }
+    },
+    "想改什么？例如：1:30–1:46 加个特效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What should I change? e.g. Add an effect at 1:30–1:46"
+          }
+        }
+      }
+    },
+    "把粗剪发送到 Final Cut Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send rough cut to Final Cut Pro"
+          }
+        }
+      }
+    },
+    "新事件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New event"
+          }
+        }
+      }
+    },
+    "新事件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New event…"
+          }
+        }
+      }
+    },
+    "正在发送…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
+          }
+        }
+      }
+    },
+    "每次修改都生成一个新项目，原来的不动。你在 Final Cut Pro 里手动改过的内容会保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every change makes a new project and leaves the old one alone. What you changed by hand in Final Cut Pro is kept."
+          }
+        }
+      }
+    },
+    "没有保存选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save the choice"
+          }
+        }
+      }
+    },
+    "粗剪生成后会作为新项目送进这个事件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The finished rough cut is added to this event as a new project."
+          }
+        }
+      }
+    },
+    "粗剪设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rough cut settings"
+          }
+        }
+      }
+    },
+    "说出时间和想要的改动，比如“1:30–1:46 加个特效”。没指定特效时会自动选一个，不满意就说“换一个”。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Say when and what to change, e.g. “Add an effect at 1:30–1:46”. If you name no effect, one is chosen for you; say “another one” to swap it."
+          }
+        }
+      }
+    },
+    "读取资源库失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read the library"
+          }
+        }
+      }
+    },
+    "资源库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library"
+          }
+        }
+      }
+    },
+    "还没有（先生成粗剪）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None yet (make a rough cut first)"
+          }
+        }
+      }
+    },
+    "选择 Final Cut Pro 资源库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Final Cut Pro library"
+          }
+        }
+      }
+    },
+    "选择事件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose event"
+          }
+        }
+      }
+    },
+    "选择资源库…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose library…"
+          }
+        }
+      }
+    },
+    "重新读取资源库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read the library again"
+          }
+        }
+      }
+    },
+    "项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project"
           }
         }
       }

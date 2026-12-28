@@ -175,30 +175,9 @@ def test_get_session_includes_pending_question() -> None:
     assert "secret" not in str(body["session"]["pending"])
 
 
-def test_fcpxml_export(tmp_path: Any, monkeypatch: Any) -> None:
-    from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
+def test_sent_cut_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> None:
+    import xml.etree.ElementTree as ET
 
-    source = tmp_path / "A-0001.mov"
-    source.write_bytes(b"x")
-    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {
-        "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "duration": "10",
-                     "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}],
-    })
-    store = MemoryCutSessionStore()
-    s = store.create_session("周末")
-    client = _client(store)
-    url = f"/api/cut/sessions/{s.id}/fcpxml"
-    assert client.get(url).status_code == 404  # no plan yet
-
-    store.save_plan(s.id, CutPlan(shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=2, clip_path=str(source))]))
-    resp = client.get(url)
-    assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("application/xml")
-    assert '<project name="周末 ' in resp.text
-    assert source.as_uri() in resp.text
-
-
-def test_fcpxml_export_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> None:
     from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
     from cutfinder.api.cut_routes import _build_router
     from cutfinder.cutplan.fcpxml import EffectClip
@@ -217,14 +196,22 @@ def test_fcpxml_export_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> N
     s = store.create_session()
     store.save_plan(s.id, CutPlan(shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=5, clip_path=str(tmp_path / "a.mov"))]))
     app = FastAPI()
-    app.include_router(_build_router(SimpleNamespace(cut_store=store, worker_queue=None, effects=service)))
-    client = TestClient(app)
+    documents: list[ET.Element] = []
 
-    resp = client.get(f"/api/cut/sessions/{s.id}/fcpxml")
-    assert resp.status_code == 200
-    assert 'lane="2"' in resp.text and 'audioRole="effects"' in resp.text
+    def send(document: ET.Element, library: Any, workdir: Any) -> ET.Element:
+        documents.append(document)
+        return document
+
+    app.include_router(_build_router(SimpleNamespace(
+        cut_store=store, worker_queue=None, effects=service, fcp=SimpleNamespace(send=send))))
+    client = TestClient(app)
+    client.put(f"/api/cut/sessions/{s.id}/target", json={"library": "/x/a.fcpbundle", "event": "事件", "project": ""})
+
+    sent = client.post(f"/api/cut/sessions/{s.id}/send").json()
+    assert (sent["effects"], sent["notes"]) == (1, ["note"])
+    xml = ET.tostring(documents[0], encoding="unicode")
+    assert 'lane="2"' in xml and 'audioRole="effects"' in xml and (tmp_path / "a.mov").as_uri() in xml
     assert exported == [[effect]]
-    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 1, "notes": ["note"]}
 
 
 def test_send_adds_the_cut_to_the_chosen_library(tmp_path: Any, monkeypatch: Any) -> None:
@@ -275,22 +262,20 @@ def test_send_adds_the_cut_to_the_chosen_library(tmp_path: Any, monkeypatch: Any
     assert store.get_target(s.id) is None
 
 
-def test_effects_are_empty_without_a_plan() -> None:
-    store = MemoryCutSessionStore()
-    s = store.create_session()
-    client = _client(store)
-    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 0, "notes": []}
-    assert client.get("/api/cut/sessions/999/effects").status_code == 404
+def test_sending_names_every_missing_file(tmp_path: Any) -> None:
+    from cutfinder.api.cut_routes import _build_router
+    from cutfinder.domain.models import FcpTarget
 
-
-def test_fcpxml_export_names_every_missing_file(tmp_path: Any) -> None:
     store = MemoryCutSessionStore()
     s = store.create_session()
     store.save_plan(s.id, CutPlan(shots=[
         Shot(clip_id=1, roll="a", in_s=0, out_s=2, clip_path=str(tmp_path / "gone.mov")),
         Shot(clip_id=2, roll="b", in_s=0, out_s=2),
     ]))
-    resp = _client(store).get(f"/api/cut/sessions/{s.id}/fcpxml")
+    store.set_target(s.id, FcpTarget(library="/x/a.fcpbundle", event="事件", project=""))
+    app = FastAPI()
+    app.include_router(_build_router(SimpleNamespace(cut_store=store, worker_queue=None, fcp=object())))
+    resp = TestClient(app).post(f"/api/cut/sessions/{s.id}/send")
     assert resp.status_code == 409
     assert "gone.mov" in resp.json()["detail"] and "clip #2" in resp.json()["detail"]
 

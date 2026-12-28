@@ -79,9 +79,18 @@ nonisolated struct APIClient: Sendable {
     func sendCutMessage(_ id: Int, text: String) async throws {
         try await send("POST", "cut/sessions/\(id)/messages", body: ["text": text])
     }
-    func cutFCPXML(_ id: Int) async throws -> Data { try await send("GET", "cut/sessions/\(id)/fcpxml") }
-
-    func cutEffects(_ id: Int) async throws -> CutEffects { try await get("cut/sessions/\(id)/effects") }
+    func setCutTarget(_ id: Int, _ target: CutTarget) async throws {
+        try await send("PUT", "cut/sessions/\(id)/target",
+                       body: ["library": target.library, "event": target.event, "project": target.project])
+    }
+    /// Adds the rough cut to the session's library as a new project; waits for Final Cut Pro.
+    func sendCut(_ id: Int) async throws -> SentCut {
+        try await decode(send("POST", "cut/sessions/\(id)/send", timeout: 600))
+    }
+    /// The events and projects of a Final Cut Pro library; large ones take a while.
+    func finalCutProjects(library: String) async throws -> FinalCutLibrary {
+        try await decode(send("POST", "fcp/projects", body: ["library": library], timeout: 600))
+    }
 
     // MARK: Effects library
 

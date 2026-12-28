@@ -42,9 +42,6 @@ class CutExporter:
         self._effects = effects
         self._fcp = fcp
 
-    def fcpxml(self, session_id: int) -> str:
-        return self._build(session_id, "CutFinder")[0]
-
     def send(self, session_id: int) -> SentCut:
         """Add the rough cut to the session's library as a new project and work on that from now on."""
         target = self._store.get_target(session_id)

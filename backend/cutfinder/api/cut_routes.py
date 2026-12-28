@@ -11,7 +11,7 @@ import json as _json
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from fastapi import Request, Response  # module-level: FastAPI resolves annotations via globalns
+from fastapi import Request  # module-level: FastAPI resolves annotations via globalns
 from fastapi.concurrency import run_in_threadpool
 
 from cutfinder.domain.models import FcpTarget
@@ -167,12 +167,7 @@ def _build_router(ctx: Any) -> Any:
         plan = store.get_latest_plan(session_id)
         return {"plan": _plan_dict(plan) if plan is not None else None}
 
-    # ── Final Cut Pro export ─────────────────────────────────────
-
-    @router.get("/sessions/{session_id}/fcpxml")
-    async def get_fcpxml(session_id: int) -> Response:
-        xml = await run_in_threadpool(_exported, lambda e: e.fcpxml(session_id))
-        return Response(content=xml, media_type="application/xml")
+    # ── Final Cut Pro ─────────────────────────────────────
 
     @router.put("/sessions/{session_id}/target")
     async def set_target(session_id: int, body: FcpTarget) -> dict[str, Any]:
@@ -188,17 +183,6 @@ def _build_router(ctx: Any) -> Any:
         """Add the rough cut to the session's library as a new project, which the session then works on."""
         sent = await run_in_threadpool(_exported, lambda e: e.send(session_id))
         return {"project": sent.project, "effects": sent.effects, "notes": sent.notes, "lost": sent.lost}
-
-    @router.get("/sessions/{session_id}/effects")
-    async def get_effects(session_id: int) -> dict[str, Any]:
-        """How many effects the export carries, and what it has to leave out."""
-        store = _store()
-        if store.get_session(session_id) is None:
-            raise HTTPException(status_code=404, detail="Session not found")
-        plan = store.get_latest_plan(session_id)
-        service = getattr(ctx, "effects", None)
-        effects, notes = service.for_export(session_id, plan) if service is not None and plan is not None else ([], [])
-        return {"count": len(effects), "notes": notes}
 
     return router
 
