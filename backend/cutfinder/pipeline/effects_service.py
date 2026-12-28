@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import tempfile
 import threading
 from collections.abc import Callable
@@ -78,6 +79,7 @@ def _related(line: str, clips: list[ClipBrief], own: int) -> ClipBrief | None:
 
 def effect_label(name: str, cue: EffectCue) -> str:
     """What the overlay is called in Final Cut Pro: the effect and its caption."""
+    name = re.sub(r"（.*?）", "", name)   # hints for the model
     return f"{name} {cue.text}" if cue.text and TEMPLATES[cue.template].captioned else name
 
 
