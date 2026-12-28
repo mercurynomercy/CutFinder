@@ -4272,13 +4272,13 @@
         }
       }
     },
-    "眼睛和头顶冒火": {
+    "气到冒火": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eyes and head on fire"
+            "value": "Fuming with flames"
           }
         }
       }
