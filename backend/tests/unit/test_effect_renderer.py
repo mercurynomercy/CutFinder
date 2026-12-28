@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer, dot_row, interpolate, pop, smooth_faces
+from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer, dot_row, interpolate, pop, smooth_faces, split_word
 from cutfinder.domain.models import SubjectMask
 from cutfinder.effects.catalog import DOTS, TEMPLATES
 from cutfinder.ports.effects import EffectUnavailable, RenderJob
@@ -54,6 +54,9 @@ class FakeAnalyzer:
     def face_boxes(self, paths: list[Path]) -> list[Any]:
         return [[(.4, .6, .1, .2)] for _ in paths]
 
+    def face_marks(self, paths: list[Path]) -> list[Any]:
+        return [[(.4, .6, .1, .2, .38, .63, .42, .63, .4, .57)] for _ in paths]
+
     def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
         out_dir.mkdir(parents=True, exist_ok=True)
         mask = Image.new("L", (640, 360))
@@ -64,6 +67,9 @@ class FakeAnalyzer:
 
 class NobodyAnalyzer(FakeAnalyzer):
     def face_boxes(self, paths: list[Path]) -> list[Any]:
+        return [[] for _ in paths]
+
+    def face_marks(self, paths: list[Path]) -> list[Any]:
         return [[] for _ in paths]
 
     def subject_masks(self, paths: list[Path], out_dir: Path) -> list[list[SubjectMask]]:
@@ -105,7 +111,42 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
 
 @needs_ffmpeg
 @pytest.mark.parametrize("template", ["bighead-track", "person-popout", "question-head", "exclaim-head", "freeze-frame",
-                                      "speechless-dots"])
+                                      "speechless-dots", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
+                                      "swirl-sky"])
 def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
     with pytest.raises(EffectUnavailable):
         _render(NobodyAnalyzer(), clip, template, tmp_path)
+
+
+def test_a_giant_word_is_split_into_pieces() -> None:
+    assert split_word("太硬了！") == ["太", "硬", "了！"]
+    assert split_word("So good!") == ["So", "good!"]
+    assert split_word("") == []
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("text", ["", "这句话实在太长了"])
+def test_giant_letters_need_a_short_caption(text: str, clip: Path, tmp_path: Path) -> None:
+    job = RenderJob("k", clip, 1.0, "giant-word", dict(TEMPLATES["giant-word"].params), text, tmp_path)
+    with pytest.raises(EffectUnavailable):
+        FfmpegEffectRenderer(FakeAnalyzer()).render(job)
+
+
+@needs_ffmpeg
+def test_the_swirl_sky_leaves_the_person_visible(clip: Path, tmp_path: Path) -> None:
+    result = _render(FakeAnalyzer(), clip, "swirl-sky", tmp_path)
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(result.overlay), "-frames:v", "1",
+                                   "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+    alpha = np.frombuffer(raw, dtype="uint8").reshape(360, 640, 4)[..., 3]
+    assert alpha[150:250, 210:300].max() < 8          # the person
+    assert alpha[20:250, 400:].min() > 247            # the sky
+
+
+@needs_ffmpeg
+def test_no_hat_on_a_head_at_the_top_of_the_frame(clip: Path, tmp_path: Path) -> None:
+    class Tall(FakeAnalyzer):
+        def face_boxes(self, paths: list[Path]) -> list[Any]:
+            return [[(.4, .9, .1, .2)] for _ in paths]
+
+    with pytest.raises(EffectUnavailable):
+        _render(Tall(), clip, "kettle-steam", tmp_path)

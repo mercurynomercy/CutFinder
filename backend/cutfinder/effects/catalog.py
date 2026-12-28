@@ -22,6 +22,9 @@ MAX_TEXT = 12
 DOTS = 5
 DOT_FIRST_S = .04
 DOT_STEP_S = .16
+BUBBLE_POP_S = 2.1
+WORD_FIRST_S = .1
+WORD_LAST_S = .32
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -79,6 +82,25 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
     Template("speechless-dots", "无语六个点", "head", ("无语", "尴尬", "冷场", "被噎住"), ("无语", "尴尬", "算了", "……"),
              2.2, "end", ("face",), captioned=False, params={"color": "#3A3632"},
              sfx=_sfx(*(("Mech:Tech/Click Off FX.caf", DOT_FIRST_S + i * DOT_STEP_S, -4) for i in range(DOTS)))),
+    Template("fire-eyes", "眼睛和头顶冒火", "head", ("生气", "愤怒", "斗志"), ("气死", "生气", "火大", "拼了"),
+             2.2, needs=("face",), params={"color": "#F2461D"},
+             sfx=_sfx(("Weapons/Flame Thrower.caf", 0, -8))),
+    Template("kettle-steam", "头顶水壶冒气", "head", ("气炸", "憋着火", "不耐烦"), ("气炸", "受不了", "忍不了", "等太久"),
+             2.4, needs=("face",), params={"color": "#F2A33A"},
+             sfx=_sfx(("Motions & Transitions/Cartoon Accent 05.caf", 0, -8), ("Mech:Tech/Steam FX 01.caf", .4, -4))),
+    Template("gloom-cloud", "头顶乌云", "head", ("郁闷", "发懵", "倒霉", "没精神"), ("郁闷", "好累", "懵", "倒霉"),
+             2.6, needs=("face",), params={"color": "#6A4E9C"},
+             sfx=_sfx(("Ambience/Thunder and Lightning 1.caf", .1, -8))),
+    Template("snot-bubble", "鼻涕泡", "head", ("呆住", "冷", "犯困"), ("好困", "好冷", "发呆", "睡"),
+             2.4, needs=("face",), params={"color": "#9ADCF5"},
+             sfx=_sfx(("People/Snore 1.caf", 0, -8), ("Misc./Balloon Pop.caf", BUBBLE_POP_S - .2, -4))),
+    Template("swirl-sky", "漩涡天空", "person", ("崩溃", "震惊", "天旋地转"), ("崩溃", "天哪", "怎么会", "晕"),
+             2.4, needs=("person_mask",), params={"color": "#F0703C"},
+             sfx=_sfx(("People/Oh-No Cartoon 1.caf", .1, -6))),
+    Template("giant-word", "超大字砸屏（花字限 1–4 个字）", "caption", ("强调情绪", "一个字的反应"), ("痛", "绝", "爽", "饿"),
+             1.7, params={"color": "#FFFFFF"},
+             sfx=_sfx(("Impacts & Crashes/Impact Knock.caf", WORD_FIRST_S, -4),
+                      ("Impacts & Crashes/Impact Hit.caf", WORD_LAST_S, -6))),
 )}
 # Needs nothing from the picture, and is no longer than any template it stands in for.
 FALLBACK = "punch-in"

@@ -8,6 +8,7 @@ its frames are decoded into a temporary folder.
 
 from __future__ import annotations
 
+import colorsys
 import math
 import os
 import random
@@ -24,7 +25,15 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d, label
 
 from ..cutplan.fcpxml import MediaInfo, parse_probe
 from ..domain.models import SubjectMask
-from ..effects.catalog import DOT_FIRST_S, DOT_STEP_S, DOTS, TEMPLATES
+from ..effects.catalog import (
+    BUBBLE_POP_S,
+    DOT_FIRST_S,
+    DOT_STEP_S,
+    DOTS,
+    TEMPLATES,
+    WORD_FIRST_S,
+    WORD_LAST_S,
+)
 from ..ports.effects import EffectUnavailable, Rendered, RenderJob
 from .ffmpeg_probe import FfmpegProbe
 from .vision_helper import SwiftVisionAnalyzer
@@ -157,8 +166,8 @@ def interpolate(keys: Keys, i: float) -> tuple[float, float, float]:
     return scale, x, y
 
 
-def smooth_faces(rows: list[list[tuple[float, float, float, float]]], sigma: float) -> Any:
-    """One steady face track (centre x, y, w, h) through *rows*; ``None`` when it is missing too often.
+def smooth_faces(rows: list[list[tuple[float, ...]]], sigma: float) -> Any:
+    """One steady face track (centre x, y, w, h and any marks) through *rows*; ``None`` when it is missing too often.
 
     Follows the largest face of the middle frames in both directions, fills short
     gaps and smooths out the detector's jitter.
@@ -167,7 +176,8 @@ def smooth_faces(rows: list[list[tuple[float, float, float, float]]], sigma: flo
     seed = next((i for i in order if rows[i]), None)
     if seed is None:
         return None
-    track = np.full((len(rows), 4), np.nan)
+    columns = len(rows[seed][0])
+    track = np.full((len(rows), columns), np.nan)
     first = max(rows[seed], key=lambda f: f[2] * f[3])
     for path in (range(seed, len(rows)), range(seed, -1, -1)):
         last = first
@@ -179,9 +189,9 @@ def smooth_faces(rows: list[list[tuple[float, float, float, float]]], sigma: flo
     if found.mean() < .6:
         return None
     frames = np.arange(len(rows))
-    for c in range(4):
+    for c in range(columns):
         track[:, c] = np.interp(frames, frames[found], track[found, c])
-        track[:, c] = gaussian_filter1d(track[:, c], sigma if c < 2 else sigma * 3)
+        track[:, c] = gaussian_filter1d(track[:, c], sigma * 3 if c in (2, 3) else sigma)
     return track
 
 
@@ -251,6 +261,16 @@ class _Scene:
         if float(np.median(faces[:, 3])) < smallest * self.h:
             raise EffectUnavailable("the face is too small")
         return faces
+
+    def marks(self, smallest: float) -> Any:
+        """Per-frame face box, then x, y of the left eye, the right eye and under the nose, in pixels."""
+        track = smooth_faces(self.analyzer.face_marks(self.frames), float(self.rate) / 25)
+        if track is None:
+            raise EffectUnavailable("no steady face")
+        if float(np.median(track[:, 3])) < smallest:
+            raise EffectUnavailable("the face is too small")
+        track[:, [1, 5, 7, 9]] = 1 - track[:, [1, 5, 7, 9]]
+        return track * np.tile([self.w, self.h], 5)
 
     def people(self, i: int) -> list[tuple[SubjectMask, Image.Image]]:
         """People in frame *i* with full-size masks. Above 30 fps every second frame is analysed."""
@@ -542,10 +562,394 @@ def _dots(s: _Scene) -> tuple[Keys, Draw]:
     return [], draw
 
 
+def _tint(colour: Colour, light: float, turn: float = 0.0) -> Colour:
+    """*colour* towards white (light > 0) or black (< 0), its hue turned by *turn* of a circle."""
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in colour[:3]))
+    r, g, b = colorsys.hsv_to_rgb((h + turn) % 1, s, v)
+    to = 1.0 if light > 0 else 0.0
+    r, g, b = (round(255 * (c + (to - c) * abs(light))) for c in (r, g, b))
+    return r, g, b, 255
+
+
+def _sprite(width: float, height: float, paint: Callable[[ImageDraw.ImageDraw, float], None]) -> Image.Image:
+    """Let *paint* draw at three times the size (it gets the pen and the factor 3) and shrink: smooth edges."""
+    size = (max(1, round(width)), max(1, round(height)))
+    im = Image.new("RGBA", (size[0] * 3, size[1] * 3))
+    paint(ImageDraw.Draw(im), 3.0)
+    return im.resize(size, Image.Resampling.LANCZOS)
+
+
+def _above_head(s: _Scene, faces: Any, height: float) -> float:
+    """How far above the face's centre something *height* tall stands: on the head, lower if the frame ends there."""
+    _, cy, _, fh = np.median(faces, axis=0)[:4]
+    foot = min(.78 * fh, cy - height)       # the top of the head is about .95 up; a hat sits a little lower
+    if foot < .42 * fh:                     # any lower and it hides the eyes
+        raise EffectUnavailable("no room above the head")
+    return float(foot)
+
+
+def _flames(width: float, height: float, colour: Colour, seed: str, count: int) -> list[Image.Image]:
+    """A few drawings of the same hand-drawn fire, to be shown in turn."""
+    sheets = []
+    for sheet in range(6):
+        rng = random.Random(f"{seed}{sheet}")
+        tongues = [((j + .5) / count, (.35 + .65 * math.sin(math.pi * (j + .5) / count)) * rng.uniform(.72, 1),
+                    rng.uniform(-.12, .12)) for j in range(count)]
+
+        def paint(pen: ImageDraw.ImageDraw, k: float, tongues: Any = tongues) -> None:
+            w, h = width * k, height * k
+            layers = [(1.0, _tint(colour, -.55)), (.92, colour), (.66, _tint(colour, .12, .07)),
+                      (.4, _tint(colour, .5, .12))]
+            for size, fill in layers:
+                # Tongues narrow towards a tip that leans; their feet melt into one round base.
+                half = w / count * .95 * size
+                for at, tall, lean in tongues:
+                    x = w * (.5 + (at - .5) * (.4 + .5 * size) * .85)
+                    foot, top = h * .86, h * .86 - tall * h * .84 * size
+                    ts = [t / 14 for t in range(15)]
+
+                    def edge(side: int, t: float) -> tuple[float, float]:
+                        bend = lean * w * t * t + math.sin(t * 5 + at * 9 + side) * w * .012 * t
+                        bulge = half * (1 - t) ** .8 * (1 + .35 * math.sin(math.pi * t))
+                        return x + bend + side * bulge, foot + (top - foot) * t
+
+                    pen.polygon([edge(-1, t) for t in ts] + [edge(1, t) for t in reversed(ts)], fill=fill)
+                deep = h * .13 * size
+                pen.ellipse((w * (.5 - .36 * size), h * .86 - deep, w * (.5 + .36 * size), h * .86 + deep), fill=fill)
+
+        sheets.append(_sprite(width, height, paint))
+    return sheets
+
+
+def _fire(s: _Scene) -> tuple[Keys, Draw]:
+    marks = s.marks(.08)
+    fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
+    eyes = _flames(.38 * fw, .6 * fh, s.colour, s.job.key + "e", 3)
+    tall = min(1.15 * fh, float(np.median(marks[:, 1])) - .5 * fh)   # rooted in the hair, tips inside the frame
+    head = _flames(1.1 * fw, tall, s.colour, s.job.key + "h", 5) if tall > .4 * fh else []
+    text, y = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        sheet, m = int(i / float(s.rate) * 11), marks[i]
+        tilt = -math.degrees(math.atan2(m[7] - m[5], m[6] - m[4]))
+        for j, (x, y_eye) in enumerate(((m[4], m[5]), (m[6], m[7]))):
+            grown = pop(i, s.f(.05), s.f(.3))
+            put(canvas, eyes[(sheet + 3 * j) % 6], x, y_eye + .04 * fh - .36 * eyes[0].height * grown, grown, tilt)
+        if head:
+            grown = pop(i, s.f(.45), s.f(.3))
+            put(canvas, head[sheet % 6], m[0], m[1] - .5 * fh - .36 * head[0].height * grown, grown, tilt)
+        if text:
+            put(canvas, text, s.w / 2, y, pop(i, s.f(.5), s.f(.25)), -4)
+
+    return [], draw
+
+
+def _puff(size: float) -> Image.Image:
+    def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+        r = size * k
+        lumps = [(.5, .52, .3), (.28, .58, .2), (.72, .58, .2), (.38, .34, .2), (.62, .34, .2)]
+        for grow, fill in ((.045, (120, 130, 145, 235)), (0, (250, 252, 255, 240))):
+            for x, y, q in lumps:
+                q += grow
+                pen.ellipse(((x - q) * r, (y - q) * r, (x + q) * r, (y + q) * r), fill=fill)
+
+    return _sprite(size, size, paint)
+
+
+def _kettle(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.08)
+    fw = float(np.median(faces[:, 2]))
+    w, h = 1.9 * fw, 1.0 * fw                    # spout and handle included
+    foot = _above_head(s, faces, h * .95)
+    ink, light, dark = _tint(s.colour, -.75), _tint(s.colour, .55), _tint(s.colour, -.25)
+
+    def body(pen: ImageDraw.ImageDraw, k: float) -> None:
+        x, y, line = w * k, h * k, round(.026 * w * k)
+        pen.arc((.68 * x, .3 * y, .97 * x, .82 * y), -100, 100, fill=ink, width=line * 3)          # handle
+        pen.arc((.68 * x + line, .3 * y + line, .97 * x - line, .82 * y - line), -100, 100, fill=dark, width=line)
+        spout = [(.31 * x, .82 * y), (.13 * x, .56 * y), (.03 * x, .3 * y), (.13 * x, .25 * y), (.2 * x, .42 * y),
+                 (.34 * x, .5 * y)]
+        pen.polygon(spout, fill=s.colour)
+        pen.line([*spout, spout[0]], fill=ink, width=line, joint="curve")
+        pen.rounded_rectangle((.22 * x, .3 * y, .78 * x, .97 * y), .26 * y, fill=s.colour, outline=ink, width=line)
+        pen.rounded_rectangle((.27 * x, .78 * y, .73 * x, .92 * y), .07 * y, fill=dark)
+        pen.arc((.27 * x, .37 * y, .5 * x, .8 * y), 170, 262, fill=light, width=line)
+        # Two cross brows and a clenched mouth of its own: the kettle does the raging, not the face below.
+        for a, b in (((.36, .5), (.46, .57)), ((.64, .5), (.54, .57))):
+            pen.line([(a[0] * x, a[1] * y), (b[0] * x, b[1] * y)], fill=ink, width=round(line * 1.3))
+        for cx in (.42, .58):
+            pen.ellipse(((cx - .02) * x, .59 * y, (cx + .02) * x, .67 * y), fill=ink)
+        pen.line([((.43 + .02 * j) * x, (.75 if j % 2 else .71) * y) for j in range(8)], fill=ink, width=line, joint="curve")
+
+    def cover(pen: ImageDraw.ImageDraw, k: float) -> None:
+        x, y, line = .44 * w * k, .3 * h * k, round(.026 * w * k)
+        pen.ellipse((.4 * x, .04 * y, .6 * x, .46 * y), fill=dark, outline=ink, width=line)
+        pen.pieslice((.02 * x, .3 * y, .98 * x, 1.6 * y), 180, 360, fill=s.colour, outline=ink, width=line)
+
+    pot, lid, puff = _sprite(w, h, body), _sprite(.44 * w, .3 * h, cover), _puff(.8 * fw)
+    rng = random.Random(s.job.key)
+    # (seconds, where it starts and heads for, in kettle sizes from the kettle's centre)
+    steam = [(.4 + j * .055, *((-.44, -.25, -.7, -.5) if j % 3 else (.0, -.3, .3, -.8)), rng.uniform(-.2, .2))
+             for j in range(int((TEMPLATES[s.job.template].dur_s - .5) / .055))]
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, landed = i / float(s.rate), pop(i, 0, s.f(.3))
+        boiling = min(1.0, max(0.0, (t - .35) / .5))
+        cx = faces[i][0] + boiling * .02 * fw * math.sin(t * 55)
+        cy = faces[i][1] - foot - h / 2 - (1 - min(1.0, landed)) * h
+        for at, x0, y0, dx, dy, off in steam:
+            age = (t - at) / .75
+            if 0 <= age < 1:
+                cloud = puff.copy()
+                cloud.putalpha(puff.getchannel("A").point(lambda a, fade=1 - age ** 2: int(a * fade)))
+                put(canvas, cloud, cx + (x0 + dx * age * .5 + off * age) * w * .95, cy + (y0 + dy * age * .6) * h,
+                    .25 + .75 * age ** .6)
+        hop = boiling * abs(math.sin(t * 24)) * .13 * h
+        put(canvas, lid, cx, cy - .27 * h - hop, landed, 7 * boiling * math.sin(t * 31))
+        put(canvas, pot, cx, cy, landed, 2.5 * boiling * math.sin(t * 40))
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
+
+    return [], draw
+
+
+def _cloud(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.08)
+    fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
+    w, h = 2.3 * fw, .95 * fw
+    foot = _above_head(s, faces, h * .6)         # a cloud may drift out of the top of the frame
+    ink, light, dark = _tint(s.colour, -.65), _tint(s.colour, .35), _tint(s.colour, -.3)
+    lumps = [(.16, .62, .13), (.3, .42, .17), (.5, .34, .2), (.69, .42, .17), (.84, .62, .13), (.66, .68, .15),
+             (.48, .7, .16), (.32, .68, .15)]    # x and radius in widths, y in heights
+
+    def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+        x, y, line = w * k, h * k, .014 * w * k
+
+        def blobs(grow: float, fill: Colour, dx: float = 0, dy: float = 0) -> None:
+            for cx, cy, r in lumps:
+                q = r * x * .92 + grow
+                pen.ellipse((cx * x + dx - q, cy * y + dy - q, cx * x + dx + q, cy * y + dy + q), fill=fill)
+
+        blobs(line, ink)
+        blobs(0, dark)
+        blobs(-.022 * x, s.colour, -.006 * x, -.02 * x)
+        for cx, cy, r in lumps[1:4]:             # brushed light on the upper lumps, a scribble below
+            q = r * x * .66
+            pen.arc((cx * x - q, cy * y - q, cx * x + q, cy * y + q), 185, 290, fill=light, width=round(line * 1.3))
+        coil = [(.5 * x + a * .011 * x * math.cos(a), .66 * y + a * .007 * x * math.sin(a)) for a in np.arange(0, 11, .2)]
+        pen.line(coil, fill=ink, width=round(line * .9), joint="curve")
+
+    cloud = _sprite(w, h, paint)
+    drop = _sprite(.05 * fw, .26 * fw, lambda pen, k: pen.rounded_rectangle(
+        (0, 0, .05 * fw * k - 1, .26 * fw * k - 1), .025 * fw * k, fill=(150, 195, 245, 225)))
+    rng = random.Random(s.job.key)
+    rain = [(rng.uniform(-.38, .38), rng.random(), rng.uniform(1.3, 1.8)) for _ in range(16)]
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t = i / float(s.rate)
+        cx = faces[i][0] + (1 - min(1.0, pop(i, 0, s.f(.45)))) * s.w * .5 + .05 * fw * math.sin(t * 2.6)
+        cy = faces[i][1] - foot - h / 2 + .03 * fw * math.sin(t * 3.7)
+        if t > .55:
+            for x, start, speed in rain:
+                fallen = (start + (t - .55) * speed) % 1
+                if t - .55 > fallen / speed:     # nothing hangs in the air before the rain starts
+                    put(canvas, drop, cx + x * w, cy + h * .4 + fallen * 1.9 * fh, 1 - .35 * fallen)
+        put(canvas, cloud, cx, cy, 1 + .025 * math.sin(t * 5))
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
+
+    return [], draw
+
+
+def _snot(s: _Scene) -> tuple[Keys, Draw]:
+    marks = s.marks(.12)
+    fw = float(np.median(marks[:, 2]))
+    size = .9 * fw
+    edge, burst = _tint(s.colour, -.45), s.f(BUBBLE_POP_S)
+
+    def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+        r, (red, green, blue, _) = size * k, s.colour
+        pen.ellipse((.02 * r, .02 * r, .98 * r, .98 * r), fill=(red, green, blue, 185), outline=edge, width=round(.028 * r))
+        pen.arc((.12 * r, .12 * r, .88 * r, .88 * r), 185, 250, fill=(255, 255, 255, 240), width=round(.06 * r))
+        pen.ellipse((.66 * r, .7 * r, .76 * r, .8 * r), fill=(255, 255, 255, 220))
+
+    bubble = _sprite(size, size, paint)
+
+    def splash(pen: ImageDraw.ImageDraw, k: float) -> None:
+        r = size * k
+        for a in range(0, 360, 40):
+            x, y = math.cos(math.radians(a)), math.sin(math.radians(a))
+            pen.line([(r * (.5 + .27 * x), r * (.5 + .27 * y)), (r * (.5 + .45 * x), r * (.5 + .45 * y))],
+                     fill=edge, width=round(.045 * r))
+
+    drops = _sprite(size, size, splash)
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, (x, y) = i / float(s.rate), marks[i][8:10]
+        # Two breaths; the second one is too much for it.
+        breath = (.5 - .5 * math.cos(t / BUBBLE_POP_S * 3 * math.pi)) * (.72 if t < BUBBLE_POP_S * 2 / 3 else 1)
+        grown = min(1.0, t / .3) * (.3 + .7 * breath)
+        long = .1 * fw + .16 * fw * min(1.0, t / 1.2) + .03 * fw * math.sin(t * 6)
+        drip = _sprite(.1 * fw, long, lambda pen, k: pen.rounded_rectangle(
+            (1, -.1 * fw * k, .1 * fw * k - 1, long * k - 1), .05 * fw * k, fill=(*s.colour[:3], 215), outline=edge,
+            width=max(1, round(.012 * fw * k))))
+        put(canvas, drip, x - .085 * fw, y + long / 2 - .015 * fw)
+        if i < burst:
+            r = size / 2 * grown
+            put(canvas, bubble, x + .07 * fw + r * .55, y + r * .82, grown)
+        elif i < burst + s.f(.16):
+            put(canvas, drops, x + .07 * fw + size * .27, y + size * .41, 1.1 + (i - burst) / s.f(.16) * .3)
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), 3)
+
+    return [], draw
+
+
+def _swirl(s: _Scene) -> tuple[Keys, Draw]:
+    middle = [(p, m) for p, m in s.people(s.n // 2) if .03 < p.area < .75]
+    if not middle:
+        raise EffectUnavailable("nobody to cut out")
+    subject = max(middle, key=lambda p: p[0].area)[0]
+    w, h = max(2, s.w // 2), max(2, s.h // 2)     # painted at half size
+    ys, xs = np.mgrid[0:h, 0:w].astype("float32") / h
+    wide, rng = w / h, random.Random(s.job.key)
+    # Whirls to both sides of the person, turning alternately.
+    whirls = [(wide * x, y, r, way) for x, y, r, way in (
+        (.14, .28, .42, 1), (.86, .24, .46, -1), (.5, .06, .3, 1), (.07, .84, .34, -1), (.93, .8, .36, 1))]
+    offset = rng.uniform(0, 9)
+    tones = [_tint(s.colour, light, turn) for light, turn in (
+        (-.1, 0), (.12, .07), (.45, .1), (-.35, .5), (-.05, .52), (-.6, .55), (.05, -.05))]
+    paint = np.array([c[:3] for c in tones], dtype="float32")
+    ink = np.array([28, 20, 46], dtype="float32")
+    sheets: dict[int, Image.Image] = {}
+    last: list[Image.Image] = [middle[0][1]]
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def sky(step: int) -> Image.Image:
+        x, y = xs.copy(), ys.copy()
+        for cx, cy, r, way in whirls:
+            dx, dy = x - cx, y - cy
+            turn = way * (4.2 + step * .16) * np.exp(-(dx * dx + dy * dy) / (r * r) * 3)
+            x, y = cx + dx * np.cos(turn) - dy * np.sin(turn), cy + dx * np.sin(turn) + dy * np.cos(turn)
+        wobble = np.sin(x * 7 + offset + step * .1) * .05 + np.sin(x * 17 - y * 5 + offset) * .012
+        band = (y + wobble) * 13
+        whole = np.floor(band).astype(int)
+        slope = np.hypot(*np.gradient(band)) + 1e-4
+        near = np.abs(band - np.round(band)) / slope                     # pixels to the next band
+        thick = 1.3 + 1.1 * np.sin(x * 9 + whole * 2.1)                  # a line of uneven weight
+        line = np.clip(thick - near + .5, 0, 1)
+        stroke = .06 * np.sin(band * 6 * math.pi + np.sin(x * 23) * 1.5)   # brush marks inside the bands
+        colours = paint[(whole * 3) % len(paint)] * (1 + stroke[..., None])
+        out = colours * (1 - line[..., None]) + ink * line[..., None]
+        return Image.fromarray(np.clip(out, 0, 255).astype("uint8")).resize((s.w, s.h), Image.Resampling.BICUBIC)
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        step = int(i / float(s.rate) * 12)
+        if step not in sheets:
+            sheets.clear()
+            sheets[step] = sky(step)
+        kept = [m for p, m in s.people(i) if p.area > .03]
+        if kept:
+            last[0] = kept[0]
+            for more in kept[1:]:
+                last[0] = ImageChops.lighter(last[0], more)
+        mask = last[0]
+        away = distance_transform_edt(np.asarray(mask.resize((w, h))) < 128) * 2
+        ring = Image.fromarray((np.clip((9 * s.u - away) / 2 + .5, 0, 1) * 255).astype("uint8")).resize((s.w, s.h))
+        scene = sheets[step].convert("RGBA")
+        scene.paste(_WHITE, (0, 0), ring)
+        alpha = ImageChops.invert(mask)
+        opened = min(1.0, i / s.f(.35))
+        if opened < 1:                            # it spreads out from the person
+            hole = Image.new("L", (s.w, s.h))
+            r, cx, cy = opened * math.hypot(s.w, s.h), subject.x * s.w, s.h * .55
+            ImageDraw.Draw(hole).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+            alpha = ImageChops.multiply(alpha, hole)
+        scene.putalpha(alpha)
+        canvas.alpha_composite(scene)
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
+
+    return [], draw
+
+
+def split_word(text: str) -> list[str]:
+    """The pieces of a giant word: characters, or whole words of a Latin text; punctuation stays attached."""
+    if any(c.isascii() and c.isalpha() for c in text):
+        return text.split()
+    out: list[str] = []
+    for c in text.replace(" ", ""):
+        if out and not c.isalnum():
+            out[-1] += c
+        else:
+            out.append(c)
+    return out
+
+
+def _giant(s: _Scene) -> tuple[Keys, Draw]:
+    pieces = split_word(s.job.text)
+    if not 1 <= len(pieces) <= 4:
+        raise EffectUnavailable("the caption is too long for giant letters")
+    test = [text_image(p, 300, s.colour, outer=None) for p in pieces]
+    cw, ch = max(t.width for t in test) / 300, max(t.height for t in test) / 300     # per unit of size
+    faces = s.faces()
+    areas = [(s.w * .04, s.h * .5, s.w * .96, s.h * .97)]
+    if faces is None:
+        areas = [(s.w * .06, s.h * .1, s.w * .94, s.h * .9)]
+    else:
+        cx, _, fw, _ = np.median(faces, axis=0)
+        areas += [(s.w * .02, s.h * .05, cx - .85 * fw, s.h * .9), (cx + .85 * fw, s.h * .05, s.w * .98, s.h * .9)]
+    size, area, columns = max(
+        ((min((a[2] - a[0]) / (n * cw), (a[3] - a[1]) / (math.ceil(len(pieces) / n) * ch), s.h * .72), a, n)
+         for a in areas for n in range(1, len(pieces) + 1)), key=lambda o: o[0])
+    if size < 90 * s.u:
+        raise EffectUnavailable("no room for giant letters")
+    letters = [text_image(p, size, s.colour, stroke=(24, 20, 34, 255), outer=None) for p in pieces]
+    lines = math.ceil(len(pieces) / columns)
+    spots = []
+    for j in range(len(pieces)):
+        row, column = divmod(j, columns)
+        in_row = min(columns, len(pieces) - row * columns)
+        spots.append(((area[0] + area[2]) / 2 + (column - (in_row - 1) / 2) * cw * size,
+                      (area[1] + area[3]) / 2 + (row - (lines - 1) / 2) * ch * size))
+    spread = (WORD_LAST_S - WORD_FIRST_S) / max(1, len(pieces) - 1)
+    hits = [WORD_FIRST_S + j * spread for j in range(len(pieces))]
+    if len(pieces) == 1:
+        hits.append(WORD_LAST_S)                  # the second blow lands on the same letter
+    rng = random.Random(s.job.key)
+    turns = [rng.choice((-1, 1)) * rng.uniform(3, 8) for _ in pieces]
+    shards = [(rng.uniform(0, 2 * math.pi), rng.uniform(.62, .95), rng.uniform(.05, .11)) for _ in range(16)]
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t = i / float(s.rate)
+        jolt = sum(math.exp(-(t - hit) * 13) for hit in hits if t >= hit)
+        for j, (letter, (x, y), turn) in enumerate(zip(letters, spots, turns)):
+            away = (hits[j] - t) / .1             # 1 → 0 while it comes flying at the picture
+            if away >= 1:
+                continue
+            since = t - hits[-1 if len(pieces) == 1 and t >= hits[-1] else j]
+            if 0 <= since < .22:
+                pen = ImageDraw.Draw(canvas)
+                for a, far, thick in shards:
+                    near, end = size * (.42 + since * 1.4), size * (far + since * 1.6)
+                    pen.polygon([(x + math.cos(a + q) * near, y + math.sin(a + q) * near) for q in (-thick, thick)]
+                                + [(x + math.cos(a) * end, y + math.sin(a) * end)], fill=(255, 255, 255, 235),
+                                outline=(24, 20, 34, 255))
+            scale = 1 + max(0.0, away) * 1.6 + (.1 * jolt if away <= 0 else 0)
+            shake = jolt * 14 * s.u if away <= 0 else 0
+            put(canvas, letter, x + shake * math.sin(t * 90 + j), y + shake * math.cos(t * 77 + j), scale, turn)
+
+    return [], draw
+
+
 _DRAWERS: dict[str, Callable[[_Scene], tuple[Keys, Draw]]] = {
     "bighead-track": _bighead, "person-popout": _popout, "question-head": _headzoom, "exclaim-head": _headzoom,
     "caption-bar": _bar, "caption-haha": _haha, "punch-in": _punch, "screen-shake": _shake, "speed-lines": _speed,
-    "freeze-frame": _freeze, "speechless-dots": _dots,
+    "freeze-frame": _freeze, "speechless-dots": _dots, "fire-eyes": _fire, "kettle-steam": _kettle,
+    "gloom-cloud": _cloud, "snot-bubble": _snot, "swirl-sky": _swirl, "giant-word": _giant,
 }
 
 
