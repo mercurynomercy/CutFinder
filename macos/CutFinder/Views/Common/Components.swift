@@ -300,6 +300,14 @@ enum Panels {
         return p.runModal() == .OK ? p.url : nil
     }
 
+    static func chooseImages() -> [URL] {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = false; p.canChooseFiles = true
+        p.allowsMultipleSelection = true
+        p.allowedContentTypes = [.image]
+        return p.runModal() == .OK ? p.urls : []
+    }
+
     static func chooseFinalCutLibrary() -> URL? {
         let p = NSOpenPanel()
         p.canChooseDirectories = false; p.canChooseFiles = true

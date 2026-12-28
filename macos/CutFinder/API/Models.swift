@@ -315,6 +315,7 @@ nonisolated struct CutMessage: Codable, Hashable, Sendable {
     var content: String
     var created_at: String?
     var queued: Bool?           // user message whose turn has not started
+    var images: [String]?       // paths of the pictures sent with it
 }
 
 /// Something the user asked the assistant to remember.

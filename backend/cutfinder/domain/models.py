@@ -536,6 +536,7 @@ class ChatMessage(BaseModel, frozen=True):
     tool_json: str | None = None     # raw tool_calls / tool_result (optional)
     created_at: str | None = None
     queued: bool = False             # user message whose turn has not started yet
+    images: list[str] = []           # files of the pictures sent with it
 
 
 class CutSession(BaseModel):

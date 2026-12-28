@@ -621,7 +621,7 @@ def test_a_conversation_with_a_project_talks_to_the_assistant() -> None:
     asked: list[str] = []
     question = PendingClarification(kind="assist_ask", question="想改哪一段？", resume_state={"text": "加个特效"})
 
-    def handle(session_id: int, text: str, on_step: Any) -> Any:
+    def handle(session_id: int, text: str, on_step: Any, pictures: Any = None) -> Any:
         asked.append(text)
         on_step("正在读取…")
         return question if text == "加个特效" else "加好了"

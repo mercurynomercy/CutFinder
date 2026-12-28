@@ -16,8 +16,8 @@ from PIL import Image
 from cutfinder.adapters.footage_lines import CatalogFootageLines
 from cutfinder.adapters.openai_assist import LLMAssistModel
 from cutfinder.domain.models import Clip, Segment, Transcript
-from cutfinder.effects.catalog import TEMPLATES, builtin
-from cutfinder.ports.assist import Instruction, Look, Suggestion
+from cutfinder.effects.catalog import LOOKS, TEMPLATES, builtin
+from cutfinder.ports.assist import Instruction, Look, PictureMatch, Suggestion
 from tests.fakes.fake_repository import FakeCatalogRepository
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
@@ -97,3 +97,17 @@ def test_unknown_footage_is_heard_once_and_not_added(tmp_path: Path) -> None:
     assert len(heard) == 1 and repo.find_by_path(str(clip)) is None
     speech[0] = 0.0
     assert lines.lines(clip, 1, 3) == (0, [], True) and len(heard) == 1
+
+
+def test_match_only_names_effects_of_the_library(tmp_path: Path) -> None:
+    Image.new("RGB", (8, 8)).save(tmp_path / "p.jpg")
+    llm = FakeLLM({"seen": "眼睛喷火🔥", "effect": "fire-eyes", "difference": "没有花字"})
+    model = LLMAssistModel(llm, llm)  # type: ignore[arg-type]
+    assert model.match([tmp_path / "p.jpg"], EFFECTS) == PictureMatch("眼睛喷火", "fire-eyes", "没有花字")
+    prompt, picture = llm.messages[0]["content"]
+    assert LOOKS["fire-eyes"] in prompt["text"] and picture["type"] == "image_url"
+    llm.reply = json.dumps({"seen": "猫爪", "effect": "cat-paw"})
+    assert model.match([tmp_path / "p.jpg"], EFFECTS) == PictureMatch("猫爪")
+    llm.reply = "看不清"
+    with pytest.raises(RuntimeError):
+        model.match([tmp_path / "p.jpg"], EFFECTS)

@@ -565,6 +565,20 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "remember_what": ("要记住什么？请把内容一起写上，比如“记住：我不喜欢震屏”。",
                       "What should I remember? Write it in the message, for example “Remember: I don't like the screen shake”."),
     "habits_used": ("按你的习惯：{list}", "Following your habits: {list}"),
+    "assist_with_picture": ("（附了图片，图里是想要的特效）", "(a picture of the wanted effect is attached)"),
+    "assist_picture": ("正在看你发的图…", "Looking at your picture…"),
+    "assist_picture_close": ("图里是：{seen}。最接近的现有特效是“{name}”。", "The picture shows: {seen}. The closest effect is “{name}”."),
+    "assist_picture_differs": ("和图里不同的地方：{what}。", " The difference: {what}."),
+    "assist_picture_none": (
+        "图里是：{seen}。特效库里没有接近的，所以项目没有改动。\n全新的特效要另外写渲染代码、画原创素材，我在这里做不出来。"
+        "震动、推近这类动态效果从截图里看不出来，请直接说名字；也可以说“1:30–1:46 加个特效”，让我从现有的里选。",
+        "The picture shows: {seen}. Nothing in the library comes close, so nothing was changed.\n"
+        "A new effect needs its own drawing code and original artwork, which I can't make here. "
+        "Movement such as a shake or a zoom does not show in a still: name it instead. Or say “add an effect at 1:30–1:46”: I'll choose from what there is."),
+    "picture_no_project": (
+        "图片只能用来给 Final Cut Pro 项目找特效，粗剪还不会参考图片，所以这条消息没有执行。请先在右边选好项目，或者去掉图片再发一次。",
+        "Pictures can only be used to find an effect for a Final Cut Pro project; a rough cut does not use them, so nothing was "
+        "done. Choose a project on the right, or send the message without the picture."),
     "assist_ask_range": ("想改哪一段？请告诉我时间，比如 1:30–1:46。", "Which part? Tell me the time, for example 1:30–1:46."),
     "assist_ask_which": ("这里有 {n} 个特效：\n{list}\n要改哪一个？告诉我它的时间就行。",
                          "There are {n} effects here:\n{list}\nWhich one do you mean? Its time is enough."),

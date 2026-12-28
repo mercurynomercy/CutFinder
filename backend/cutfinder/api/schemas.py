@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Literal, Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ── Scan submission (enqueue) ───────────────────────────────────────
@@ -282,8 +282,15 @@ class RoughCutRequestIn(BaseModel):
 class SendCutMessageRequest(BaseModel):
     """POST /cut/sessions/{id}/messages body."""
 
-    text: str = Field(..., min_length=1)
+    text: str = ""
+    images: list[str] = Field(default=[], max_length=4)   # base64
     request: Optional[RoughCutRequestIn] = None
+
+    @model_validator(mode="after")
+    def _something_to_do(self) -> "SendCutMessageRequest":
+        if not self.text and not self.images:
+            raise ValueError("a message needs text or a picture")
+        return self
 
 
 class CutSessionOut(BaseModel):

@@ -313,3 +313,33 @@ def test_plan_payload_carries_day_notes() -> None:
 
     plan = client.get(f"/api/cut/sessions/{s.id}").json()["plan"]
     assert plan["day_notes"] == [{"date": "2026-04-25", "text": "结构", "todo": ["补拍"], "revised": True}]
+
+
+def test_pictures_are_kept_with_the_conversation(tmp_path: Any) -> None:
+    import base64
+    import io
+    from pathlib import Path
+
+    from PIL import Image
+
+    from cutfinder.api.cut_routes import _build_router
+
+    buffer = io.BytesIO()
+    Image.new("RGBA", (2000, 500), "red").save(buffer, "PNG")
+    picture = base64.b64encode(buffer.getvalue()).decode()
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    app = FastAPI()
+    app.include_router(_build_router(SimpleNamespace(cut_store=store, worker_queue=_FakeQueue(), library_path=str(tmp_path))))
+    client, url = TestClient(app), f"/api/cut/sessions/{s.id}"
+    assert client.post(url + "/messages", json={"text": ""}).status_code == 422
+    assert client.post(url + "/messages", json={"text": "x", "images": ["bm90IGEgcGljdHVyZQ=="]}).status_code == 422
+    assert client.get(url).json()["messages"] == []
+    assert client.post(url + "/messages", json={"images": [picture]}).status_code == 200
+    (kept,) = client.get(url).json()["messages"][0]["images"]
+    with Image.open(kept) as im:
+        assert im.size == (1600, 400) and Path(kept).is_relative_to(tmp_path / ".cutfinder")
+    store.start_message(s.id, "")
+    assert store.get_messages(s.id)[0].images == [kept]            # still there when its turn starts
+    client.delete(url)
+    assert not Path(kept).exists()

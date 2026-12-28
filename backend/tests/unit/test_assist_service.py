@@ -17,7 +17,7 @@ from cutfinder.domain.models import FcpTarget, PendingClarification, Segment
 from cutfinder.effects.library import EffectLibrary, write_json
 from cutfinder.pipeline.assist_service import ASK_VERSION, AssistService
 from cutfinder.pipeline.effects_service import EffectsService
-from cutfinder.ports.assist import Instruction, Look, Suggestion
+from cutfinder.ports.assist import Instruction, Look, PictureMatch, Suggestion
 from cutfinder.ports.effects import EffectUnavailable, Rendered, RenderJob
 from cutfinder.ports.fcp import FcpError
 from tests.unit.fcp_sample import KEY1, RECORD, XML, F
@@ -58,10 +58,15 @@ class FakeModel:
         self.placed: list[str] = []
         self.looks: list[Look] = []
         self.offered: list[str] = []
+        self.shown = PictureMatch("")
+        self.told = ""
 
     def understand(self, text: str, placed: list[str], effects: list[Any]) -> Instruction:
-        self.placed = placed
+        self.placed, self.told = placed, text
         return self.asked
+
+    def match(self, pictures: list[Path], effects: list[Any]) -> PictureMatch:
+        return self.shown
 
     def suggest(self, looks: list[Look], effects: list[Any], caption: str) -> list[Suggestion]:
         self.looks, self.offered = looks, [e.id for e in effects]
@@ -111,8 +116,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件", project="项目"))
     steps: list[str] = []
 
-    def say(text: str) -> Any:
-        return service.handle(sid, text, steps.append)
+    def say(text: str, *pictures: Path) -> Any:
+        return service.handle(sid, text, steps.append, list(pictures))
 
     return SimpleNamespace(store=store, fcp=fcp, model=model, renderer=renderer, effects=effects, sid=sid, say=say,
                            steps=steps, service=service, tmp=tmp_path)
@@ -177,6 +182,32 @@ def test_disliked_effects_are_left_out(world: SimpleNamespace) -> None:
     world.model.asked = Instruction("add", effect="exclaim-head")      # named in this request: that wins
     world.say("0:05–0:10 加个感叹号大头")
     assert world.renderer.jobs[-1].template == "exclaim-head"
+
+
+def test_a_picture_names_the_effect(world: SimpleNamespace) -> None:
+    world.model.shown = PictureMatch("头两边冒出感叹号", "exclaim-head", "图里是蓝色")
+    world.model.ideas = [Suggestion(0, "fire-eyes", "", "气"), Suggestion(0, "exclaim-head", "", "太硬了！")]
+    reply = world.say("0:05–0:10 加个这样的", Path("p.jpg"))
+    assert world.renderer.jobs[0].template == "exclaim-head" and world.model.offered == ["exclaim-head"]
+    assert reply.startswith("图里是：头两边冒出感叹号。最接近的现有特效是“感叹号大头”。和图里不同的地方：图里是蓝色。\n加了：")
+    assert "附了图片" in world.model.told
+
+
+def test_the_effect_of_a_picture_survives_a_question(world: SimpleNamespace) -> None:
+    world.model.shown = PictureMatch("头两边冒出感叹号", "exclaim-head")
+    asked = world.say("", Path("p.jpg"))               # a picture and nothing else
+    assert isinstance(asked, PendingClarification) and "想改哪一段" in asked.question and "感叹号大头" in asked.question
+    for answer in ("0:05–0:10", "0:05–0:10 加上"):
+        text = world.service.answered(world.sid, asked, answer)
+        world.say(text)
+        assert world.renderer.jobs[-1].template == "exclaim-head" and "picture" not in world.model.told
+
+
+def test_a_picture_like_nothing_in_the_library_changes_nothing(world: SimpleNamespace) -> None:
+    world.model.shown = PictureMatch("一只大猫爪拍下来")
+    reply = world.say("0:05–0:10 加个这样的", Path("p.jpg"))
+    assert "一只大猫爪拍下来" in reply and "没有接近的" in reply and "渲染代码" in reply
+    assert not world.fcp.sent and not world.store.get_edits(world.sid)
 
 
 def test_several_only_when_asked(world: SimpleNamespace) -> None:

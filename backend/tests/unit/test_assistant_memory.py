@@ -14,7 +14,8 @@ from cutfinder.adapters.assistant_memory import AssistantMemory
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
 from cutfinder.cutplan.director import CutDirectorResult
 from cutfinder.cutplan.habits import disliked, habit_defaults, habits_note, to_remember
-from cutfinder.effects.catalog import TEMPLATES, builtin
+from cutfinder.domain.models import ChatMessage
+from cutfinder.effects.catalog import LOOKS, TEMPLATES, builtin
 from cutfinder.pipeline.cutplan_service import CutPlanService
 
 LIBRARY = [builtin(t) for t in TEMPLATES.values()]
@@ -105,3 +106,18 @@ def test_a_message_is_remembered_and_the_rest_carried_out(tmp_path: Path) -> Non
     assert memory.lines()[-1] == "以后别用哭脸"
     assert any("按你的习惯" in e.text for e in store.get_events(sid))
     assert [m.role for m in store.get_messages(sid)][-3:] == ["user", "assistant", "assistant"]
+
+
+def test_pictures_need_a_project(tmp_path: Path) -> None:
+    picture = tmp_path / "p.jpg"
+    picture.write_bytes(b"x")
+    store = MemoryCutSessionStore()
+    service = CutPlanService(store, None)  # type: ignore[arg-type]
+    sid = store.create_session("x").id
+    assert sid is not None
+    store.append_message(sid, ChatMessage(role="user", content="剪一条", queued=True, images=[str(picture)]))
+    assert "没有执行" in service.handle(sid, "剪一条").assistant_text
+
+
+def test_every_effect_has_a_look() -> None:
+    assert set(LOOKS) == set(TEMPLATES)

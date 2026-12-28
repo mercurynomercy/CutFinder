@@ -138,6 +138,35 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              sfx=_sfx(("Motions & Transitions/Harp Transition 1.caf", 0, -8),)),
 )}
 # Needs nothing from the picture, and is no longer than any template it stands in for.
+# What each one looks like, for finding the effect a picture shows.
+LOOKS: dict[str, str] = {
+    "bighead-track": "人物自己的头被抠出来放大，带白色描边，盖在原来的头上跟着动，旁边有花字",
+    "person-popout": "整个上半身带彩色描边凸出来，旁边排着几个变小的同一个人，都带身体",
+    "question-head": "画面推近到脸上，头两边冒出大问号",
+    "exclaim-head": "画面推近到脸上，头两边冒出大感叹号",
+    "caption-bar": "画面上方一行花字，下方一条综艺字幕条：左边是带图标的名字条，右边是台词",
+    "caption-haha": "人物背后铺满一行行重复的“哈哈哈哈”文字",
+    "punch-in": "画面突然推近放大，加一行描边花字，没有别的图案",
+    "screen-shake": "整个画面剧烈抖动，没有贴图",
+    "speed-lines": "四周向中心聚拢的黑白漫画集中线、速度线",
+    "freeze-frame": "整个画面外围一圈白色相框边，像一张定格的照片，加花字",
+    "speechless-dots": "头两边排开六个黑色大圆点，像省略号",
+    "fire-eyes": "眼睛喷出卡通火焰，头顶也烧着火",
+    "kettle-steam": "头顶有一个生气表情的卡通水壶在冒蒸汽",
+    "gloom-cloud": "头顶一团紫黑色乌云，下雨并打闪电",
+    "snot-bubble": "鼻子上吹出一个蓝色鼻涕泡",
+    "swirl-sky": "人物背后变成彩色漩涡花纹，像梵高的星空",
+    "giant-word": "一两个超大的白底黑边字砸在画面上，几乎占满屏幕",
+    "thinking-cloud": "头部周围一圈紫色手绘云团，带闪电和弧形排列的字",
+    "sound-burst": "从嘴边向两侧喷出一串串弧形排列、越来越大的拟声词",
+    "brain-loading": "头上有加载转圈图标和汗滴，下方是蓝白大标题",
+    "laugh-heads": "只有头、没有身体的描边小贴纸，从人物旁边一个接一个飞出去，由小变大",
+    "tear-falls": "两眼喷出瀑布一样的卡通泪水",
+    "sparkle-eyes": "人物自己的眼睛被放大成带白边的大眼贴纸，周围有星光",
+    "electric-aura": "人物身体轮廓发光，周围窜出锯齿状电光",
+    "thunder-hair": "闪电劈到头上，头发变成炸开的黑色爆炸头，冒电火花",
+    "mind-theater": "头旁边冒出一个思考气泡，气泡里播放另一段画面",
+}
 FALLBACK = "punch-in"
 
 

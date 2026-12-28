@@ -121,6 +121,9 @@ class SqliteCutSessionStore:
         c.execute("PRAGMA table_info(cut_messages)")
         if "queued" not in {row[1] for row in c.fetchall()}:
             c.execute("ALTER TABLE cut_messages ADD COLUMN queued INTEGER NOT NULL DEFAULT 0")
+        c.execute("PRAGMA table_info(cut_messages)")
+        if "images_json" not in {row[1] for row in c.fetchall()}:
+            c.execute("ALTER TABLE cut_messages ADD COLUMN images_json TEXT")
         self._conn.commit()
 
     # ── sessions ─────────────────────────────────────────────────
@@ -270,9 +273,10 @@ class SqliteCutSessionStore:
         now = message.created_at or _now()
         c = self._conn.cursor()
         c.execute(
-            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at, queued)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (session_id, message.role, message.content, message.tool_json, now, message.queued),
+            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at, queued, images_json)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, message.role, message.content, message.tool_json, now, message.queued,
+             json.dumps(message.images) if message.images else None),
         )
         c.execute("UPDATE cut_sessions SET updated_at = ? WHERE id = ?", (now, session_id))
         self._conn.commit()
@@ -293,8 +297,8 @@ class SqliteCutSessionStore:
         if r is None:
             return False
         c.execute(
-            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at)"
-            " SELECT session_id, role, content, tool_json, created_at FROM cut_messages WHERE id = ?",
+            "INSERT INTO cut_messages (session_id, role, content, tool_json, created_at, images_json)"
+            " SELECT session_id, role, content, tool_json, created_at, images_json FROM cut_messages WHERE id = ?",
             (r[0],),
         )
         c.execute("DELETE FROM cut_messages WHERE id = ?", (r[0],))
@@ -304,12 +308,13 @@ class SqliteCutSessionStore:
     def get_messages(self, session_id: int) -> list[ChatMessage]:
         c = self._conn.cursor()
         c.execute(
-            "SELECT role, content, tool_json, created_at, queued FROM cut_messages"
+            "SELECT role, content, tool_json, created_at, queued, images_json FROM cut_messages"
             " WHERE session_id = ? ORDER BY queued, id",
             (session_id,),
         )
         return [
-            ChatMessage(role=r[0], content=r[1] or "", tool_json=r[2], created_at=r[3], queued=bool(r[4]))
+            ChatMessage(role=r[0], content=r[1] or "", tool_json=r[2], created_at=r[3], queued=bool(r[4]),
+                        images=json.loads(r[5]) if r[5] else [])
             for r in c.fetchall()
         ]
 

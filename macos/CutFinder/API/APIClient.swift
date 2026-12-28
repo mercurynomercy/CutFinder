@@ -76,8 +76,9 @@ nonisolated struct APIClient: Sendable {
         try await decode(send("POST", "cut/sessions", body: ["title": title]))
     }
     func deleteCutSession(_ id: Int) async throws { try await send("DELETE", "cut/sessions/\(id)") }
-    func sendCutMessage(_ id: Int, text: String) async throws {
-        try await send("POST", "cut/sessions/\(id)/messages", body: ["text": text])
+    func sendCutMessage(_ id: Int, text: String, pictures: [Data] = []) async throws {
+        try await send("POST", "cut/sessions/\(id)/messages",
+                       body: ["text": text, "images": pictures.map { $0.base64EncodedString() }])
     }
     func setCutTarget(_ id: Int, _ target: CutTarget) async throws {
         try await send("PUT", "cut/sessions/\(id)/target",
