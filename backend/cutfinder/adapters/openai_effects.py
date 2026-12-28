@@ -121,7 +121,8 @@ class LLMEffectPicker:
         minutes = sum(line.end_s - line.start_s for line in lines) / 60
         prompt = (_PICK_EN if self._en else _PICK_ZH).format(
             count=max(1, math.ceil(minutes * MAX_PER_MINUTE)), effects=_listing(effects),
-            templates=", ".join(TEMPLATES),
+            # A template the user switched off is no base for a new effect either.
+            templates=", ".join(t for t in TEMPLATES if any(e.id == t for e in effects)),
             lines="\n".join(
                 f"{n}. {'' if line.spoken else '[B-roll] '}{' '.join(line.text.split())}"
                 for n, line in enumerate(lines, start=1)

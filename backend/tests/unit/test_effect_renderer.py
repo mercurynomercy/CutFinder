@@ -12,7 +12,16 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer, dot_row, interpolate, pop, smooth_faces, split_word
+from cutfinder.adapters.effect_clouds import cloud_image
+from cutfinder.adapters.effect_renderer import (
+    FfmpegEffectRenderer,
+    cloud_room,
+    dot_row,
+    interpolate,
+    pop,
+    smooth_faces,
+    split_word,
+)
 from cutfinder.domain.models import SubjectMask
 from cutfinder.effects.catalog import DOTS, TEMPLATES
 from cutfinder.ports.effects import EffectUnavailable, RenderJob
@@ -89,7 +98,8 @@ def clip(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def _render(analyzer: Any, clip: Path, template: str, out: Path) -> Any:
     return FfmpegEffectRenderer(analyzer).render(
-        RenderJob("k", clip, 1.0, template, dict(TEMPLATES[template].params), "好笑", out))
+        RenderJob("k", clip, 1.0, template, dict(TEMPLATES[template].params), "好笑", out,
+                  (clip, 0.5) if "scene" in TEMPLATES[template].needs else None))
 
 
 @needs_ffmpeg
@@ -112,10 +122,75 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
 @needs_ffmpeg
 @pytest.mark.parametrize("template", ["bighead-track", "person-popout", "question-head", "exclaim-head", "freeze-frame",
                                       "speechless-dots", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
-                                      "swirl-sky"])
+                                      "swirl-sky", "thinking-cloud", "sound-burst", "brain-loading", "laugh-heads",
+                                      "tear-falls", "sparkle-eyes", "electric-aura", "thunder-hair", "mind-theater"])
 def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
     with pytest.raises(EffectUnavailable):
         _render(NobodyAnalyzer(), clip, template, tmp_path)
+
+
+def test_the_gloom_cloud_keeps_inside_the_frame() -> None:
+    roomy = cloud_room((960, 600, 200, 200), [], 16)
+    assert roomy == pytest.approx((460, 164, 0))                                             # full size, above the hair
+    width, foot, _ = cloud_room((960, 260, 200, 200), [], 16)
+    assert width < 460 and 260 - foot - .46 * width == pytest.approx(16)      # smaller, and its top still shows
+    with pytest.raises(EffectUnavailable):
+        cloud_room((960, 150, 200, 200), [], 16)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_the_gloom_cloud_leans_away_from_a_neighbour(side: int) -> None:
+    width, _, shift = cloud_room((960, 600, 200, 200), [(960 + side * 330, 600, 200, 200)], 16)
+    assert width < 460 and shift * side < 0
+    far = cloud_room((960, 600, 200, 200), [(960 + side * 800, 600, 200, 200)], 16)
+    assert (far[0], far[2]) == pytest.approx((460, 0))
+
+
+def test_a_cloud_is_lit_from_above_and_ends_softly() -> None:
+    cloud = np.asarray(cloud_image([(0, 0, 0, 90)], (240, 240), [(0, (0, 0, 0)), (1, (255, 255, 255))])).astype(int)
+    assert cloud[70, 120, 0] > cloud[170, 120, 0] + 60
+    assert cloud[120, 120, 3] == 255 and cloud[0, :, 3].max() == 0
+    assert ((cloud[120, :, 3] > 20) & (cloud[120, :, 3] < 235)).sum() > 8
+
+
+def _alpha(overlay: Path, at: float) -> Any:
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(at), "-i", str(overlay), "-frames:v", "1",
+                                   "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+    return np.frombuffer(raw, dtype="uint8").reshape(360, 640, 4)[..., 3]
+
+
+@needs_ffmpeg
+def test_the_thinking_cloud_stays_behind_the_face(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "thinking-cloud", tmp_path).overlay, 1.5)
+    assert alpha[110:165, 230:280].max() < 8          # the face
+    assert alpha[110:140, 160:185].min() > 200        # the cloud beside it
+
+
+@needs_ffmpeg
+def test_laughing_heads_fly_to_the_emptier_side_and_off_the_mouth(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "laugh-heads", tmp_path).overlay, .9)
+    assert alpha[60:200, 330:].max() > 200 and alpha[60:200, :180].max() == 0
+    assert alpha[155:170, 246:266].max() < 40
+
+
+@needs_ffmpeg
+def test_the_electric_outline_leaves_the_person_free(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "electric-aura", tmp_path).overlay, 1)
+    assert alpha[150:250, 215:295].max() < 8 and alpha.max() > 200
+
+
+@needs_ffmpeg
+def test_the_mind_theater_needs_other_footage(clip: Path, tmp_path: Path) -> None:
+    job = RenderJob("k", clip, 1.0, "mind-theater", dict(TEMPLATES["mind-theater"].params), "", tmp_path)
+    with pytest.raises(EffectUnavailable, match="related"):
+        FfmpegEffectRenderer(FakeAnalyzer()).render(job)
+
+
+@needs_ffmpeg
+def test_sound_words_must_be_short(clip: Path, tmp_path: Path) -> None:
+    job = RenderJob("k", clip, 1.0, "sound-burst", dict(TEMPLATES["sound-burst"].params), "这句话实在太长了", tmp_path)
+    with pytest.raises(EffectUnavailable):
+        FfmpegEffectRenderer(FakeAnalyzer()).render(job)
 
 
 def test_a_giant_word_is_split_into_pieces() -> None:

@@ -83,6 +83,15 @@ nonisolated struct APIClient: Sendable {
 
     func cutEffects(_ id: Int) async throws -> CutEffects { try await get("cut/sessions/\(id)/effects") }
 
+    // MARK: Effects library
+
+    func effects() async throws -> EffectsResponse { try await get("effects") }
+    func setEffect(_ id: String, enabled: Bool) async throws { try await send("PUT", "effects/\(id)", body: ["enabled": enabled]) }
+    /// Tries several clips, so it may take minutes.
+    func makeEffectPreview(_ id: String) async throws -> EffectItem {
+        try await decode(send("POST", "effects/\(id)/preview", timeout: 600))
+    }
+
     // MARK: Subtitles
 
     func exportSubtitles(video: String, outDir: String, formats: [String]) async throws -> JobRef {
@@ -134,8 +143,9 @@ nonisolated struct APIClient: Sendable {
     }
 
     @discardableResult
-    private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> Data {
-        var req = URLRequest(url: url(path, query: query), timeoutInterval: method == "POST" && path == "scan" ? 600 : 60)
+    private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil,
+                      timeout: TimeInterval = 60) async throws -> Data {
+        var req = URLRequest(url: url(path, query: query), timeoutInterval: method == "POST" && path == "scan" ? 600 : timeout)
         req.httpMethod = method
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")

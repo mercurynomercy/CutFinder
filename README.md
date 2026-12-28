@@ -61,7 +61,7 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 2. **Bind a library** — on first launch the app asks you to choose a library folder (later: **素材库 → 切换** at the bottom of the filter sidebar, or **Settings → 素材**). This is where the organized copies, thumbnails, and the SQLite catalog live (all under `<library>/.cutfinder/`). Takes effect immediately.
 3. **Add source folders & scan** — add your footage folder(s) in **Settings → 素材**, then hit **扫描** (⌘R). Each new clip is classified A-roll/B-roll, transcribed/tagged, thumbnailed, and copied into `<library>/YYYY-MM-DD/A-roll(or B-roll)/`. **Photos (`.jpg/.jpeg/.png/.heic`) are cataloged too** — as a separate **Photo** type, copied into `<library>/YYYY-MM-DD/photos/`. Re-scans only process new files (dedup by fingerprint) — originals are never touched.
 4. **Browse, search, correct** — the thumbnail wall groups clips by capture date; search (⌘F) and filter by type, date, or tag. Select a clip to open its inspector: fix a wrong A/B verdict or tags (corrections are remembered), generate keyframe suggestions, read the transcript.
-5. **Rough cut & subtitles** — chat with the rough-cut director (⌘3) to get a shot list, or export Final Cut Pro-native **iTT + SRT** subtitles for a finished cut (⌘4). **Cover generator** (⌘6) turns a finished cut into collage-style 16:9 covers.
+5. **Rough cut & subtitles** — chat with the rough-cut director (⌘3) to get a shot list, or export Final Cut Pro-native **iTT + SRT** subtitles for a finished cut (⌘4). **Cover generator** (⌘6) turns a finished cut into collage-style 16:9 covers, and the **effects library** (⌘7) shows every rough-cut effect with a preview and its own switch.
 
 > Prefer running from source (for development)? See [Run from source](#run-from-source-development) below.
 
@@ -69,7 +69,7 @@ Drag `dist/CutFinder.app` to `/Applications` and double-click:
 
 ## What it does
 
-- **Native Mac app** — SwiftUI, light theme, an icon rail for the six areas (素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成, ⌘1–⌘6) plus Settings (⌘,). Thumbnails load straight from disk; open / reveal / folder pickers are native.
+- **Native Mac app** — SwiftUI, light theme, an icon rail for the seven areas (素材库 / 任务队列 / 粗剪导演 / 字幕导出 / 后端日志 / 封面生成 / 特效库, ⌘1–⌘7) plus Settings (⌘,). Thumbnails load straight from disk; open / reveal / folder pickers are native.
 - **Automatic A-roll / B-roll classification** — detects the presence of spoken narration (Silero VAD). The verdict is correctable by hand, and corrections are remembered.
 - **A-roll summary + tags** — the configurable speech engine transcribes the Chinese narration → a Qwen text model summarizes it. The full transcript is stored and searchable.
 - **Selectable speech engine (Whisper or Qwen3-ASR + ForcedAligner)** — pick in Settings; the choice drives *all* A-roll speech work (transcription, keyframes, subtitle export). The Qwen pair is recommended for Chinese / zh-en mixed audio: accurate text + real per-character timestamps via local forced alignment (no whisper timing drift), VAD-chunked so it scales to long video. See [Model serving](#model-serving).
@@ -270,7 +270,7 @@ Pick a finished video (read-only), optionally type a title and subtitle, and get
 | vlog / 口播 / 其他 footage and order rules | `CutDirector._footage`, `director.py::_order` |
 | Director defaults | per-day catalog budget 200000 tokens (agent and staged), 30 B-roll frame inspections, critic on; values already saved in the library's `config.json` take priority |
 | Markdown shot list | `cutplan/format.py::to_shotlist_markdown` |
-| Variety-show effects (`cut_effects_enabled`, on by default) | After the shot list is done, `pipeline/effects_service.py::EffectsService`: `adapters/openai_effects.py` picks moments from the words and the picture, `effects/placement.py` decides position and density, `adapters/effect_renderer.py` renders transparent overlays into `<library>/<date>/effects/<clip>/`, `cutplan/fcpxml.py` adds them to the export. The 11 built-in effects are in `effects/catalog.py`; the library is `~/Library/Application Support/CutFinder/effects/library/`, split into `builtin/` (refreshed with the app) and `custom/` (never changed) |
+| Variety-show effects (`cut_effects_enabled`, on by default) | After the shot list is done, `pipeline/effects_service.py::EffectsService`: `adapters/openai_effects.py` picks moments from the words and the picture, `effects/placement.py` decides position and density, `adapters/effect_renderer.py` renders transparent overlays into `<library>/<date>/effects/<clip>/`, `cutplan/fcpxml.py` adds them to the export. The 26 built-in effects are in `effects/catalog.py`; the library is `~/Library/Application Support/CutFinder/effects/library/`, split into `builtin/` (refreshed with the app) and `custom/` (never changed). The effects library page (⌘7) switches single effects off; that is kept in `effects/disabled.json`, so app updates leave it alone |
 
 #### Jobs, queue & progress
 

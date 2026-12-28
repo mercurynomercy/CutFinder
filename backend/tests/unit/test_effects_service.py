@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
-from cutfinder.domain.models import ClipDetail, CutPlan, EffectDef, Segment, Shot
+from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectDef, Segment, Shot
+from cutfinder.effects.catalog import variant
 from cutfinder.effects.library import EffectLibrary
 from cutfinder.pipeline.effects_service import EffectsService
 from cutfinder.ports.effects import EffectUnavailable, Line, Moment, NewEffect, Rendered, RenderJob
@@ -21,10 +22,12 @@ class FakePicker:
     def __init__(self, effects: list[str], new: list[NewEffect] | None = None) -> None:
         self.effects, self.new = effects, new or []
         self.asked: list[list[str]] = []
+        self.offered: list[list[str]] = []
         self.verdicts: dict[str, str | None] = {}
 
     def pick(self, lines: list[Line], effects: list[EffectDef]) -> tuple[list[Moment], list[NewEffect]]:
         self.asked.append([line.text for line in lines])
+        self.offered.append([e.id for e in effects])
         return [Moment(n, self.effects[n % len(self.effects)], line.text[:2], "花字", 5) for n, line in enumerate(lines)], self.new
 
     def review(self, items: list[tuple[Path, str, str]], effects: list[EffectDef]) -> list[str | None]:
@@ -204,3 +207,126 @@ def test_a_failing_model_never_breaks_the_turn(tmp_path: Path) -> None:
     s.update(s.shot(2, 0, 10))
     assert "server down" in s.steps[-1]
     assert s.store.get_effects(s.sid).seen == []       # asked again next time
+
+
+def test_a_switched_off_effect_is_neither_offered_nor_used(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in", "screen-shake"]))       # answers with it all the same
+    s.service.library.set_enabled("punch-in", False)
+    s.update(s.shot(1, 0, 60))
+    assert "punch-in" not in s.picker.offered[0] and "screen-shake" in s.picker.offered[0]
+    assert [j.template for j in s.renderer.jobs] == ["screen-shake"]
+
+
+def test_a_switched_off_effect_is_no_fallback(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["bighead-track"]))
+    s.renderer.unavailable = {"bighead-track"}
+    s.service.library.set_enabled("punch-in", False)
+    s.update(s.shot(2, 0, 10))
+    assert s.store.get_effects(s.sid).cues == []
+
+
+@pytest.mark.parametrize("off", ["template", "variant"])
+def test_no_new_effect_gets_around_the_switch(tmp_path: Path, off: str) -> None:
+    new = NewEffect("angry", "exclaim-head", "怒字大头", ["生气"], {"mark": "怒"})
+    s = Setup(tmp_path, FakePicker(["angry"], [new]))
+    made = variant(new.template, new.name, new.use_when, new.params)
+    assert made is not None
+    if off == "variant":
+        s.service.library.add(made)
+    s.service.library.set_enabled(made.id if off == "variant" else "exclaim-head", False)
+    s.update(s.shot(2, 0, 10))
+    assert s.renderer.jobs == []
+
+
+def test_switching_off_leaves_an_effect_out_of_the_export_until_it_is_back(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in", "screen-shake"]))
+    plan = s.update(s.shot(1, 0, 60))
+    s.service.library.set_enabled("punch-in", False)
+    assert [c.at_s for c in s.service.for_export(s.sid, plan)[0]] == [40]
+    s.update(s.shot(1, 0, 60), s.shot(2, 0, 10))            # a turn in between does not forget it
+    assert "突然推镜" not in s.steps[-1]
+    s.service.library.set_enabled("punch-in", True)
+    assert 5 in [c.at_s for c in s.service.for_export(s.sid, plan)[0]]
+
+
+def test_with_everything_switched_off_the_lines_stay_new(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in"]))
+    for effect in s.service.library.load():
+        s.service.library.set_enabled(effect.id, False)
+    s.update(s.shot(2, 0, 10))
+    assert s.picker.asked == [] and s.store.get_effects(s.sid).seen == []
+    s.service.library.set_enabled("punch-in", True)
+    s.update(s.shot(2, 0, 10))
+    assert len(s.renderer.jobs) == 1
+
+
+# ── previews on demand ───────────────────────────────────────────
+
+
+class Footage:
+    """Clips on disk: ``(roll, seconds)`` each."""
+
+    def __init__(self, tmp_path: Path, *clips: tuple[str, float]) -> None:
+        self.clips, self.folder = clips, tmp_path
+
+    def search_footage(self) -> list[ClipBrief]:
+        return [ClipBrief(clip_id=n, roll=roll, duration_s=s) for n, (roll, s) in enumerate(self.clips)]
+
+    def get_clip_detail(self, clip_id: int) -> ClipDetail:
+        path = self.folder / f"{clip_id}.mp4"
+        path.write_bytes(b"original")
+        return ClipDetail(clip_id=clip_id, roll=self.clips[clip_id][0], source_path=str(path),
+                          segments=[Segment(start_s=9, end_s=12, text="这句最长")] if self.clips[clip_id][0] == "a" else [])
+
+
+def _with_footage(tmp_path: Path, *clips: tuple[str, float]) -> Setup:
+    s = Setup(tmp_path, FakePicker([]))
+    s.service._retriever = Footage(tmp_path, *clips)  # type: ignore[assignment]
+    return s
+
+
+def test_a_missing_preview_is_made_from_the_library(tmp_path: Path) -> None:
+    s = _with_footage(tmp_path, ("photo", 9), ("b", 30), ("a", 1), ("a", 10))
+    s.service.make_preview("punch-in")
+    job = s.renderer.jobs[0]
+    assert job.clip_path.name == "3.mp4" and job.at_s == pytest.approx(10 - 1.6)       # talking, long enough
+    folder = s.root / "library/builtin/punch-in"
+    assert (folder / "preview.mp4").is_file() and (folder / "poster.jpg").is_file()
+    assert not job.out_dir.exists() and job.clip_path.read_bytes() == b"original"
+    s.service.make_preview("punch-in")
+    assert len(s.renderer.jobs) == 1
+
+
+def test_the_mind_theater_shows_footage_of_what_is_said(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["mind-theater"]))
+    s.segments = {1: [Segment(start_s=5, end_s=8, text="看人家做的Ribs就馋")], 2: [Segment(start_s=2, end_s=5, text="没什么")]}
+    ribs = tmp_path / "ribs.mp4"
+    ribs.write_bytes(b"original")
+    s.search_footage = lambda: [ClipBrief(clip_id=7, roll="b", duration_s=9, tags=["海边"]),  # type: ignore[attr-defined]
+                                ClipBrief(clip_id=8, roll="b", duration_s=9, tags=["ribs", "餐厅"]),
+                                ClipBrief(clip_id=9, roll="a", duration_s=9, tags=["ribs", "人家"])]
+    talking = s.get_clip_detail
+    s.get_clip_detail = lambda clip_id: (  # type: ignore[method-assign]
+        ClipDetail(clip_id=8, roll="b", library_path=str(ribs)) if clip_id == 8 else talking(clip_id))
+    s.update(s.shot(1, 0, 20))
+    assert s.renderer.jobs[0].scene == (ribs, 3.0)
+    s.update(s.shot(2, 0, 10), sid=s.store.create_session().id)
+    assert s.renderer.jobs[1].scene is None                    # nothing related in the library
+
+
+def test_a_mind_theater_preview_borrows_another_clip(tmp_path: Path) -> None:
+    s = _with_footage(tmp_path, ("b", 30), ("a", 10))
+    s.service.make_preview("mind-theater")
+    job = s.renderer.jobs[0]
+    assert job.clip_path.name == "1.mp4" and job.scene == (tmp_path / "0.mp4", 13.5)
+
+
+def test_a_preview_that_cannot_be_made_says_why(tmp_path: Path) -> None:
+    s = _with_footage(tmp_path, *[("a", 10.0)] * 30)
+    s.renderer.unavailable = {"punch-in"}
+    with pytest.raises(EffectUnavailable, match="试了 10 条素材"):
+        s.service.make_preview("punch-in")
+    with pytest.raises(EffectUnavailable, match="还没有可用的视频"):
+        _with_footage(tmp_path, ("photo", 0)).service.make_preview("punch-in")
+    with pytest.raises(KeyError):
+        s.service.make_preview("nope")

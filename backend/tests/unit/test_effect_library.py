@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from cutfinder.effects.catalog import TEMPLATES, variant
 from cutfinder.effects.library import EffectLibrary
 
@@ -81,3 +83,35 @@ def test_the_first_sample_is_kept(tmp_path: Path) -> None:
         library.add_sample("punch-in", tmp_path / "p.mp4", tmp_path / "p.jpg")
     assert (tmp_path / "library/builtin/punch-in/preview.mp4").read_bytes() == b"first"
     assert (tmp_path / "library/builtin/punch-in/poster.jpg").read_bytes() == b"first"
+
+
+def test_a_switched_off_effect_stays_off_after_an_update(tmp_path: Path) -> None:
+    library = EffectLibrary(tmp_path)
+    library.load()
+    library.add(_angry())
+    for effect_id in ("punch-in", _angry().id, "screen-shake"):
+        library.set_enabled(effect_id, False)
+    library.set_enabled("screen-shake", True)
+    builtin = tmp_path / "library/builtin/punch-in/effect.json"
+    builtin.write_text(json.dumps(_json(builtin) | {"version": 0}), encoding="utf-8")      # an older app wrote it
+
+    updated = EffectLibrary(tmp_path)
+    assert _json(tmp_path / "library/custom" / _angry().id / "effect.json")["name"] == "怒字大头"
+    assert {e.effect.id for e in updated.entries() if not e.enabled} == {"punch-in", _angry().id}
+    assert _json(builtin)["version"] == 1
+    assert len(updated.load()) == len(TEMPLATES) + 1       # still there to be browsed
+
+
+def test_switching_an_unknown_effect_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(KeyError):
+        EffectLibrary(tmp_path).set_enabled("nope", False)
+    assert not (tmp_path / "disabled.json").exists()
+
+
+def test_entries_show_the_sample_only_when_it_exists(tmp_path: Path) -> None:
+    library = EffectLibrary(tmp_path)
+    first = library.entries()[0]
+    assert (first.source, first.enabled, first.preview, first.poster) == ("builtin", True, None, None)
+    preview = tmp_path / "library/builtin" / first.effect.id / "preview.mp4"
+    preview.write_bytes(b"x")
+    assert library.entries()[0].preview == preview

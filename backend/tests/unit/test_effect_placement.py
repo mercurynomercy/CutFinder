@@ -71,7 +71,7 @@ def test_fit_beat_moves_a_little_but_not_away_from_the_moment() -> None:
 
 
 def test_every_template_is_usable() -> None:
-    assert len(TEMPLATES) == 17
+    assert len(TEMPLATES) == 26
     for template in TEMPLATES.values():
         assert template.name and template.use_when and template.sfx
         assert clean_params(template.id, {}) == dict(template.params)

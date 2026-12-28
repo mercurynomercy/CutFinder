@@ -8,6 +8,10 @@ model checks one frame each -> overlays are rendered next to the footage, in
 Effects hang on clip + source time in their own store, so a turn that rebuilds
 the shot list neither loses nor shifts them: whatever still fits is placed again,
 and only lines never looked at before go to the model.
+
+An effect the user switched off is not offered to the model, and moments that
+already carry it stay stored but are neither placed nor exported, so switching
+it on again brings them back.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import datetime as _dt
 import hashlib
 import json
 import logging
+import math
 import tempfile
 import threading
 from collections.abc import Callable
@@ -26,7 +31,7 @@ from typing import Any
 
 from ..cutplan.fcpxml import EffectClip
 from ..cutplan.prompts import message
-from ..domain.models import CutPlan, EffectCue, EffectDef, SessionEffects, Shot
+from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, SessionEffects, Shot
 from ..effects.catalog import FALLBACK, TEMPLATES, builtin, variant
 from ..effects.library import EffectLibrary, read_json, write_json
 from ..effects.placement import Window, fit_beat, place_effects, visible_windows
@@ -41,6 +46,7 @@ _RENDER_VERSION = 1
 _LINES_PER_CALL = 60
 _MIN_VISIBLE_S = 0.6
 _WORKERS = 3
+_PREVIEW_TRIES = 12
 _MARK = "cutfinder"      # only files recorded with it are ever cleaned up
 
 
@@ -48,6 +54,26 @@ _MARK = "cutfinder"      # only files recorded with it are ever cleaned up
 class _Pick:
     cue: EffectCue
     line: str
+
+
+def _file(detail: ClipDetail | None) -> Path | None:
+    """The clip's library copy, else its original."""
+    paths = (detail.library_path, detail.source_path) if detail else ()
+    return next((Path(p) for p in paths if p and Path(p).is_file()), None)
+
+
+def _spread(clips: list[ClipBrief], count: int) -> list[ClipBrief]:
+    """At most *count* of *clips*, evenly spaced."""
+    step = max(1, math.ceil(len(clips) / count))
+    return clips[::step]
+
+
+def _related(line: str, clips: list[ClipBrief], own: int) -> ClipBrief | None:
+    """The B-roll that shows what *line* talks about: the one with the most tags named in it."""
+    said = line.lower()
+    named = {c.clip_id: sum(len(t) for t in set(c.tags) if len(t) > 1 and t.lower() in said) for c in clips}
+    best = max((c for c in clips if c.roll == "b" and c.clip_id != own), key=lambda c: named[c.clip_id], default=None)
+    return best if best is not None and named[best.clip_id] else None
 
 
 class EffectsService:
@@ -75,6 +101,23 @@ class EffectsService:
         self._sounds_dir = sounds_dir
         self._record_lock = threading.Lock()  # an export may run while a turn renders
 
+    @property
+    def library(self) -> EffectLibrary:
+        return self._effects
+
+    @property
+    def enabled(self) -> bool:
+        """The switch for all effects."""
+        return self._enabled
+
+    def _enabled_effects(self) -> list[EffectDef]:
+        off = self._effects.disabled()
+        return [e for e in self._effects.load() if e.id not in off]
+
+    def _switched_on(self, cues: list[EffectCue]) -> list[EffectCue]:
+        off = self._effects.disabled()
+        return [c for c in cues if c.effect not in off]
+
     # ── after a turn ─────────────────────────────────────────────
 
     def update(self, session_id: int, plan: CutPlan, on_step: Callable[[str, bool], None]) -> None:
@@ -99,17 +142,18 @@ class EffectsService:
         gone = [c for c in stored.cues if c not in kept]
         seen = [s for s in stored.seen if s[0] in in_plan
                 and not any(c.clip_id == s[0] and s[1] <= c.at_s + c.dur_s and c.at_s <= s[2] for c in gone)]
-        lines = self._new_lines(plan.shots, seen)
+        library = self._enabled_effects()
+        # With every effect switched off nothing is picked, and the lines stay new for later.
+        lines = self._new_lines(plan.shots, seen) if library else []
         if lines:
             on_step(message("effects_picking", self._lang), True)
-            library = self._effects.load()
             proposed: list[_Pick] = []
             for start in range(0, len(lines), _LINES_PER_CALL):
                 chunk = lines[start:start + _LINES_PER_CALL]
                 moments, new = self._picker.pick([line for line, _ in chunk], library)
                 library = self._with_new(library, new, moments)
                 proposed += self._to_picks(chunk, moments, new, library)
-            chosen = self._choose(plan.shots, kept, proposed, library)
+            chosen = self._choose(plan.shots, self._switched_on(kept), proposed, library)
             kept += self._render_all(plan.shots, chosen, on_step)
             seen += [(line.clip_id, line.start_s, line.end_s) for line, _ in lines]
         self._store.save_effects(session_id, SessionEffects(cues=kept, seen=seen))
@@ -117,7 +161,7 @@ class EffectsService:
         if not lines:
             return
         names = {e.id: e.name for e in self._effects.load()}
-        placed = place_effects(plan.shots, kept)
+        placed = place_effects(plan.shots, self._switched_on(kept))
         summary = "\n".join(
             f"{int(p.timeline_s) // 60:02d}:{int(p.timeline_s) % 60:02d} {names.get(p.cue.effect, p.cue.effect)}"
             + (f" · {p.cue.text}" if p.cue.text and TEMPLATES[p.cue.template].captioned else "") for p in placed
@@ -146,10 +190,12 @@ class EffectsService:
 
     def _with_new(self, library: list[EffectDef], new: list[NewEffect], moments: list[Moment]) -> list[EffectDef]:
         """Create the effects the library lacks — but only the ones a moment uses."""
-        used = {m.effect for m in moments}
+        used, off = {m.effect for m in moments}, self._effects.disabled()
         for item in new:
             effect = variant(item.template, item.name, item.use_when, item.params) if item.key in used else None
-            if effect is not None and all(e.id != effect.id for e in library):
+            if effect is None or effect.id in off or effect.template in off:
+                continue
+            if all(e.id != effect.id for e in library):
                 self._effects.add(effect)
                 library = [*library, effect]
         return library
@@ -222,7 +268,7 @@ class EffectsService:
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
             jobs = [
                 pool.submit(self._render, p.cue, effects[p.cue.effect], self._clip_path(shots, p.cue),
-                            self._folder(shots, p.cue))
+                            self._folder(shots, p.cue), self._scene(p))
                 for p in picks
             ]
             for n, job in enumerate(jobs, start=1):
@@ -234,11 +280,27 @@ class EffectsService:
                     out.append(cue)
         return out
 
-    def _render(self, cue: EffectCue, effect: EffectDef, clip: Path, folder: Path) -> EffectCue | None:
+    def _scene(self, pick: _Pick) -> tuple[Path, float] | None:
+        """Footage of what the line is about, for the effect that shows some."""
+        template = TEMPLATES[pick.cue.template]
+        if "scene" not in template.needs:
+            return None
+        clip = _related(pick.line, self._retriever.search_footage(), pick.cue.clip_id)
+        return self._middle(clip, template.dur_s) if clip else None
+
+    def _middle(self, clip: ClipBrief, dur_s: float) -> tuple[Path, float] | None:
+        detail = self._retriever.get_clip_detail(clip.clip_id)
+        path = _file(detail)
+        return (path, max(0.0, ((clip.duration_s or 0) - dur_s) / 2)) if path else None
+
+    def _render(self, cue: EffectCue, effect: EffectDef, clip: Path, folder: Path,
+                scene: tuple[Path, float] | None = None) -> EffectCue | None:
         """The cue with its overlay, reused when it was made before; ``None`` when it cannot be made."""
         stat = clip.stat()
         look = [_RENDER_VERSION, effect.template, effect.version, effect.params, cue.text, str(clip), stat.st_size,
                 int(stat.st_mtime), cue.at_s, cue.dur_s]
+        if scene is not None:
+            look += [str(scene[0]), scene[1]]
         key = hashlib.sha256(json.dumps(look, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
         overlay = folder / "overlays" / f"{key}.mov"
         made = next((i for i in read_json(folder / "applied.json").get("items", []) if i.get("cache_key") == key), None)
@@ -246,10 +308,10 @@ class EffectsService:
             return cue.model_copy(update={"key": key, "overlay": str(overlay), "keys": [tuple(k) for k in made["keys"]]})
         try:
             result = self._renderer.render(
-                RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder))
+                RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene))
         except EffectUnavailable as exc:
             logger.info("Effect %s does not work at %.1fs of %s: %s", effect.id, cue.at_s, clip.name, exc)
-            if effect.template == FALLBACK or not cue.text:
+            if effect.template == FALLBACK or not cue.text or FALLBACK in self._effects.disabled():
                 return None
             plain = builtin(TEMPLATES[FALLBACK])
             return self._render(self._cue(plain, cue.clip_id, cue.at_s, cue.text, cue.score), plain, clip, folder)
@@ -271,6 +333,58 @@ class EffectsService:
         else:
             day = next((s.clip_date for s in shots if s.clip_id == cue.clip_id and s.clip_date), "undated")
         return self._library_dir / day / "effects" / clip.stem
+
+    # ── samples for the effects page ─────────────────────────────
+
+    def make_preview(self, effect_id: str) -> None:
+        """Give an effect without a sample one, rendered on a clip of this library.
+
+        ``KeyError`` for an unknown effect; :class:`EffectUnavailable`, worded for
+        the user, when no clip tried can carry it.
+        """
+        entry = next((e for e in self._effects.entries() if e.effect.id == effect_id), None)
+        if entry is None:
+            raise KeyError(effect_id)
+        if entry.preview is not None:
+            return
+        effect, template = entry.effect, TEMPLATES[entry.effect.template]
+        clips = [c for c in self._retriever.search_footage()
+                 if c.roll in ("a", "b") and (c.duration_s or 0) >= template.dur_s]
+        # People talk to the camera in A-roll. Neighbouring clips look alike, so spread the tries.
+        clips = [c for roll in ("a", "b") for c in _spread([c for c in clips if c.roll == roll], _PREVIEW_TRIES)]
+        scenes = [c for c in clips if c.roll == "b"] if "scene" in template.needs else []
+        tried, error = 0, ""
+        for clip in clips:
+            detail = self._retriever.get_clip_detail(clip.clip_id)
+            path = _file(detail)
+            if detail is None or path is None:
+                continue
+            if tried == _PREVIEW_TRIES:
+                break
+            tried += 1
+            latest = (clip.duration_s or 0) - template.dur_s
+            speech = max(detail.segments, key=lambda s: s.end_s - s.start_s, default=None)
+            at = min(speech.start_s if speech else latest / 2, latest)
+            other = next((c for c in scenes if c.clip_id != clip.clip_id), None)
+            scene = self._middle(other, template.dur_s) if other else None
+            with tempfile.TemporaryDirectory(prefix="cutfinder-effect-preview-") as tmp:
+                try:
+                    made = self._renderer.render(RenderJob(
+                        effect.id, path, at, template.id, effect.params, template.use_when[0], Path(tmp), scene))
+                except EffectUnavailable as exc:
+                    logger.info("No preview of %s from %s: %s", effect.id, path.name, exc)
+                    continue
+                except Exception as exc:  # noqa: BLE001 — another clip may still work
+                    logger.warning("Preview of %s failed on %s: %s", effect.id, path.name, exc)
+                    error = str(exc)[:200]
+                    continue
+                self._effects.add_sample(effect.id, made.preview, made.poster)
+                return
+        if not tried:
+            raise EffectUnavailable(message("effect_preview_no_clips", self._lang))
+        if error:
+            raise EffectUnavailable(message("effect_preview_failed", self._lang, reason=error))
+        raise EffectUnavailable(message("effect_preview_no_fit", self._lang, n=tried))
 
     # ── the record next to the footage ───────────────────────────
 
@@ -326,7 +440,7 @@ class EffectsService:
             return [], []
         clips: list[EffectClip] = []
         lost, silent = 0, set()
-        for placed in place_effects(plan.shots, self._store.get_effects(session_id).cues):
+        for placed in place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues)):
             cue = placed.cue
             if not Path(cue.overlay).is_file():
                 lost += 1

@@ -451,6 +451,28 @@ nonisolated struct CoverResult: Codable, Sendable {
 
 nonisolated struct CoverExport: Codable, Sendable { var files: [String] }
 
+// MARK: - Effects library
+
+nonisolated struct EffectItem: Codable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var source: String       // "builtin" | "custom"
+    var category: String
+    var use_when: [String]
+    var keywords: [String]
+    var enabled: Bool
+    var duration_s: Double
+    var limits: [String]     // "face" | "person_mask" | "headroom" | "short_caption" | "scene" | "sdr"
+    var preview: String?
+    var poster: String?
+}
+
+nonisolated struct EffectsResponse: Codable, Sendable {
+    var dir: String
+    var enabled: Bool        // the switch for all effects
+    var effects: [EffectItem]
+}
+
 // MARK: - Dates
 
 nonisolated enum ISODate {

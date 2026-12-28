@@ -33,6 +33,7 @@
 		CE03C5425227B59ACCD6E0B0 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA38A0208FFDCE8EA891810C /* LibraryView.swift */; };
 		D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2711E0F4A4BE173AD9F04C0B /* CutplanSettingsSheet.swift */; };
 		D31D7E19826FA9EB7BA4C1D7 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C77245E00B4D4B43469118 /* Models.swift */; };
+		D36FADC1F7B0BD6870D37A7B /* EffectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C47845CD12B2D213AAEDA8 /* EffectsView.swift */; };
 		D816A4C61513165E2DCF0A1E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFC2A344E3E0F5FCF4BAB5C /* SettingsView.swift */; };
 		D974A74CAE288FFF8E796CA8 /* CutplanInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53644911C5CD0B6C7EF1218E /* CutplanInspector.swift */; };
 		E3C9B673D84A0D5B65C3A5AE /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4098F31A0E38DA796E7CB70D /* AppState.swift */; };
@@ -85,6 +86,7 @@
 		E038921B74A98AC7EF010969 /* GenerationTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationTrace.swift; sourceTree = "<group>"; };
 		E70F07958655F20C7328509F /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		E7CD10AD7B22BEFB5BD49C4B /* CoversView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoversView.swift; sourceTree = "<group>"; };
+		F2C47845CD12B2D213AAEDA8 /* EffectsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsView.swift; sourceTree = "<group>"; };
 		FA38A0208FFDCE8EA891810C /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -97,6 +99,7 @@
 				33D7F8CF606E67FDB7DD32C1 /* Covers */,
 				B6BB28D875C1623270EFA9E8 /* Cutplan */,
 				F8DBC3C9AFC91F50F5551968 /* Detail */,
+				8C86CAFDC30668BB01B4F103 /* Effects */,
 				352639B3670F857EE9FB7C6F /* Jobs */,
 				EEF186D2F1084085A13479FF /* Library */,
 				4826BABB81DA7BC218A3BAD3 /* Logs */,
@@ -200,6 +203,14 @@
 				DACF7207FCE504A24265ED20 /* DebugHooks.swift */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		8C86CAFDC30668BB01B4F103 /* Effects */ = {
+			isa = PBXGroup;
+			children = (
+				F2C47845CD12B2D213AAEDA8 /* EffectsView.swift */,
+			);
+			path = Effects;
 			sourceTree = "<group>";
 		};
 		966B38418EEE4DE73B682756 /* API */ = {
@@ -402,6 +413,7 @@
 				D2BF84E983ECEF23C02B48C1 /* CutplanSettingsSheet.swift in Sources */,
 				9FD6E92BE54913475D6C815F /* CutplanView.swift in Sources */,
 				EF6F22F4AD123DBDC65720FA /* DebugHooks.swift in Sources */,
+				D36FADC1F7B0BD6870D37A7B /* EffectsView.swift in Sources */,
 				CCEB089A9594F12413E7301D /* FilterSidebar.swift in Sources */,
 				9A19D97FA2A07999D5C01A86 /* GenerationTrace.swift in Sources */,
 				28BC5D010A06DD5D55E9DE80 /* IconRail.swift in Sources */,

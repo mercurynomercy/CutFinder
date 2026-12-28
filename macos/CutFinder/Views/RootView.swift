@@ -48,6 +48,7 @@ struct RootView: View {
             case .cutplan: CutplanView()
             case .subtitles: SubtitlesView()
             case .covers: CoversView()
+            case .effects: EffectsView()
             }
         }
     }

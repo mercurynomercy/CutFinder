@@ -25,6 +25,10 @@ DOT_STEP_S = .16
 BUBBLE_POP_S = 2.1
 WORD_FIRST_S = .1
 WORD_LAST_S = .32
+GLOOM_BOLT_S = .95                       # it flickers a second time .2 s later
+BOLTS_S = (.7, 1.25, 1.9, 2.45)          # lightning around the thinking head
+STRIKE_S = .3                            # when the lightning hits the head
+BURST_STEP_S = .17                       # between two strings of sound words
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -37,11 +41,12 @@ class Template:
     keywords: tuple[str, ...]
     dur_s: float
     anchor: str = "start"            # the quote's "start" or "end" triggers it
-    needs: tuple[str, ...] = ()      # "face" | "person_mask"
+    needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption" | "scene" (other footage)
     captioned: bool = True           # draws the caption the model wrote
     copies_picture: bool = False     # the overlay carries footage, so its colours must match
     params: Mapping[str, Any] = field(default_factory=dict)
     sfx: tuple[EffectSfx, ...] = ()
+    version: int = 1                 # goes up when the look changes, so old samples and renders are made again
 
 
 def _sfx(*items: tuple[str, float, float]) -> tuple[EffectSfx, ...]:
@@ -86,11 +91,11 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              2.2, needs=("face",), params={"color": "#F2461D"},
              sfx=_sfx(("Weapons/Flame Thrower.caf", 0, -8))),
     Template("kettle-steam", "头顶水壶冒气", "head", ("气炸", "憋着火", "不耐烦"), ("气炸", "受不了", "忍不了", "等太久"),
-             2.4, needs=("face",), params={"color": "#F2A33A"},
+             2.4, needs=("face", "headroom"), params={"color": "#F2A33A"},
              sfx=_sfx(("Motions & Transitions/Cartoon Accent 05.caf", 0, -8), ("Mech:Tech/Steam FX 01.caf", .4, -4))),
     Template("gloom-cloud", "头顶乌云", "head", ("郁闷", "发懵", "倒霉", "没精神"), ("郁闷", "好累", "懵", "倒霉"),
-             2.6, needs=("face",), params={"color": "#6A4E9C"},
-             sfx=_sfx(("Ambience/Thunder and Lightning 1.caf", .1, -8))),
+             2.6, needs=("face", "headroom"), params={"color": "#6A4E9C"},
+             sfx=_sfx(("Ambience/Rain 1.caf", .3, -8), ("Ambience/Thunder and Lightning 1.caf", GLOOM_BOLT_S, -6)), version=2),
     Template("snot-bubble", "鼻涕泡", "head", ("呆住", "冷", "犯困"), ("好困", "好冷", "发呆", "睡"),
              2.4, needs=("face",), params={"color": "#9ADCF5"},
              sfx=_sfx(("People/Snore 1.caf", 0, -8), ("Misc./Balloon Pop.caf", BUBBLE_POP_S - .2, -4))),
@@ -98,9 +103,39 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              2.4, needs=("person_mask",), params={"color": "#F0703C"},
              sfx=_sfx(("People/Oh-No Cartoon 1.caf", .1, -6))),
     Template("giant-word", "超大字砸屏（花字限 1–4 个字）", "caption", ("强调情绪", "一个字的反应"), ("痛", "绝", "爽", "饿"),
-             1.7, params={"color": "#FFFFFF"},
+             1.7, needs=("short_caption",), params={"color": "#FFFFFF"},
              sfx=_sfx(("Impacts & Crashes/Impact Knock.caf", WORD_FIRST_S, -4),
                       ("Impacts & Crashes/Impact Hit.caf", WORD_LAST_S, -6))),
+    Template("thinking-cloud", "紫色思考云（花字用空格分成 2–3 个短词）", "head", ("苦想", "等灵感", "接收信号"),
+             ("怎么说呢", "我在想", "想想", "灵感"), 3.0, needs=("face", "person_mask"),
+             params={"text": "让我想想", "color": "#8A5CE6"},
+             sfx=_sfx(("Motions & Transitions/Shimmer Motion.caf", 0, 4),
+                      *(("Motions & Transitions/Zap.caf", at, -12) for at in BOLTS_S))),
+    Template("sound-burst", "魔性字喷涌（花字写 1–4 个字的拟声词）", "head", ("嚼嚼嚼", "魔性重复", "碎碎念"),
+             ("噼里啪啦", "嗡嗡", "咔嚓", "嘎嘣脆"), 2.6, needs=("face", "short_caption"), params={"color": "#FF5C8A"},
+             sfx=_sfx(*(("Motions & Transitions/Cartoon Accent 16.caf", round(i * BURST_STEP_S, 2), -10) for i in range(12)))),
+    Template("brain-loading", "大脑启动中（花字就是大标题）", "head", ("反应不过来", "卡壳", "努力理解"),
+             ("反应过来", "等一下", "没听懂", "什么意思"), 2.6, needs=("face",),
+             params={"text": "大脑启动中", "color": "#2F9BFF"},
+             sfx=_sfx(("Motions & Transitions/Cartoon Accent 22.caf", .1, -12), ("Motions & Transitions/Clock Cartoon.caf", .5, -2))),
+    Template("laugh-heads", "哈哈哈飞头", "head", ("大笑", "笑出声", "嘲笑"), ("哈哈", "笑死", "太好笑"),
+             2.6, needs=("face", "person_mask"), copies_picture=True, params={"color": "#4AA8FF"},
+             sfx=_sfx(("People/Laugh Cartoon 3.caf", 0, -6), ("People/Laugh Cartoon 5.caf", 1.0, -10))),
+    Template("tear-falls", "瀑布泪", "head", ("委屈", "感动", "心疼钱"), ("好感动", "委屈", "想哭", "好贵"),
+             2.4, needs=("face",), params={"color": "#6CC4FF"},
+             sfx=_sfx(("People/Cry Cartoon 1.caf", 0, -8), ("Ambience/Water Fountain.caf", .1, -14))),
+    Template("sparkle-eyes", "闪亮大眼", "head", ("装无辜", "期待", "求求了"), ("想要", "可以吗", "求你", "期待"),
+             2.4, needs=("face",), copies_picture=True, params={"color": "#FFEC82"},
+             sfx=_sfx(("Motions & Transitions/Bell Cascade 1.caf", 0, -8),)),
+    Template("electric-aura", "闪电气场", "person", ("燃起来了", "霸气", "开挂"), ("我来", "看我的", "有的就是钱", "冲啊"),
+             2.4, needs=("person_mask",), params={"color": "#35D6FF"},
+             sfx=_sfx(("Motions & Transitions/Zap.caf", 0, -6), ("Mech:Tech/Electrical Noise 1.caf", .1, -12))),
+    Template("thunder-hair", "雷劈炸毛", "head", ("震惊", "翻车", "晴天霹雳"), ("什么", "完了", "不会吧", "翻车"),
+             2.4, needs=("face", "person_mask", "headroom"), params={"color": "#4A3630"},
+             sfx=_sfx(("Ambience/Thunder and Lightning 1.caf", STRIKE_S, -2), ("Motions & Transitions/Zap.caf", STRIKE_S, -6))),
+    Template("mind-theater", "脑内小剧场", "overlay", ("回忆", "脑补", "嘴馋"), ("想起", "想吃", "上次", "好像"),
+             3.0, needs=("face", "scene"), params={"color": "#6C63C7"},
+             sfx=_sfx(("Motions & Transitions/Harp Transition 1.caf", 0, -8),)),
 )}
 # Needs nothing from the picture, and is no longer than any template it stands in for.
 FALLBACK = "punch-in"
@@ -132,7 +167,7 @@ def clean_params(template: str, raw: Mapping[str, Any]) -> dict[str, Any]:
 
 def builtin(template: Template) -> EffectDef:
     return EffectDef(
-        id=template.id, template=template.id, name=template.name, use_when=list(template.use_when),
+        id=template.id, template=template.id, version=template.version, name=template.name, use_when=list(template.use_when),
         keywords=list(template.keywords), params=dict(template.params),
     )
 

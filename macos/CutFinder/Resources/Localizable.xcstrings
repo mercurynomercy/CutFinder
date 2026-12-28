@@ -4340,6 +4340,1372 @@
           }
         }
       }
+    },
+    "特效库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effects library"
+          }
+        }
+      }
+    },
+    "共 %lld 个，已启用 %lld 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld effects, %2$lld on"
+          }
+        }
+      }
+    },
+    "「综艺特效」总开关已关闭，下面的特效都不会使用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Variety-show effects switch is off, so none of the effects below are used."
+          }
+        }
+      }
+    },
+    "粗剪会从这里挑选特效。关掉的特效不会再被选用，也不会发送到 Final Cut Pro；重新打开后，已有粗剪里的会恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rough cuts pick their effects here. An effect you switch off is no longer picked or sent to Final Cut Pro; switch it on again and it returns to existing rough cuts."
+          }
+        }
+      }
+    },
+    "读取特效库失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load the effects library"
+          }
+        }
+      }
+    },
+    "停止预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop preview"
+          }
+        }
+      }
+    },
+    "播放预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play preview"
+          }
+        }
+      }
+    },
+    "自定义": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        }
+      }
+    },
+    "保存特效开关失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save the effect switch"
+          }
+        }
+      }
+    },
+    "已启用，点击关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On. Click to switch off"
+          }
+        }
+      }
+    },
+    "已关闭，点击启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off. Click to switch on"
+          }
+        }
+      }
+    },
+    "使用场景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used for"
+          }
+        }
+      }
+    },
+    "常见台词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keywords"
+          }
+        }
+      }
+    },
+    "限制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limits"
+          }
+        }
+      }
+    },
+    "、": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        }
+      }
+    },
+    "；": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "; "
+          }
+        }
+      }
+    },
+    "正在制作预览…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Making preview…"
+          }
+        }
+      }
+    },
+    "制作预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make preview"
+          }
+        }
+      }
+    },
+    "用素材库里的一条视频在本机渲染，原视频不会被修改": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendered on this Mac from a video in your library; the original is not changed"
+          }
+        }
+      }
+    },
+    "头部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Head"
+          }
+        }
+      }
+    },
+    "人物": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Person"
+          }
+        }
+      }
+    },
+    "花字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caption"
+          }
+        }
+      }
+    },
+    "画面叠加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overlay"
+          }
+        }
+      }
+    },
+    "定格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freeze"
+          }
+        }
+      }
+    },
+    "镜头至少 %@ 秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shot of at least %@ s"
+          }
+        }
+      }
+    },
+    "要有清晰的人脸": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "needs a clear face"
+          }
+        }
+      }
+    },
+    "要能抠出人物": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "needs a person to cut out"
+          }
+        }
+      }
+    },
+    "头顶要有空间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "needs room above the head"
+          }
+        }
+      }
+    },
+    "花字最多 4 个字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "caption of 4 words at most"
+          }
+        }
+      }
+    },
+    "不支持 HDR 素材": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no HDR footage"
+          }
+        }
+      }
+    },
+    "跟踪大头": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracking big head"
+          }
+        }
+      }
+    },
+    "人物凸出": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Person pop-out"
+          }
+        }
+      }
+    },
+    "问号大头": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Question-mark head"
+          }
+        }
+      }
+    },
+    "感叹号大头": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclamation-mark head"
+          }
+        }
+      }
+    },
+    "名字条+台词条": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name and line banner"
+          }
+        }
+      }
+    },
+    "满屏哈哈哈": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen full of ha-ha"
+          }
+        }
+      }
+    },
+    "突然推镜+花字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudden punch-in + caption"
+          }
+        }
+      }
+    },
+    "震屏": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen shake"
+          }
+        }
+      }
+    },
+    "漫画速度线": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manga speed lines"
+          }
+        }
+      }
+    },
+    "定格+花字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freeze frame + caption"
+          }
+        }
+      }
+    },
+    "无语六个点": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speechless dots"
+          }
+        }
+      }
+    },
+    "眼睛和头顶冒火": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eyes and head on fire"
+          }
+        }
+      }
+    },
+    "头顶水壶冒气": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kettle steaming on the head"
+          }
+        }
+      }
+    },
+    "头顶乌云": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gloom cloud"
+          }
+        }
+      }
+    },
+    "鼻涕泡": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snot bubble"
+          }
+        }
+      }
+    },
+    "漩涡天空": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swirling sky"
+          }
+        }
+      }
+    },
+    "超大字砸屏（花字限 1–4 个字）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giant word (1–4 words)"
+          }
+        }
+      }
+    },
+    "表情夸张": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "exaggerated face"
+          }
+        }
+      }
+    },
+    "震惊": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shock"
+          }
+        }
+      }
+    },
+    "报价格/数字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "prices and numbers"
+          }
+        }
+      }
+    },
+    "得意": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "smugness"
+          }
+        }
+      }
+    },
+    "大笑": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "big laugh"
+          }
+        }
+      }
+    },
+    "夸人": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "praise"
+          }
+        }
+      }
+    },
+    "疑惑": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "puzzlement"
+          }
+        }
+      }
+    },
+    "反问": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rhetorical question"
+          }
+        }
+      }
+    },
+    "吐槽": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "snark"
+          }
+        }
+      }
+    },
+    "下结论": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "drawing a conclusion"
+          }
+        }
+      }
+    },
+    "惊讶": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "surprise"
+          }
+        }
+      }
+    },
+    "金句": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "punchline"
+          }
+        }
+      }
+    },
+    "人物自我标签": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "someone labelling themselves"
+          }
+        }
+      }
+    },
+    "集体大笑": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "everyone laughing"
+          }
+        }
+      }
+    },
+    "吐槽重音": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stressed snark"
+          }
+        }
+      }
+    },
+    "强调": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emphasis"
+          }
+        }
+      }
+    },
+    "崩溃": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "meltdown"
+          }
+        }
+      }
+    },
+    "喊叫": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shouting"
+          }
+        }
+      }
+    },
+    "撞击": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "impact"
+          }
+        }
+      }
+    },
+    "下决心": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "making up one's mind"
+          }
+        }
+      }
+    },
+    "冲刺": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dashing"
+          }
+        }
+      }
+    },
+    "宣言": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "declaration"
+          }
+        }
+      }
+    },
+    "金句收尾": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "closing punchline"
+          }
+        }
+      }
+    },
+    "表情定格": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "freezing an expression"
+          }
+        }
+      }
+    },
+    "无语": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "speechless"
+          }
+        }
+      }
+    },
+    "尴尬": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "awkwardness"
+          }
+        }
+      }
+    },
+    "冷场": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "awkward silence"
+          }
+        }
+      }
+    },
+    "被噎住": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lost for words"
+          }
+        }
+      }
+    },
+    "生气": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "annoyance"
+          }
+        }
+      }
+    },
+    "愤怒": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "anger"
+          }
+        }
+      }
+    },
+    "斗志": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fighting spirit"
+          }
+        }
+      }
+    },
+    "气炸": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fuming"
+          }
+        }
+      }
+    },
+    "憋着火": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bottled-up anger"
+          }
+        }
+      }
+    },
+    "不耐烦": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "impatience"
+          }
+        }
+      }
+    },
+    "郁闷": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "feeling down"
+          }
+        }
+      }
+    },
+    "发懵": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dazed"
+          }
+        }
+      }
+    },
+    "倒霉": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bad luck"
+          }
+        }
+      }
+    },
+    "没精神": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no energy"
+          }
+        }
+      }
+    },
+    "呆住": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stunned"
+          }
+        }
+      }
+    },
+    "冷": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cold"
+          }
+        }
+      }
+    },
+    "犯困": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sleepy"
+          }
+        }
+      }
+    },
+    "天旋地转": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "head spinning"
+          }
+        }
+      }
+    },
+    "强调情绪": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stressing a feeling"
+          }
+        }
+      }
+    },
+    "一个字的反应": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "one-word reaction"
+          }
+        }
+      }
+    },
+    "运镜": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera"
+          }
+        }
+      }
+    },
+    "紫色思考云（花字用空格分成 2–3 个短词）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purple thinking cloud (2–3 short words)"
+          }
+        }
+      }
+    },
+    "魔性字喷涌（花字写 1–4 个字的拟声词）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sound words bursting out (a short sound word)"
+          }
+        }
+      }
+    },
+    "大脑启动中（花字就是大标题）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brain starting up (the caption is the title)"
+          }
+        }
+      }
+    },
+    "哈哈哈飞头": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flying laughing heads"
+          }
+        }
+      }
+    },
+    "苦想": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "thinking hard"
+          }
+        }
+      }
+    },
+    "等灵感": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "waiting for inspiration"
+          }
+        }
+      }
+    },
+    "接收信号": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "receiving a signal"
+          }
+        }
+      }
+    },
+    "嚼嚼嚼": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "munching"
+          }
+        }
+      }
+    },
+    "魔性重复": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "saying it over and over"
+          }
+        }
+      }
+    },
+    "碎碎念": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "muttering"
+          }
+        }
+      }
+    },
+    "反应不过来": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "slow to catch on"
+          }
+        }
+      }
+    },
+    "卡壳": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stuck for words"
+          }
+        }
+      }
+    },
+    "努力理解": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trying to understand"
+          }
+        }
+      }
+    },
+    "笑出声": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "laughing out loud"
+          }
+        }
+      }
+    },
+    "嘲笑": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "teasing"
+          }
+        }
+      }
+    },
+    "瀑布泪": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waterfall tears"
+          }
+        }
+      }
+    },
+    "委屈": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feeling wronged"
+          }
+        }
+      }
+    },
+    "感动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touched"
+          }
+        }
+      }
+    },
+    "心疼钱": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money hurts"
+          }
+        }
+      }
+    },
+    "闪亮大眼": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparkling big eyes"
+          }
+        }
+      }
+    },
+    "装无辜": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playing innocent"
+          }
+        }
+      }
+    },
+    "期待": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking forward"
+          }
+        }
+      }
+    },
+    "求求了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pretty please"
+          }
+        }
+      }
+    },
+    "闪电气场": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Electric aura"
+          }
+        }
+      }
+    },
+    "燃起来了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fired up"
+          }
+        }
+      }
+    },
+    "霸气": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bossy"
+          }
+        }
+      }
+    },
+    "开挂": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unstoppable"
+          }
+        }
+      }
+    },
+    "雷劈炸毛": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Struck by lightning"
+          }
+        }
+      }
+    },
+    "翻车": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic fail"
+          }
+        }
+      }
+    },
+    "晴天霹雳": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bolt from the blue"
+          }
+        }
+      }
+    },
+    "脑内小剧场": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mind theater"
+          }
+        }
+      }
+    },
+    "回忆": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remembering"
+          }
+        }
+      }
+    },
+    "脑补": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagining"
+          }
+        }
+      }
+    },
+    "嘴馋": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Craving"
+          }
+        }
+      }
+    },
+    "素材库里要有相关的 B-roll": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs related B-roll in the library"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
