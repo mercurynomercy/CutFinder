@@ -30,11 +30,13 @@ from ..effects.catalog import (
     DOT_FIRST_S,
     DOT_STEP_S,
     DOTS,
+    GLOOM_BOLT_S,
     TEMPLATES,
     WORD_FIRST_S,
     WORD_LAST_S,
 )
 from ..ports.effects import EffectUnavailable, Rendered, RenderJob
+from .effect_clouds import Puff, bolt, cloud_image
 from .ffmpeg_probe import FfmpegProbe
 from .vision_helper import SwiftVisionAnalyzer
 
@@ -233,6 +235,7 @@ class _Scene:
         self.u = min(self.w, self.h) / 1080       # sizes below are for a 1080-line picture
         self.colour = _rgba(str(job.params["color"]))
         self._faces: Any = None
+        self._rows: list[list[tuple[float, ...]]] = []
         self._masks: dict[int, list[SubjectMask]] = {}
         self._cache: tuple[int, list[tuple[SubjectMask, Image.Image]]] = (-1, [])
 
@@ -246,13 +249,23 @@ class _Scene:
     def faces(self) -> Any:
         """Per-frame [cx, cy, w, h] in pixels (y down), or ``None`` without a steady face."""
         if self._faces is None:
-            track = smooth_faces(self.analyzer.face_boxes(self.frames), float(self.rate) / 25)
+            self._rows = self.analyzer.face_boxes(self.frames)
+            track = smooth_faces(self._rows, float(self.rate) / 25)
             if track is None:
                 self._faces = False
             else:
                 track[:, 1] = 1 - track[:, 1]
                 self._faces = track * [self.w, self.h, self.w, self.h]
         return None if self._faces is False else self._faces
+
+    def neighbours(self) -> list[tuple[float, float, float, float]]:
+        """The other faces in the middle of the moment, as :meth:`faces`."""
+        faces, i = self.faces(), self.n // 2
+        if faces is None:
+            return []
+        rows = [(x * self.w, (1 - y) * self.h, w * self.w, h * self.h) for x, y, w, h, *_ in self._rows[i]]
+        cx, cy, fw, _ = faces[i][:4]
+        return [f for f in rows if math.hypot(f[0] - cx, f[1] - cy) > .5 * fw]
 
     def need_faces(self, smallest: float) -> Any:
         faces = self.faces()
@@ -714,49 +727,122 @@ def _kettle(s: _Scene) -> tuple[Keys, Draw]:
     return [], draw
 
 
+def cloud_room(head: tuple[float, float, float, float], others: list[tuple[float, float, float, float]],
+               margin: float) -> tuple[float, float, float]:
+    """(width, bottom above the face's centre, sideways shift) of a cloud over *head* that stays inside the frame.
+
+    It keeps its height above the head and shrinks or sinks into the hair when the
+    frame ends there. It leans away from a face next to it and gets narrower.
+    """
+    cx, cy, fw, fh = head
+    tall = .46                                   # height of the cloud in widths
+    width = min(2.3 * fw, (cy - .45 * fh - margin) / tall)
+    shift = 0.0
+    for x, y, w, h in others:
+        if abs(y - cy) < fh + h and width > 0:
+            free = abs(x - cx) - .7 * w          # up to where the other head begins
+            over = width / 2 - free
+            if over > 0:
+                lean = min(over, .3 * fw)
+                shift -= math.copysign(lean, x - cx)
+                width = max(min(width, 1.6 * fw), width - 2 * (over - lean))
+    if width < 1.15 * fw:
+        raise EffectUnavailable("no room above the head")
+    return width, min(.82 * fh, cy - margin - tall * width), shift
+
+
 def _cloud(s: _Scene) -> tuple[Keys, Draw]:
     faces = s.need_faces(.08)
     fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
-    w, h = 2.3 * fw, .95 * fw
-    foot = _above_head(s, faces, h * .6)         # a cloud may drift out of the top of the frame
-    ink, light, dark = _tint(s.colour, -.65), _tint(s.colour, .35), _tint(s.colour, -.3)
-    lumps = [(.16, .62, .13), (.3, .42, .17), (.5, .34, .2), (.69, .42, .17), (.84, .62, .13), (.66, .68, .15),
-             (.48, .7, .16), (.32, .68, .15)]    # x and radius in widths, y in heights
+    highest = float(np.percentile(faces[:, 1], 5))        # the head may bob up
+    w, foot, shift = cloud_room((float(np.median(faces[:, 0])), highest, fw, fh), s.neighbours(), .015 * s.h)
+    h, rng = .46 * w, random.Random(s.job.key)
+    size = (1.3 * w, 1.35 * h)
+    # Rows of puffs in cloud widths: a flat, dark base, big heads above it.
+    lumps = [(x + rng.uniform(-.015, .015), y, z, r, rng.uniform(0, 6.3)) for x, y, z, r in (
+        (-.38, .07, .0, .1), (-.26, .09, .06, .11), (-.12, .1, .1, .115), (.03, .1, .11, .12), (.17, .1, .09, .115),
+        (.29, .08, .05, .105), (.4, .07, .0, .09), (-.31, -.01, .02, .125), (-.17, -.05, .05, .145),
+        (.0, -.08, .06, .175), (.17, -.04, .05, .14), (.3, .0, .02, .115), (-.08, -.1, -.04, .12), (.09, -.11, -.04, .11),
+        (-.24, .03, .1, .095), (.1, .02, .14, .11), (-.05, .02, .14, .105), (.23, .02, .11, .09))]
+    for _ in range(34):                                   # small billows break up the outline
+        x = rng.uniform(-.42, .42)
+        lumps.append((x, rng.uniform(-.17, .1) * (1 - (x / .46) ** 2), rng.uniform(.0, .17), rng.uniform(.045, .085),
+                      rng.uniform(0, 6.3)))
+    ramp = [(0.0, _tint(s.colour, -.78)[:3]), (.3, _tint(s.colour, -.5)[:3]), (.55, _tint(s.colour, -.08)[:3]),
+            (.8, _tint(s.colour, .3)[:3]), (1.0, _tint(s.colour, .68)[:3])]
+    flash = bolt(.5 * w, .02 * w, s.job.key, (178, 190, 255))
 
-    def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
-        x, y, line = w * k, h * k, .014 * w * k
+    def drop(scale: float) -> Image.Image:
+        """A streak that thickens towards its round end, with a highlight."""
+        wide, long = max(2.0, .045 * fw * scale), max(6.0, .26 * fw * scale)
 
-        def blobs(grow: float, fill: Colour, dx: float = 0, dy: float = 0) -> None:
-            for cx, cy, r in lumps:
-                q = r * x * .92 + grow
-                pen.ellipse((cx * x + dx - q, cy * y + dy - q, cx * x + dx + q, cy * y + dy + q), fill=fill)
+        def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+            x, y = wide * k, long * k
+            for j in range(40):
+                q = j / 39
+                r = x / 2 * q ** .8
+                at = (y - x / 2) * q
+                pen.ellipse((x / 2 - r, at - r, x / 2 + r, at + r), fill=(150, 192, 240, round(40 + 200 * q)))
+            pen.ellipse((x * .25, y - x * .85, x * .5, y - x * .45), fill=(240, 250, 255, 240))
 
-        blobs(line, ink)
-        blobs(0, dark)
-        blobs(-.022 * x, s.colour, -.006 * x, -.02 * x)
-        for cx, cy, r in lumps[1:4]:             # brushed light on the upper lumps, a scribble below
-            q = r * x * .66
-            pen.arc((cx * x - q, cy * y - q, cx * x + q, cy * y + q), 185, 290, fill=light, width=round(line * 1.3))
-        coil = [(.5 * x + a * .011 * x * math.cos(a), .66 * y + a * .007 * x * math.sin(a)) for a in np.arange(0, 11, .2)]
-        pen.line(coil, fill=ink, width=round(line * .9), joint="curve")
+        return _sprite(wide, long, paint)
 
-    cloud = _sprite(w, h, paint)
-    drop = _sprite(.05 * fw, .26 * fw, lambda pen, k: pen.rounded_rectangle(
-        (0, 0, .05 * fw * k - 1, .26 * fw * k - 1), .025 * fw * k, fill=(150, 195, 245, 225)))
-    rng = random.Random(s.job.key)
-    rain = [(rng.uniform(-.38, .38), rng.random(), rng.uniform(1.3, 1.8)) for _ in range(16)]
+    def splash(age: float) -> Image.Image:
+        """The little crown where a drop lands."""
+        wide, tall = .2 * fw, .12 * fw
+
+        def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+            x, y, fade = wide * k, tall * k, round(235 * (1 - age ** 2))
+            for side, reach, up in ((-1, .44, .6), (-1, .27, .9), (-1, .08, 1.0), (1, .12, .8), (1, .3, 1.0), (1, .46, .65)):
+                px, py = x / 2 + side * reach * x * age, y * .85 - up * y * 2.4 * age * (1 - age)
+                r = .05 * x * (1.3 - age)
+                pen.ellipse((px - r, py - r, px + r, py + r), fill=(205, 230, 255, fade))
+
+        return _sprite(wide, tall, paint)
+
+    # Three depths: small, pale and slow behind; large and quick in front.
+    drops = [drop(scale) for scale in (.55, .8, 1.1)]
+    crowns = [splash(q) for q in (.12, .3, .5, .7, .9)]
+    rain = [(depth, rng.uniform(-.46, .46), rng.uniform(0, 1), speed * rng.uniform(.9, 1.1), rng.uniform(-.09, .05))
+            for depth, count, speed in ((0, 16, 3.1), (1, 14, 3.9), (2, 10, 4.8)) for _ in range(count)]
+    began, reach = .5, foot + 1.25 * fh
+    beside = 1.0 if shift > 0 else -1.0                         # the bolt strikes past the face, away from a neighbour
     text, y_text = s.caption(_YELLOW), s.caption_y()
 
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
         t = i / float(s.rate)
-        cx = faces[i][0] + (1 - min(1.0, pop(i, 0, s.f(.45)))) * s.w * .5 + .05 * fw * math.sin(t * 2.6)
-        cy = faces[i][1] - foot - h / 2 + .03 * fw * math.sin(t * 3.7)
-        if t > .55:
-            for x, start, speed in rain:
-                fallen = (start + (t - .55) * speed) % 1
-                if t - .55 > fallen / speed:     # nothing hangs in the air before the rain starts
-                    put(canvas, drop, cx + x * w, cy + h * .4 + fallen * 1.9 * fh, 1 - .35 * fallen)
-        put(canvas, cloud, cx, cy, 1 + .025 * math.sin(t * 5))
+        come = 1 - (1 - min(1.0, t / .7)) ** 3                 # drifts in from the side while it gathers
+        cx = faces[i][0] + shift + (1 - come) * math.copysign(.9 * fw, shift or .5 * s.w - faces[i][0])
+        cx += .035 * fw * math.sin(t * 1.7)
+        cy = max(faces[i][1] - foot - h / 2, h / 2 + .01 * s.h) + .018 * fw * math.sin(t * 2.3)
+        base = cy + .4 * h
+        for depth, x, start, speed, uneven in rain:
+            far = speed * fw                                    # pixels a second
+            head = (cx + x * w - faces[i][0]) / (.54 * fw)
+            # On the hair when the head is below, else on past the shoulders.
+            floor = faces[i][1] - (.55 + .38 * math.sqrt(1 - head * head) + uneven) * fh if abs(head) < 1 else base + reach
+            floor = max(floor, base + (.14 + uneven) * fw)
+            period = max(.75, (floor - base) / far + .22)
+            since = t - began - start * period
+            if since < 0:
+                continue
+            age = since % period
+            y = base + age * far
+            if y < floor:
+                put(canvas, drops[depth], cx + x * w, y - drops[depth].height / 2)
+            elif abs(head) < 1 and (spray := (age - (floor - base) / far) / .22) < 1:
+                put(canvas, crowns[int(spray * 5)], cx + x * w, floor - .02 * fw)
+        lit = max((1 - (t - at) / .16 for at in (GLOOM_BOLT_S, GLOOM_BOLT_S + .2) if 0 <= t - at < .16), default=0.0)
+        if lit:
+            put(canvas, _faded(flash, min(1.0, lit * 1.6)), cx + beside * .36 * w, base + .18 * w, 1, beside * 14)
+        puffs: list[Puff] = []
+        for x, y, z, r, phase in lumps:                         # every puff circles slowly in its own time
+            swell = 1 + .07 * math.sin(t * 1.9 + phase)
+            spread = .72 + .28 * come
+            puffs.append(((x * spread + .02 * math.sin(t * 1.3 + phase)) * w, (y + .016 * math.cos(t * 1.6 + phase)) * w,
+                          (z + .03 * math.sin(t * 1.1 + 2 * phase)) * w, r * w * swell))
+        lamp = [(at - .3 * lit, colour) for at, colour in ramp]
+        put(canvas, _faded(cloud_image(puffs, size, lamp), min(1.0, t / .4)), cx, cy, .8 + .2 * come)
         if text:
             put(canvas, text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
 
@@ -943,6 +1029,14 @@ def _giant(s: _Scene) -> tuple[Keys, Draw]:
             put(canvas, letter, x + shake * math.sin(t * 90 + j), y + shake * math.cos(t * 77 + j), scale, turn)
 
     return [], draw
+
+
+def _faded(im: Image.Image, strength: float) -> Image.Image:
+    if strength >= 1:
+        return im
+    out = im.copy()
+    out.putalpha(im.getchannel("A").point(lambda a: int(a * max(0.0, strength))))
+    return out
 
 
 _DRAWERS: dict[str, Callable[[_Scene], tuple[Keys, Draw]]] = {

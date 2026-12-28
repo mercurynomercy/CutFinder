@@ -12,7 +12,16 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer, dot_row, interpolate, pop, smooth_faces, split_word
+from cutfinder.adapters.effect_clouds import cloud_image
+from cutfinder.adapters.effect_renderer import (
+    FfmpegEffectRenderer,
+    cloud_room,
+    dot_row,
+    interpolate,
+    pop,
+    smooth_faces,
+    split_word,
+)
 from cutfinder.domain.models import SubjectMask
 from cutfinder.effects.catalog import DOTS, TEMPLATES
 from cutfinder.ports.effects import EffectUnavailable, RenderJob
@@ -116,6 +125,30 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
 def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
     with pytest.raises(EffectUnavailable):
         _render(NobodyAnalyzer(), clip, template, tmp_path)
+
+
+def test_the_gloom_cloud_keeps_inside_the_frame() -> None:
+    roomy = cloud_room((960, 600, 200, 200), [], 16)
+    assert roomy == pytest.approx((460, 164, 0))                                             # full size, above the hair
+    width, foot, _ = cloud_room((960, 260, 200, 200), [], 16)
+    assert width < 460 and 260 - foot - .46 * width == pytest.approx(16)      # smaller, and its top still shows
+    with pytest.raises(EffectUnavailable):
+        cloud_room((960, 150, 200, 200), [], 16)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_the_gloom_cloud_leans_away_from_a_neighbour(side: int) -> None:
+    width, _, shift = cloud_room((960, 600, 200, 200), [(960 + side * 330, 600, 200, 200)], 16)
+    assert width < 460 and shift * side < 0
+    far = cloud_room((960, 600, 200, 200), [(960 + side * 800, 600, 200, 200)], 16)
+    assert (far[0], far[2]) == pytest.approx((460, 0))
+
+
+def test_a_cloud_is_lit_from_above_and_ends_softly() -> None:
+    cloud = np.asarray(cloud_image([(0, 0, 0, 90)], (240, 240), [(0, (0, 0, 0)), (1, (255, 255, 255))])).astype(int)
+    assert cloud[70, 120, 0] > cloud[170, 120, 0] + 60
+    assert cloud[120, 120, 3] == 255 and cloud[0, :, 3].max() == 0
+    assert ((cloud[120, :, 3] > 20) & (cloud[120, :, 3] < 235)).sum() > 8
 
 
 def test_a_giant_word_is_split_into_pieces() -> None:

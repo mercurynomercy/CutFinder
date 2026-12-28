@@ -377,6 +377,7 @@ cutfinder/
   - **摆放规则全走代码**（`effects/placement.py`）：必须整段落在一个主线镜头内、不被 cover 盖住，两处间隔 ≥ 4 秒，任意一分钟 ≤ 4 处，同一特效 40 秒内不重复。
   - **渲染**：叠加层 ProRes 4444（lane 2，在 cover 之上）；缩放和震屏是镜头自身的 `adjust-transform` 关键帧；定格是不透明叠加层，不改时间线长度，原声继续。缺人脸/人物，或 HDR 素材上需要复制画面的特效，退回「推镜+花字」。
   - **内置特效共 17 个**，贴纸和背景全部由代码绘制。眼睛冒火、鼻涕泡靠 `cover_vision marks` 的眼睛和鼻子位置定位；水壶、乌云要求头顶有空间；漩涡天空只画背景、人物处留空，所以 HDR 素材也能用；超大字只接受 1–4 个字（英文 1–4 个词），超出则退回「推镜+花字」。
+    - 云由 `adapters/effect_clouds.py` 画：一团带噪声的球算出高度图，再从上方打光。乌云（v2）在头顶空间不够时缩小、下压，并避开旁边的脸。
   - **特效库**：`effects/index.json` + `library/builtin/`（定义在 `effects/catalog.py`，每次加载刷新）+ `library/custom/`（只增不改）。内置特效不带预览，首次使用时在本机生成，所以仓库和 App 包里没有任何人的画面。
   - **特效库页面**（⌘7，`Views/Effects/EffectsView.swift` → `api/effect_routes.py`）：浏览内置和自定义特效，看使用场景、限制和预览，单独开关，在 Finder 中打开文件夹；不能编辑或删除。
     - 开关存 `effects/disabled.json`，不写进会被刷新的 `effect.json` / `index.json`，所以 App 更新后仍然有效。

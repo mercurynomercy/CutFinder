@@ -25,6 +25,7 @@ DOT_STEP_S = .16
 BUBBLE_POP_S = 2.1
 WORD_FIRST_S = .1
 WORD_LAST_S = .32
+GLOOM_BOLT_S = .95                       # it flickers a second time .2 s later
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -42,6 +43,7 @@ class Template:
     copies_picture: bool = False     # the overlay carries footage, so its colours must match
     params: Mapping[str, Any] = field(default_factory=dict)
     sfx: tuple[EffectSfx, ...] = ()
+    version: int = 1                 # goes up when the look changes, so old samples and renders are made again
 
 
 def _sfx(*items: tuple[str, float, float]) -> tuple[EffectSfx, ...]:
@@ -90,7 +92,7 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              sfx=_sfx(("Motions & Transitions/Cartoon Accent 05.caf", 0, -8), ("Mech:Tech/Steam FX 01.caf", .4, -4))),
     Template("gloom-cloud", "头顶乌云", "head", ("郁闷", "发懵", "倒霉", "没精神"), ("郁闷", "好累", "懵", "倒霉"),
              2.6, needs=("face", "headroom"), params={"color": "#6A4E9C"},
-             sfx=_sfx(("Ambience/Thunder and Lightning 1.caf", .1, -8))),
+             sfx=_sfx(("Ambience/Rain 1.caf", .3, -8), ("Ambience/Thunder and Lightning 1.caf", GLOOM_BOLT_S, -6)), version=2),
     Template("snot-bubble", "鼻涕泡", "head", ("呆住", "冷", "犯困"), ("好困", "好冷", "发呆", "睡"),
              2.4, needs=("face",), params={"color": "#9ADCF5"},
              sfx=_sfx(("People/Snore 1.caf", 0, -8), ("Misc./Balloon Pop.caf", BUBBLE_POP_S - .2, -4))),
@@ -132,7 +134,7 @@ def clean_params(template: str, raw: Mapping[str, Any]) -> dict[str, Any]:
 
 def builtin(template: Template) -> EffectDef:
     return EffectDef(
-        id=template.id, template=template.id, name=template.name, use_when=list(template.use_when),
+        id=template.id, template=template.id, version=template.version, name=template.name, use_when=list(template.use_when),
         keywords=list(template.keywords), params=dict(template.params),
     )
 
