@@ -7,7 +7,7 @@ immutable, hashable (where useful), and serialisable to JSON.
 from __future__ import annotations
 
 import datetime as _dt
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
@@ -436,6 +436,9 @@ class EffectCue(BaseModel, frozen=True):
     # of the picture height, y up. Empty = the picture itself does not move.
     keys: list[tuple[float, float, float, float]] = []
     sfx: list[EffectSfx] = []
+    # "user": asked for by name or place. It outlives its clip leaving the cut and
+    # is made again as it was, where an "auto" one would be picked anew.
+    origin: Literal["auto", "user"] = "auto"
 
 
 class SessionEffects(BaseModel, frozen=True):
@@ -444,6 +447,8 @@ class SessionEffects(BaseModel, frozen=True):
     cues: list[EffectCue] = []
     # (clip_id, in_s, out_s) already searched for funny moments.
     seen: list[tuple[int, float, float]] = []
+    # (clip_id, in_s, out_s) where the user deleted an effect: none is picked there again.
+    blocked: list[tuple[int, float, float]] = []
 
 
 class QuestionOption(BaseModel, frozen=True):

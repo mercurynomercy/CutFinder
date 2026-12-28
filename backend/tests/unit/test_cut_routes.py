@@ -212,7 +212,8 @@ def test_fcpxml_export_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> N
                         lambda self, path: {"streams": [audio if path.suffix == ".caf" else video]})
     effect = EffectClip(0, 1.0, 1.0, str(tmp_path / "fx.mov"), [], [(str(tmp_path / "hit.caf"), 0.0, -6)])
     exported: list[Any] = []
-    service = SimpleNamespace(for_export=lambda sid, plan: ([effect], ["note"]), mark_exported=exported.append)
+    service = SimpleNamespace(for_export=lambda sid, plan: ([effect], ["note"]), mark_exported=exported.append,
+                              applied=lambda sid, plan: [{"key": "k"}])
     store = MemoryCutSessionStore()
     s = store.create_session()
     store.save_plan(s.id, CutPlan(shots=[Shot(clip_id=1, roll="a", in_s=0, out_s=5, clip_path=str(tmp_path / "a.mov"))]))
@@ -224,15 +225,40 @@ def test_fcpxml_export_carries_the_effects(tmp_path: Any, monkeypatch: Any) -> N
     assert resp.status_code == 200
     assert 'lane="2"' in resp.text and 'audioRole="effects"' in resp.text
     assert exported == [[effect]]
-    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 1, "notes": ["note"]}
+    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 1, "notes": ["note"], "items": [{"key": "k"}]}
 
 
 def test_effects_are_empty_without_a_plan() -> None:
     store = MemoryCutSessionStore()
     s = store.create_session()
     client = _client(store)
-    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 0, "notes": []}
+    assert client.get(f"/api/cut/sessions/{s.id}/effects").json() == {"count": 0, "notes": [], "items": []}
     assert client.get("/api/cut/sessions/999/effects").status_code == 404
+
+
+def test_deleting_an_effect() -> None:
+    from cutfinder.api.cut_routes import _build_router
+
+    def remove(session_id: int, key: str) -> None:
+        if key != "k":
+            raise KeyError(key)
+        removed.append((session_id, key))
+
+    removed: list[tuple[int, str]] = []
+    store = MemoryCutSessionStore()
+    s = store.create_session()
+    app = FastAPI()
+    app.include_router(_build_router(
+        SimpleNamespace(cut_store=store, worker_queue=None, effects=SimpleNamespace(remove=remove))))
+    client = TestClient(app)
+    url = f"/api/cut/sessions/{s.id}/effects"
+
+    store.set_session_status(s.id, "running")
+    assert client.delete(f"{url}/k").status_code == 409 and removed == []
+    store.set_session_status(s.id, "idle")
+    assert client.delete(f"{url}/k").status_code == 200 and removed == [(s.id, "k")]
+    assert client.delete(f"{url}/other").status_code == 404
+    assert client.delete("/api/cut/sessions/999/effects/k").status_code == 404
 
 
 def test_fcpxml_export_names_every_missing_file(tmp_path: Any) -> None:

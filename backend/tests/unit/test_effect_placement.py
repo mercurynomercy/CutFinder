@@ -17,8 +17,9 @@ def _cover(at: float, length: float) -> Shot:
     return Shot(clip_id=9, roll="b", in_s=0, out_s=length, placement="cover", cover_at_s=at, clip_date="2026-09-13")
 
 
-def _cue(clip: int, at: float, dur: float = 2.0, effect: str = "punch-in") -> EffectCue:
-    return EffectCue(key=f"{clip}-{at}", effect=effect, template="punch-in", clip_id=clip, at_s=at, dur_s=dur)
+def _cue(clip: int, at: float, dur: float = 2.0, effect: str = "punch-in", origin: str = "auto") -> EffectCue:
+    return EffectCue(key=f"{clip}-{at}", effect=effect, template="punch-in", clip_id=clip, at_s=at, dur_s=dur,
+                     origin=origin)  # type: ignore[arg-type]
 
 
 def test_visible_windows_skip_covers_that_run_over_a_cut() -> None:
@@ -60,6 +61,17 @@ def test_density_is_capped_per_minute() -> None:
     starts = [p.timeline_s for p in place_effects([_a(1, 0, 200)], cues)]
     assert len(starts) >= 2 * MAX_PER_MINUTE
     assert all(sum(s <= t < s + 60 for t in starts) <= MAX_PER_MINUTE for s in starts)
+
+
+def test_the_users_effects_ignore_the_limits_but_never_overlap() -> None:
+    shots = [_a(1, 0, 60)]
+    mine = [_cue(1, at, origin="user") for at in (0, 2, 5, 8, 11, 14)]          # six a minute, side by side
+    assert len(place_effects(shots, mine)) == 6
+    # An automatic one stays next to the user's, and gives way only where they overlap.
+    placed = place_effects(shots, [_cue(1, 20), _cue(1, 40), _cue(1, 23, origin="user"), _cue(1, 41, origin="user")])
+    assert [p.cue.at_s for p in placed] == [20, 23, 41]
+    assert len(place_effects(shots, [_cue(1, 5, origin="user"), _cue(1, 6, origin="user")])) == 1
+    assert place_effects(shots, [_cue(1, 59, origin="user")]) == []             # still has to fit the shot
 
 
 def test_fit_beat_moves_a_little_but_not_away_from_the_moment() -> None:

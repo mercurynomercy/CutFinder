@@ -7,6 +7,9 @@ The model only proposes moments; what is legal is decided here:
 * effects do not overlap: :data:`MIN_GAP_S` stays free between two;
 * at most :data:`MAX_PER_MINUTE` start within any minute, and the same effect
   does not come back within :data:`REPEAT_S`.
+
+The last rule is for effects picked automatically. One the user asked for only
+has to fit its shot and overlap nothing, and it goes before the others.
 """
 
 from __future__ import annotations
@@ -72,10 +75,10 @@ def visible_windows(shots: list[Shot]) -> list[Window]:
 
 
 def place_effects(shots: list[Shot], cues: Iterable[EffectCue]) -> list[PlacedEffect]:
-    """The *cues* that fit *shots*, in timeline order. Earlier cues win a conflict."""
+    """The *cues* that fit *shots*, in timeline order. The user's win a conflict, then earlier ones."""
     windows = visible_windows(shots)
     placed: list[PlacedEffect] = []
-    for cue in cues:
+    for cue in sorted(cues, key=lambda c: c.origin != "user"):
         window = next(
             (w for w in windows if w.clip_id == cue.clip_id
              and w.start_s - _EDGE_S <= cue.at_s and cue.at_s + cue.dur_s <= w.end_s + _EDGE_S),
@@ -84,10 +87,13 @@ def place_effects(shots: list[Shot], cues: Iterable[EffectCue]) -> list[PlacedEf
         if window is None:
             continue
         at = window.offset_s + max(0.0, cue.at_s - window.start_s)
-        if any(at < p.timeline_s + p.cue.dur_s + MIN_GAP_S and p.timeline_s < at + cue.dur_s + MIN_GAP_S
-               or (p.cue.effect == cue.effect and abs(p.timeline_s - at) < REPEAT_S) for p in placed):
+        if any(at < p.timeline_s + p.cue.dur_s and p.timeline_s < at + cue.dur_s for p in placed):
             continue
-        starts = sorted([*(p.timeline_s for p in placed), at])
+        auto = [p for p in placed if p.cue.origin == cue.origin == "auto"]
+        if any(at < p.timeline_s + p.cue.dur_s + MIN_GAP_S and p.timeline_s < at + cue.dur_s + MIN_GAP_S
+               or (p.cue.effect == cue.effect and abs(p.timeline_s - at) < REPEAT_S) for p in auto):
+            continue
+        starts = sorted([*(p.timeline_s for p in auto), at])
         if any(b - a < 60 for a, b in zip(starts, starts[MAX_PER_MINUTE:])):
             continue
         placed.append(PlacedEffect(cue, window.shot, at))

@@ -12,6 +12,9 @@ and only lines never looked at before go to the model.
 An effect the user switched off is not offered to the model, and moments that
 already carry it stay stored but are neither placed nor exported, so switching
 it on again brings them back.
+
+What the user decides outlives all that: an effect they asked for stays as it
+is, and where they deleted one none is picked again.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import logging
 import math
 import tempfile
 import threading
+from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -31,10 +35,10 @@ from typing import Any
 
 from ..cutplan.fcpxml import EffectClip
 from ..cutplan.prompts import message
-from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, SessionEffects, Shot
+from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, Shot
 from ..effects.catalog import FALLBACK, TEMPLATES, builtin, variant
 from ..effects.library import EffectLibrary, read_json, write_json
-from ..effects.placement import Window, fit_beat, place_effects, visible_windows
+from ..effects.placement import PlacedEffect, Window, fit_beat, place_effects, visible_windows
 from ..ports.cutplan import CutSessionStore, FootageRetriever
 from ..ports.effects import EffectPicker, EffectRenderer, EffectUnavailable, Line, Moment, NewEffect, RenderJob
 
@@ -54,6 +58,10 @@ _MARK = "cutfinder"      # only files recorded with it are ever cleaned up
 class _Pick:
     cue: EffectCue
     line: str
+
+
+def _overlaps(cue: EffectCue, spans: list[tuple[int, float, float]]) -> bool:
+    return any(c == cue.clip_id and cue.at_s < b and a < cue.at_s + cue.dur_s for c, a, b in spans)
 
 
 def _file(detail: ClipDetail | None) -> Path | None:
@@ -100,6 +108,8 @@ class EffectsService:
         self._lang = ui_language
         self._sounds_dir = sounds_dir
         self._record_lock = threading.Lock()  # an export may run while a turn renders
+        # One per session: a turn reads its effects first and saves them last.
+        self._session_locks: defaultdict[int, threading.RLock] = defaultdict(threading.RLock)
 
     @property
     def library(self) -> EffectLibrary:
@@ -129,7 +139,8 @@ class EffectsService:
         if not self._enabled or not plan.shots:
             return
         try:
-            self._update(session_id, plan, on_step)
+            with self._session_locks[session_id]:
+                self._update(session_id, plan, on_step)
         except Exception as exc:  # noqa: BLE001
             logger.exception("Effects failed for session #%s", session_id)
             on_step(message("effects_failed", self._lang, reason=str(exc)[:200]), True)
@@ -137,14 +148,15 @@ class EffectsService:
     def _update(self, session_id: int, plan: CutPlan, on_step: Callable[[str, bool], None]) -> None:
         stored = self._store.get_effects(session_id)
         in_plan = {s.clip_id for s in plan.shots}
-        kept = [c for c in stored.cues if c.clip_id in in_plan and Path(c.overlay).is_file()]
+        cues = [self._made_again(plan.shots, c) for c in stored.cues]
+        kept = [c for c in cues if c.origin == "user" or c.clip_id in in_plan and Path(c.overlay).is_file()]
         # An overlay deleted by hand is made again: its line counts as new.
-        gone = [c for c in stored.cues if c not in kept]
+        gone = [c for c in cues if c not in kept]
         seen = [s for s in stored.seen if s[0] in in_plan
                 and not any(c.clip_id == s[0] and s[1] <= c.at_s + c.dur_s and c.at_s <= s[2] for c in gone)]
         library = self._enabled_effects()
         # With every effect switched off nothing is picked, and the lines stay new for later.
-        lines = self._new_lines(plan.shots, seen) if library else []
+        lines = self._new_lines(plan.shots, seen, stored.blocked) if library else []
         if lines:
             on_step(message("effects_picking", self._lang), True)
             proposed: list[_Pick] = []
@@ -152,11 +164,12 @@ class EffectsService:
                 chunk = lines[start:start + _LINES_PER_CALL]
                 moments, new = self._picker.pick([line for line, _ in chunk], library)
                 library = self._with_new(library, new, moments)
-                proposed += self._to_picks(chunk, moments, new, library)
+                proposed += [p for p in self._to_picks(chunk, moments, new, library)
+                             if not _overlaps(p.cue, stored.blocked)]
             chosen = self._choose(plan.shots, self._switched_on(kept), proposed, library)
             kept += self._render_all(plan.shots, chosen, on_step)
             seen += [(line.clip_id, line.start_s, line.end_s) for line, _ in lines]
-        self._store.save_effects(session_id, SessionEffects(cues=kept, seen=seen))
+        self._store.save_effects(session_id, stored.model_copy(update={"cues": kept, "seen": seen}))
         self.clean_up()
         if not lines:
             return
@@ -168,8 +181,37 @@ class EffectsService:
         )
         on_step(message("effects_done", self._lang, n=len(placed)) + ("\n" + summary if summary else ""), True)
 
-    def _new_lines(self, shots: list[Shot], seen: list[tuple[int, float, float]]) -> list[tuple[Line, Window]]:
-        """What is said (or shown) in the visible parts of the cut and was not looked at before."""
+    def _made_again(self, shots: list[Shot], cue: EffectCue) -> EffectCue:
+        """The user's *cue* with its overlay rendered anew if the file is gone; others are left alone."""
+        if (cue.origin != "user" or Path(cue.overlay).is_file()
+                or not any(s.clip_id == cue.clip_id and s.clip_path and Path(s.clip_path).is_file() for s in shots)):
+            return cue
+        effect = next((e for e in self._effects.load() if e.id == cue.effect), None)
+        if effect is None:
+            return cue
+        try:
+            made = self._render(cue, effect, self._clip_path(shots, cue), self._folder(shots, cue),
+                                self._scene(_Pick(cue, self._said(cue))))
+        except EffectUnavailable as exc:
+            logger.warning("Could not make effect %s at %.1fs again: %s", cue.effect, cue.at_s, exc)
+            return cue
+        if made is None:
+            return cue
+        with self._record_lock:
+            self._record(made)
+        return made
+
+    def _said(self, cue: EffectCue) -> str:
+        """The words spoken where *cue* starts."""
+        detail = self._retriever.get_clip_detail(cue.clip_id)
+        return next((s.text for s in (detail.segments if detail else []) if s.end_s > cue.at_s), "")
+
+    def _new_lines(self, shots: list[Shot], seen: list[tuple[int, float, float]],
+                   blocked: list[tuple[int, float, float]]) -> list[tuple[Line, Window]]:
+        """What is said (or shown) in the visible parts of the cut and was not looked at before.
+
+        A line the user deleted an effect from is left out as well.
+        """
         out: list[tuple[Line, Window]] = []
         for window in visible_windows(shots):
             shot = shots[window.shot]
@@ -184,7 +226,7 @@ class EffectsService:
                 visible = min(line.end_s, window.end_s) - max(line.start_s, window.start_s)
                 if line.text.strip() and visible >= min(_MIN_VISIBLE_S, line.end_s - line.start_s) and not any(
                     c == line.clip_id and a <= line.start_s + .05 and line.end_s <= b + .05 for c, a, b in seen
-                ):
+                ) and not any(c == line.clip_id and a < line.end_s and line.start_s < b for c, a, b in blocked):
                     out.append((line, window))
         return out
 
@@ -237,6 +279,8 @@ class EffectsService:
     def _choose(self, shots: list[Shot], kept: list[EffectCue], proposed: list[_Pick],
                 library: list[EffectDef]) -> list[_Pick]:
         """The picks that fit next to *kept*, best first, after the vision model has seen them."""
+        # Automatic picks keep their distance from the user's effects too.
+        kept = [c.model_copy(update={"origin": "auto"}) for c in kept]
         proposed = sorted(proposed, key=lambda p: -p.cue.score)
         placed = {id(p.cue) for p in place_effects(shots, [*kept, *(p.cue for p in proposed)])}
         picks = [p for p in proposed if id(p.cue) in placed]
@@ -295,7 +339,11 @@ class EffectsService:
 
     def _render(self, cue: EffectCue, effect: EffectDef, clip: Path, folder: Path,
                 scene: tuple[Path, float] | None = None) -> EffectCue | None:
-        """The cue with its overlay, reused when it was made before; ``None`` when it cannot be made."""
+        """The cue with its overlay, reused when it was made before; ``None`` when it cannot be made.
+
+        An effect the user asked for is never replaced by the plain one: that raises
+        :class:`EffectUnavailable`.
+        """
         stat = clip.stat()
         look = [_RENDER_VERSION, effect.template, effect.version, effect.params, cue.text, str(clip), stat.st_size,
                 int(stat.st_mtime), cue.at_s, cue.dur_s]
@@ -311,6 +359,8 @@ class EffectsService:
                 RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene))
         except EffectUnavailable as exc:
             logger.info("Effect %s does not work at %.1fs of %s: %s", effect.id, cue.at_s, clip.name, exc)
+            if cue.origin == "user":
+                raise
             if effect.template == FALLBACK or not cue.text or FALLBACK in self._effects.disabled():
                 return None
             plain = builtin(TEMPLATES[FALLBACK])
@@ -432,15 +482,57 @@ class EffectsService:
                 except OSError:  # something else lives here
                     pass
 
+    # ── what the cut carries ─────────────────────────────────────
+
+    def _placed(self, session_id: int, plan: CutPlan) -> list[PlacedEffect]:
+        """The session's effects on *plan*'s timeline, overlay file or not."""
+        if not self._enabled:
+            return []
+        return place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues))
+
+    def applied(self, session_id: int, plan: CutPlan) -> list[dict[str, Any]]:
+        """The effects an export would carry, in timeline order, for the shot list."""
+        library = {e.effect.id: e for e in self._effects.entries()}
+        out = []
+        for placed in self._placed(session_id, plan):
+            cue, entry = placed.cue, library.get(placed.cue.effect)
+            overlay = Path(cue.overlay)
+            if not overlay.is_file():
+                continue
+            preview = overlay.parent.parent / "previews" / f"{cue.key}.mp4"
+            out.append({
+                "key": cue.key, "shot": placed.shot + 1, "effect": cue.effect,
+                "name": entry.effect.name if entry else cue.effect, "source": entry.source if entry else "custom",
+                "timeline_s": round(placed.timeline_s, 3), "duration_s": cue.dur_s,
+                "text": cue.text if TEMPLATES[cue.template].captioned else "", "origin": cue.origin,
+                "preview": str(preview) if preview.is_file() else None,
+            })
+        return out
+
+    def remove(self, session_id: int, key: str) -> None:
+        """Delete one effect for good; ``KeyError`` when the session has none with this *key*.
+
+        Its render stays on disk until the next turn cleans up: another session
+        may be rendering right now, and its new files are in no store yet.
+        """
+        with self._session_locks[session_id]:
+            stored = self._store.get_effects(session_id)
+            cue = next((c for c in stored.cues if c.key == key), None)
+            if cue is None:
+                raise KeyError(key)
+            span = (cue.clip_id, cue.at_s, cue.at_s + cue.dur_s)
+            # An automatic effect this one kept off the timeline must not take its place.
+            cues = [c for c in stored.cues if c.key != key and (c.origin == "user" or not _overlaps(c, [span]))]
+            self._store.save_effects(session_id, stored.model_copy(
+                update={"cues": cues, "blocked": [*stored.blocked, span]}))
+
     # ── export ───────────────────────────────────────────────────
 
     def for_export(self, session_id: int, plan: CutPlan) -> tuple[list[EffectClip], list[str]]:
         """The effects that go into the project, and notes about what had to be left out."""
-        if not self._enabled:
-            return [], []
         clips: list[EffectClip] = []
         lost, silent = 0, set()
-        for placed in place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues)):
+        for placed in self._placed(session_id, plan):
             cue = placed.cue
             if not Path(cue.overlay).is_file():
                 lost += 1

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
-from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectDef, Segment, Shot
+from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectDef, Segment, SessionEffects, Shot
 from cutfinder.effects.catalog import variant
 from cutfinder.effects.library import EffectLibrary
 from cutfinder.pipeline.effects_service import EffectsService
@@ -258,6 +259,91 @@ def test_with_everything_switched_off_the_lines_stay_new(tmp_path: Path) -> None
     s.service.library.set_enabled("punch-in", True)
     s.update(s.shot(2, 0, 10))
     assert len(s.renderer.jobs) == 1
+
+
+# ── what the user decides ────────────────────────────────────────
+
+
+def _mine(s: Setup, n: int = 0) -> str:
+    """Turn the *n*-th stored effect into one the user asked for; returns its key."""
+    stored = s.store.get_effects(s.sid)
+    cues = [c.model_copy(update={"origin": "user"}) if i == n else c for i, c in enumerate(stored.cues)]
+    s.store.save_effects(s.sid, stored.model_copy(update={"cues": cues}))
+    return cues[n].key
+
+
+def test_effects_stored_before_these_fields_still_load() -> None:
+    old = {"cues": [{"key": "k", "effect": "punch-in", "template": "punch-in", "clip_id": 1, "at_s": 1, "dur_s": 1}], "seen": []}
+    loaded = SessionEffects(**old)  # type: ignore[arg-type]
+    assert loaded.cues[0].origin == "auto" and loaded.blocked == []
+
+
+def test_the_shot_list_shows_what_the_export_carries(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in", "caption-haha"]))
+    plan = s.update(s.shot(2, 5.5, 10), s.shot(1, 0, 60))
+    items = s.service.applied(s.sid, plan)
+    assert [(i["shot"], i["name"], i["timeline_s"], i["text"]) for i in items] == [
+        (2, "突然推镜+花字", 9.5, "花字"), (2, "满屏哈哈哈", 44.5, "")]
+    assert len(items) == len(s.service.for_export(s.sid, plan)[0]) and Path(items[0]["preview"]).is_file()
+    Path(s.store.get_effects(s.sid).cues[0].overlay).unlink()
+    assert len(s.service.applied(s.sid, plan)) == len(s.service.for_export(s.sid, plan)[0]) == 1
+
+
+def test_a_deleted_effect_never_comes_back_by_itself(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in", "screen-shake"]))
+    plan = s.update(s.shot(1, 0, 60))
+    s.service.remove(s.sid, s.service.applied(s.sid, plan)[0]["key"])
+    assert [c.at_s for c in s.service.for_export(s.sid, plan)[0]] == [40]
+
+    s.update(s.shot(2, 0, 10))                       # the clip leaves the cut, and what was seen of it is forgotten
+    plan = s.update(s.shot(1, 0, 60), s.shot(2, 0, 10))
+    assert s.picker.asked[-1] == ["好好笑啊"]
+    assert 5 not in [c.at_s for c in s.service.for_export(s.sid, plan)[0]]
+    with pytest.raises(KeyError):
+        s.service.remove(s.sid, "nope")
+
+
+def test_the_users_effect_survives_its_clip_leaving_the_cut(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["screen-shake"]))
+    s.update(s.shot(1, 0, 20), s.shot(2, 0, 10))
+    key = _mine(s)
+    plan = s.update(s.shot(2, 0, 10))
+    assert key not in [i["key"] for i in s.service.applied(s.sid, plan)]
+    plan = s.update(s.shot(1, 0, 20), s.shot(2, 0, 10))
+    assert key in [i["key"] for i in s.service.applied(s.sid, plan)]
+
+
+def test_the_users_effect_is_made_again_as_it_was(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["screen-shake"]))
+    plan = s.update(s.shot(2, 0, 10))
+    key = _mine(s)
+    Path(s.store.get_effects(s.sid).cues[0].overlay).unlink()
+    s.picker.effects = ["punch-in"]
+    s.renderer.unavailable = {"screen-shake"}        # not replaced by the plain one, and not forgotten
+    s.update(s.shot(2, 0, 10))
+    assert s.service.applied(s.sid, plan) == [] and s.store.get_effects(s.sid).cues[0].effect == "screen-shake"
+    s.renderer.unavailable = set()
+    s.update(s.shot(2, 0, 10))
+    assert [(i["key"], i["effect"]) for i in s.service.applied(s.sid, plan)] == [(key, "screen-shake")]
+    assert len(s.picker.asked) == 1
+
+
+def test_deleting_waits_for_a_turn_that_is_saving(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["punch-in", "screen-shake"]))
+    s.update(s.shot(1, 0, 60))
+    key = s.store.get_effects(s.sid).cues[0].key
+    deleting = threading.Thread(target=s.service.remove, args=(s.sid, key))
+    pick = s.picker.pick
+
+    def pick_while_deleting(*args: Any) -> Any:
+        deleting.start()
+        deleting.join(.05)
+        return pick(*args)
+
+    s.picker.pick = pick_while_deleting  # type: ignore[method-assign]
+    s.update(s.shot(1, 0, 60), s.shot(2, 0, 10))
+    deleting.join()
+    assert key not in [c.key for c in s.store.get_effects(s.sid).cues]
 
 
 # ── previews on demand ───────────────────────────────────────────

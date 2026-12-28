@@ -178,14 +178,33 @@ def _build_router(ctx: Any) -> Any:
 
     @router.get("/sessions/{session_id}/effects")
     async def get_effects(session_id: int) -> dict[str, Any]:
-        """How many effects the export carries, and what it has to leave out."""
+        """The effects the export carries, and notes about what it has to leave out."""
         store = _store()
         if store.get_session(session_id) is None:
             raise HTTPException(status_code=404, detail="Session not found")
         plan = store.get_latest_plan(session_id)
         service = getattr(ctx, "effects", None)
-        effects, notes = service.for_export(session_id, plan) if service is not None and plan is not None else ([], [])
-        return {"count": len(effects), "notes": notes}
+        if service is None or plan is None:
+            return {"count": 0, "notes": [], "items": []}
+        effects, notes = service.for_export(session_id, plan)
+        return {"count": len(effects), "notes": notes, "items": service.applied(session_id, plan)}
+
+    @router.delete("/sessions/{session_id}/effects/{key}")
+    def delete_effect(session_id: int, key: str) -> dict[str, Any]:
+        """Delete one effect; none is picked for that moment again."""
+        session = _store().get_session(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        if session.status == "running":
+            raise HTTPException(status_code=409, detail="The rough cut is still being generated")
+        service = getattr(ctx, "effects", None)
+        if service is None:
+            raise HTTPException(status_code=503, detail="Effects not available")
+        try:
+            service.remove(session_id, key)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Effect not found") from exc
+        return {"status": "ok", "key": key}
 
     return router
 
