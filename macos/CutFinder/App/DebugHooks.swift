@@ -5,12 +5,13 @@ import AppKit
 /// `~/Library/Application Support/CutFinder/debug-cmd.txt`; the app polls,
 /// runs, and deletes the file. The app renders its own window for `snapshot`,
 /// so no Screen Recording permission is needed.
-///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..6 | select:<clipID> | deselect
+///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..7 | select:<clipID> | deselect
 ///   search:<text> | roll:a|b|photo|all | settings | cutsettings
 ///   winsize:<w>x<h> (main window content size, e.g. 1440x900) | cutsession:<id>
 ///   cuttrace:<turn> | cutphase:<turn>/<phase id> | cutnotes:on|off | cutsessions:on|off
 ///   subvideo:<path> | subout:<dir> | subexport
 ///   covervideo:<path> | covertitle:<main> | coversubtitle:<sub> | covercount:<n> | covergen | coverexport:<dir>
+///   effectplay:<id> | effectpreview:<id>
 enum DebugHooks {
     private static var installed = false
 
@@ -59,6 +60,8 @@ enum DebugHooks {
         case "covercount": if let n = Int(arg) { app.covers.count = n }
         case "covergen": Task { await app.covers.generate(app.api) }
         case "coverexport": Task { await app.covers.export(app.api, to: arg, indexes: nil) }
+        case "effectplay": app.effects.playing = arg
+        case "effectpreview": Task { await app.effects.makePreview(arg, app.api) }
         default: break
         }
     }

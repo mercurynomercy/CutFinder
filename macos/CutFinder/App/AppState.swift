@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 enum NavTab: Int, CaseIterable, Identifiable {
-    case library = 1, jobs, cutplan, subtitles, logs, covers
+    case library = 1, jobs, cutplan, subtitles, logs, covers, effects
     var id: Int { rawValue }
 
     var title: String {
@@ -14,6 +14,7 @@ enum NavTab: Int, CaseIterable, Identifiable {
         case .subtitles: String(localized: "字幕导出")
         case .logs: String(localized: "后端日志")
         case .covers: String(localized: "封面生成")
+        case .effects: String(localized: "特效库")
         }
     }
 
@@ -25,6 +26,7 @@ enum NavTab: Int, CaseIterable, Identifiable {
         case .subtitles: "captions.bubble"
         case .logs: "text.alignleft"
         case .covers: "photo.on.rectangle.angled"
+        case .effects: "wand.and.stars"
         }
     }
 }
@@ -58,6 +60,7 @@ final class AppState {
     var showCutSettings = false
     let subtitles = SubtitlesModel()
     let covers = CoversModel()
+    let effects = EffectsModel()
     var toast: AppNotification? {
         didSet {
             guard let t = toast else { return }
