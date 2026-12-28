@@ -542,7 +542,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "effect_preview_no_clips": ("预览要用你自己的素材来做，素材库里还没有可用的视频。",
                                 "Previews are made from your own footage, and this library has no usable video yet."),
     "effect_preview_no_fit": ("试了 {n} 条素材，画面都不符合这个特效的限制，暂时做不了预览。",
-                              "None of the {n} clips tried meets this effect's limits, so a preview can't be made yet."),
+                              "No preview yet: none of the clips tried ({n}) meets this effect's limits."),
     "effect_preview_failed": ("制作预览时出错：{reason}", "Making the preview failed: {reason}"),
     # agent loop (per-day)
     "accepted_text_shotlist": (
