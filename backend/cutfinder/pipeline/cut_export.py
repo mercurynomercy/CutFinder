@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 from pathlib import Path
 
 from ..adapters.ffmpeg_probe import FfmpegProbe
@@ -60,7 +61,10 @@ class CutExporter:
             except FcpError as exc:
                 raise ExportError(409, str(exc)) from exc
         self._store.set_target(session_id, target.model_copy(update={"project": name}))
-        return SentCut(name, len(effects), notes, lost(project, arrived.project) if arrived is not None else [])
+        sent = open_project(document, target.event, name)
+        # Final Cut Pro moves connected clips by up to a frame when it first reads a cut.
+        missing = lost(sent, arrived, Fraction(1)) if sent is not None and arrived is not None else []
+        return SentCut(name, len(effects), notes, missing)
 
     def _build(self, session_id: int, event: str) -> tuple[str, list[EffectClip], list[str]]:
         session = self._store.get_session(session_id)

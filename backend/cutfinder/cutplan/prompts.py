@@ -550,7 +550,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "fcp_sending": ("正在发送到 Final Cut Pro…", "Sending it to Final Cut Pro…"),
     "fcp_sent": ("粗剪已送进 Final Cut Pro：事件“{event}”里的新项目“{project}”，双击它打开。",
                  "The rough cut is in Final Cut Pro: the new project “{project}” in the event “{event}”. Double-click it to open."),
-    "fcp_lost": ("Final Cut Pro 导入后少了这些内容，请检查：{names}", "Final Cut Pro did not take these over, please check: {names}"),
+    "fcp_lost": ("Final Cut Pro 导入后这些内容少了或移了位，请检查：{names}", "Final Cut Pro left these out or moved them, please check: {names}"),
     # the assistant
     "assist_reading": ("正在读取 Final Cut Pro 里的最新版本…", "Reading the latest version from Final Cut Pro…"),
     "assist_looking": ("正在看 {start}–{end} 的画面和台词…", "Looking at the picture and lines from {start} to {end}…"),

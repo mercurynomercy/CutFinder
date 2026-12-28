@@ -108,9 +108,10 @@ def test_version_names() -> None:
 
 
 def test_what_did_not_arrive_is_named() -> None:
-    sent = ET.fromstring('<project><title name="甲"/><filter-video name="插件"/><filter-video name="LUT"/><gap/></project>')
-    arrived = ET.fromstring('<project><gap/><gap/><title name="甲"/><filter-video name="LUT"/></project>')
-    assert lost(sent, arrived) == ["插件"] and lost(sent, sent) == []
+    fade = f'<transition name="叠化" offset="{t(590 * F)}" duration="{t(20 * F)}"/>'
+    sent = sample(XML.replace("<ref-clip ref", fade + "<ref-clip ref"))
+    arrived = sample(XML.replace('<filter-video ref="r8" name="Color Correction">', '<filter-video ref="r8" name="别的">'))
+    assert lost(sent, arrived) == ["Color Correction", "transition"] and lost(sent, sent) == []
 
 
 @pytest.mark.skipif(not _DTD.exists(), reason="needs Final Cut Pro's FCPXML DTD")
