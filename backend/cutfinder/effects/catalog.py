@@ -18,10 +18,11 @@ from typing import Any
 from ..domain.models import EffectDef, EffectSfx
 
 MAX_TEXT = 12
-# "。。。。。。": the head is one of the six dots, the others pop up one after another.
-DOTS = 5
+# "……": six small copies of the person's own head, one after another.
+DOTS = 6
 DOT_FIRST_S = .04
-DOT_STEP_S = .16
+DOT_STEP_S = .14
+SWEAT_S = .15
 BUBBLE_POP_S = 2.1
 WORD_FIRST_S = .1
 WORD_LAST_S = .32
@@ -85,8 +86,11 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              1.6, "end", ("face",), copies_picture=True, params={"color": "#FFE228"},
              sfx=_sfx(("Mech:Tech/Camera 1.caf", 0, -4))),
     Template("speechless-dots", "无语六个点", "head", ("无语", "尴尬", "冷场", "被噎住"), ("无语", "尴尬", "算了", "……"),
-             2.2, "end", ("face",), captioned=False, params={"color": "#3A3632"},
-             sfx=_sfx(*(("Mech:Tech/Click Off FX.caf", DOT_FIRST_S + i * DOT_STEP_S, -4) for i in range(DOTS)))),
+             2.4, "end", ("face", "person_mask"), captioned=False, copies_picture=True, params={"color": "#9CCBFF"},
+             sfx=_sfx(*(("Mech:Tech/Click Off FX.caf", DOT_FIRST_S + i * DOT_STEP_S, -4) for i in range(DOTS))), version=2),
+    Template("sweat-drop", "无语大汗滴", "head", ("无语", "无奈", "心虚", "头大"), ("头大", "汗", "无语", "服了"),
+             2.6, "end", ("face",), captioned=False, params={"color": "#2FA8F5"},
+             sfx=_sfx(("Work:Home/Bathtub Drip.caf", SWEAT_S - .1, 2))),
     Template("fire-eyes", "气到冒火", "head", ("生气", "愤怒", "斗志"), ("气死", "生气", "火大", "拼了"),
              2.2, needs=("face",), params={"color": "#F2461D"},
              sfx=_sfx(("Weapons/Flame Thrower.caf", 0, -8)), version=2),
@@ -150,7 +154,8 @@ LOOKS: dict[str, str] = {
     "screen-shake": "整个画面剧烈抖动，没有贴图",
     "speed-lines": "四周向中心聚拢的黑白漫画集中线、速度线",
     "freeze-frame": "整个画面外围一圈白色相框边，像一张定格的照片，加花字",
-    "speechless-dots": "头两边排开六个黑色大圆点，像省略号",
+    "speechless-dots": "人物自己的头缩成六个描边小贴纸，头两边各三个，排成一排像省略号",
+    "sweat-drop": "额角挂着一大滴蓝色汗珠，没有别的图案",
     "fire-eyes": "头发上方烧着一圈逼真的火焰，或者两只耳朵往外喷火",
     "kettle-steam": "头顶有一个生气表情的卡通水壶在冒蒸汽",
     "gloom-cloud": "头顶一团紫黑色乌云，下雨并打闪电",

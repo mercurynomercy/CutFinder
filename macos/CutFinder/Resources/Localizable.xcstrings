@@ -4272,6 +4272,17 @@
         }
       }
     },
+    "无语大汗滴": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speechless sweat drop"
+          }
+        }
+      }
+    },
     "气到冒火": {
       "extractionState": "manual",
       "localizations": {
