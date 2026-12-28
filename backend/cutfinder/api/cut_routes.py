@@ -8,12 +8,15 @@ service + director, reached via the worker queue.
 from __future__ import annotations
 
 import json as _json
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import Request, Response  # module-level: FastAPI resolves annotations via globalns
 from fastapi.concurrency import run_in_threadpool
+
+from cutfinder.cutplan.fcpxml import EffectClip
 
 
 def _build_router(ctx: Any) -> Any:
@@ -166,19 +169,34 @@ def _build_router(ctx: Any) -> Any:
             raise HTTPException(status_code=404, detail="No shot list to export yet")
         stamp = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
         project = f"{session.title or '粗剪'} {stamp}"
-        xml = await run_in_threadpool(_export_fcpxml, plan, project)
+        service = getattr(ctx, "effects", None)
+        effects = service.for_export(session_id, plan)[0] if service is not None else []
+        xml = await run_in_threadpool(_export_fcpxml, plan, project, effects)
+        if service is not None and effects:
+            await run_in_threadpool(service.mark_exported, effects)
         return Response(content=xml, media_type="application/xml")
+
+    @router.get("/sessions/{session_id}/effects")
+    async def get_effects(session_id: int) -> dict[str, Any]:
+        """How many effects the export carries, and what it has to leave out."""
+        store = _store()
+        if store.get_session(session_id) is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        plan = store.get_latest_plan(session_id)
+        service = getattr(ctx, "effects", None)
+        effects, notes = service.for_export(session_id, plan) if service is not None and plan is not None else ([], [])
+        return {"count": len(effects), "notes": notes}
 
     return router
 
 
-def _export_fcpxml(plan: Any, project_name: str) -> str:
-    """Probe every file the plan references (read-only) and render the FCPXML."""
+def _export_fcpxml(plan: Any, project_name: str, effects: Sequence[EffectClip] = ()) -> str:
+    """Probe every file the plan and its *effects* reference (read-only) and render the FCPXML."""
     from fastapi import HTTPException
 
     from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
     from cutfinder.adapters.pillow_image import image_size
-    from cutfinder.cutplan.fcpxml import MediaInfo, build_fcpxml, parse_probe
+    from cutfinder.cutplan.fcpxml import AudioInfo, MediaInfo, build_fcpxml, parse_audio_probe, parse_probe
 
     missing = sorted({
         s.clip_path or f"clip #{s.clip_id}"
@@ -201,7 +219,17 @@ def _export_fcpxml(plan: Any, project_name: str) -> str:
                 media[path] = parse_probe(probe.probe_json(Path(path)))
         except Exception as exc:  # noqa: BLE001 — name the file that can't be read
             raise HTTPException(status_code=422, detail=f"无法读取素材信息：{path}（{exc}）") from exc
-    return build_fcpxml(plan, media, project_name)
+    sounds: dict[str, AudioInfo] = {}
+    try:
+        for effect in effects:
+            path = effect.overlay
+            media[path] = parse_probe(probe.probe_json(Path(path)))
+            for path, _, _ in effect.sounds:
+                if path not in sounds:
+                    sounds[path] = parse_audio_probe(probe.probe_json(Path(path)))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail=f"无法读取特效文件：{path}（{exc}）") from exc
+    return build_fcpxml(plan, media, project_name, effects, sounds)
 
 
 __all__: list[str] = []

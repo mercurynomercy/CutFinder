@@ -20,6 +20,7 @@ from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
 from ..domain.models import ChatMessage, CutEvent, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
+from .effects_service import EffectsService
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,14 @@ class CutPlanService:
         retriever: Any | None = None,
         llm: LLMAgentClient | None = None,
         ui_language: str = "zh",
+        effects: EffectsService | None = None,
     ) -> None:
         self._store = store
         self._director = director
         self._retriever = retriever
         self._llm = llm
         self._ui_language = ui_language
+        self._effects = effects
         # Per session, messages already queued when a turn paused on a question:
         # they were not written as its answer, so they run after the answer.
         self._held: dict[int, list[str]] = {}
@@ -200,9 +203,23 @@ class CutPlanService:
         )
         if result.plan is not None:
             self._store.save_plan(session_id, result.plan)
+        self._add_effects(session_id)
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return result
+
+    def _add_effects(self, session_id: int) -> None:
+        """Runs on every finished turn: unchanged shots cost no model call."""
+        plan = self._store.get_latest_plan(session_id) if self._effects is not None else None
+        if self._effects is None or plan is None:
+            return
+
+        def on_step(text: str, lasting: bool) -> None:
+            self._store.set_session_progress(session_id, text.splitlines()[0])
+            if lasting:
+                self._store.append_event(session_id, CutEvent(kind="step", text=text))
+
+        self._effects.update(session_id, plan, on_step)
 
     def _resume(self, session: CutSession, user_text: str) -> CutDirectorResult:
         """Continue a paused turn: pre-flight re-enters ``handle`` fresh; a

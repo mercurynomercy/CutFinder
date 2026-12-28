@@ -60,6 +60,7 @@ class LibraryContext:
         self.orchestrator: Any = None
         self.worker_queue: Any = None
         self.cut_store: Any = None  # rough-cut director sessions (§3.15)
+        self.effects: Any = None  # comic effects of the rough cuts
 
     @property
     def thumbnail_root(self) -> Optional[str]:
@@ -247,12 +248,16 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     # Shares the catalog connection; reads the catalog read-only via the
     # retriever, and may live-inspect B-roll frames via the vision model.
     from cutfinder.adapters.broll_inspector import CatalogBrollInspector
+    from cutfinder.adapters.effect_renderer import FfmpegEffectRenderer
     from cutfinder.adapters.openai_agent import OpenAIAgentClient
+    from cutfinder.adapters.openai_effects import LLMEffectPicker
     from cutfinder.adapters.sqlite_cutplan import SqliteCutSessionStore
     from cutfinder.adapters.sqlite_footage import CatalogFootageRetriever
     from cutfinder.cutplan.director import CutDirector
     from cutfinder.cutplan.prompts import message as cut_message
+    from cutfinder.effects.library import EffectLibrary
     from cutfinder.pipeline.cutplan_service import CutPlanService
+    from cutfinder.pipeline.effects_service import EffectsService
 
     cut_store = SqliteCutSessionStore(conn)
     # Clear any rough-cut sessions left 'running' by a process that died mid-turn
@@ -280,9 +285,24 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         staged_token_budget=prefs.cut_staged_token_budget,
         ui_language=prefs.ui_language,
     )
+    # Comic effects: definitions live with the app, renders next to the footage.
+    effects = EffectsService(
+        cut_store,
+        cut_retriever,
+        EffectLibrary(Path.home() / "Library" / "Application Support" / "CutFinder" / "effects"),
+        LLMEffectPicker(
+            OpenAIAgentClient(config),
+            OpenAIAgentClient(config, model=config.env.VISION_MODEL.strip() or prefs.vision_model),
+            prefs.ui_language,
+        ),
+        FfmpegEffectRenderer(SwiftVisionAnalyzer(cover_cache / "bin")),
+        lib_dir,
+        enabled=prefs.cut_effects_enabled,
+        ui_language=prefs.ui_language,
+    )
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
-        ui_language=prefs.ui_language,
+        ui_language=prefs.ui_language, effects=effects,
     )
 
     # When the work queue drains, unload the in-process models (whisper +
@@ -311,6 +331,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     ctx.orchestrator = orchestrator
     ctx.worker_queue = worker_queue
     ctx.cut_store = cut_store
+    ctx.effects = effects
     ctx.prefs = config.prefs  # per-library prefs (incl. ui_language) for route access
 
 
