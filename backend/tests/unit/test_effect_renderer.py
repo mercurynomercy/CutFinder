@@ -18,6 +18,7 @@ from cutfinder.adapters.effect_renderer import (
     FfmpegEffectRenderer,
     cloud_room,
     dot_row,
+    halo_room,
     interpolate,
     pop,
     smooth_faces,
@@ -161,11 +162,12 @@ def _alpha(overlay: Path, at: float) -> Any:
     return np.frombuffer(raw, dtype="uint8").reshape(360, 640, 4)[..., 3]
 
 
-@needs_ffmpeg
-def test_the_thinking_cloud_stays_behind_the_face(clip: Path, tmp_path: Path) -> None:
-    alpha = _alpha(_render(FakeAnalyzer(), clip, "thinking-cloud", tmp_path).overlay, 1.5)
-    assert alpha[110:165, 230:280].max() < 8          # the face
-    assert alpha[110:140, 160:185].min() > 200        # the cloud beside it
+@pytest.mark.parametrize("top", [.7, .76, .9, 1.2, 3])
+def test_the_words_of_the_thinking_cloud_stay_between_the_brows_and_the_edge(top: float) -> None:
+    _, rise, depth, size = halo_room(top)
+    assert rise - depth - size / 2 > .37                       # in front: above the brows
+    assert rise + depth + .8 * size <= max(top, .68) + .01     # behind: inside the picture
+    assert size > .1
 
 
 class CloseUp(FakeAnalyzer):
@@ -173,6 +175,49 @@ class CloseUp(FakeAnalyzer):
 
     def face_marks(self, paths: list[Path]) -> list[Any]:
         return [[(.4, .8, .1, .2, .38, .83, .42, .83, .4, .77, .38, .82, .42, .82)] for _ in paths]
+
+
+class Leaning(FakeAnalyzer):
+    """The same person, the head tilted to the right."""
+
+    def face_marks(self, paths: list[Path]) -> list[Any]:
+        return [[(.4, .6, .1, .2, .38, .65, .42, .61, .4, .57, .38, .64, .42, .6)] for _ in paths]
+
+
+class TooClose(FakeAnalyzer):
+    """The hair is cut off by the top of the picture."""
+
+    def face_boxes(self, paths: list[Path]) -> list[Any]:
+        return [[(.4, .87, .1, .2)] for _ in paths]
+
+
+@needs_ffmpeg
+def test_the_thinking_cloud_sits_on_the_head_only(clip: Path, tmp_path: Path) -> None:
+    overlay = _render(FakeAnalyzer(), clip, "thinking-cloud", tmp_path).overlay
+    seen = [_alpha(overlay, at) for at in (.7, 1.2, 1.8, 2.4)]          # while it turns
+    for alpha in seen:
+        assert alpha[124:, 190:321].max() < 8                       # the person from the brows down
+        assert alpha[62:86, 232:280].min() > 200                    # the cloud above it
+        spread = np.argwhere(alpha > 40)
+        assert spread[:, 1].min() > 256 - 2 * 64 and spread[:, 1].max() < 256 + 2 * 64
+        assert spread[:, 0].max() < 144 + 72                        # not on the shoulders
+    assert max(alpha[88:122, 224:288].max() for alpha in seen) > 200        # words pass in front of the hair
+    assert max(_alpha(overlay, at).max() for at in (0, 2.9)) < 40         # it fades in and out
+
+
+@needs_ffmpeg
+def test_the_thinking_cloud_leans_with_the_head(clip: Path, tmp_path: Path) -> None:
+    def middle(analyzer: Any, out: str) -> float:
+        alpha = _alpha(_render(analyzer, clip, "thinking-cloud", tmp_path / out).overlay, 1.5)
+        return float(np.argwhere(alpha > 100)[:, 1].mean())
+
+    assert middle(Leaning(), "a") > middle(FakeAnalyzer(), "b") + 4
+
+
+@needs_ffmpeg
+def test_the_thinking_cloud_needs_the_hair_in_the_picture(clip: Path, tmp_path: Path) -> None:
+    with pytest.raises(EffectUnavailable):
+        _render(TooClose(), clip, "thinking-cloud", tmp_path)
 
 
 @needs_ffmpeg

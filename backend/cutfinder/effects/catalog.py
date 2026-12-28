@@ -27,7 +27,7 @@ BUBBLE_POP_S = 2.1
 WORD_FIRST_S = .1
 WORD_LAST_S = .32
 GLOOM_BOLT_S = .95                       # it flickers a second time .2 s later
-BOLTS_S = (.7, 1.25, 1.9, 2.45)          # lightning around the thinking head
+BOLTS_S = (.95, 2.05)                    # lightning beside the thinking head
 STRIKE_S = .3                            # when the lightning hits the head
 BURST_STEP_S = .17                       # between two strings of sound words
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
@@ -114,7 +114,7 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              ("怎么说呢", "我在想", "想想", "灵感"), 3.0, needs=("face", "person_mask"),
              params={"text": "让我想想", "color": "#8A5CE6"},
              sfx=_sfx(("Motions & Transitions/Shimmer Motion.caf", 0, 4),
-                      *(("Motions & Transitions/Zap.caf", at, -12) for at in BOLTS_S))),
+                      *(("Motions & Transitions/Zap.caf", at, -12) for at in BOLTS_S)), version=2),
     Template("sound-burst", "魔性字喷涌（花字写 1–4 个字的拟声词）", "head", ("嚼嚼嚼", "魔性重复", "碎碎念"),
              ("噼里啪啦", "嗡嗡", "咔嚓", "嘎嘣脆"), 2.6, needs=("face", "short_caption"), params={"color": "#FF5C8A"},
              sfx=_sfx(*(("Motions & Transitions/Cartoon Accent 16.caf", round(i * BURST_STEP_S, 2), -10) for i in range(12)))),
@@ -162,7 +162,7 @@ LOOKS: dict[str, str] = {
     "snot-bubble": "鼻子上吹出一个蓝色鼻涕泡",
     "swirl-sky": "人物背后变成彩色漩涡花纹，像梵高的星空",
     "giant-word": "一两个超大的白底黑边字砸在画面上，几乎占满屏幕",
-    "thinking-cloud": "头部周围一圈紫色手绘云团，带闪电和弧形排列的字",
+    "thinking-cloud": "头顶和头两侧罩着一团蓬松的紫色云，几个小字和黄蓝弧线绕着云转，带细闪电",
     "sound-burst": "从嘴边向两侧喷出一串串弧形排列、越来越大的拟声词",
     "brain-loading": "头上有加载转圈图标和汗滴，下方是蓝白大标题",
     "laugh-heads": "只有头、没有身体的描边小贴纸，从人物旁边一个接一个飞出去，由小变大",

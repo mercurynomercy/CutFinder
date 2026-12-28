@@ -1114,89 +1114,121 @@ def _orbit(turn: float, rx: float, ry: float, lean: float) -> tuple[float, float
     return x * math.cos(lean) - y * math.sin(lean), x * math.sin(lean) + y * math.cos(lean), math.sin(a)
 
 
+def halo_room(top: float) -> tuple[float, float, float, float]:
+    """(rise of the cloud, rise of the words, depth of their ring, size of a letter) over a head, in face sizes.
+
+    *top* is how far the picture goes on above the face's centre. The hair ends about .72 up and the
+    brows are at about .35: the words stay above those and inside the picture. A close-up may cut the
+    cloud off, never a word.
+    """
+    low = .38                                    # the lowest a word may reach when it passes in front
+    top = max(top, low + .3)
+    size = min(.26, .4 * (top - low))
+    depth = min(.24, .3 * (top - low - .22))
+    rise = max(low + depth + .6 * size, min(.95, top - depth - .8 * size))
+    return max(.3, min(.5, top - .82)), rise, depth, size
+
+
 def _thinking(s: _Scene) -> tuple[Keys, Draw]:
     faces = s.need_faces(.07)
     if s.everyone(s.n // 2) is None:
         raise EffectUnavailable("nobody to cut out")
     fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
-    rng, u = random.Random(s.job.key), s.u
-    rx, ry, rz = 1.6 * fw, .8 * fh, .8 * fw
-    # Puffs spread evenly over an egg around the head. The egg turns, so they come round the front and go again.
-    count = 64
+    tops = (faces[:, 1] - .015 * s.h) / fh
+    if float(np.percentile(tops, 30)) < .76:                        # a moment without the hair is fine, no more
+        raise EffectUnavailable("no room above the head")
+    letter = halo_room(float(np.percentile(tops, 10)))[3]
+    try:                                                            # it sits on a tilted head like a hat
+        eyes = s.marks(0)
+        tilts = np.clip(np.arctan2(eyes[:, 7] - eyes[:, 5], eyes[:, 6] - eyes[:, 4]), -.45, .45)
+        tilts = gaussian_filter1d(tilts, .16 * float(s.rate))
+    except EffectUnavailable:                                       # seen from the side
+        tilts = np.zeros(s.n)
+    rng = random.Random(s.job.key)
+    rx, ry, rz = .86 * fw, .52 * fh, .8 * fw
+    # Puffs spread evenly over an egg around the head. Three bulges break its outline, so one sees it turn.
+    count, turn_s = 64, 120.0                                       # cloud, words and strokes turn together: degrees a second
     shell = []
     for j in range(count):
-        high = 1 - 2 * (j + .5) / count
-        shell.append((high * 1.02, math.sqrt(1 - high * high), j * 2.39996 + rng.uniform(-.2, .2), rng.uniform(.32, .56) * fw))
-    ramp = [(0.0, _tint(s.colour, -.72)[:3]), (.28, _tint(s.colour, -.38)[:3]), (.52, s.colour[:3]),
-            (.76, _tint(s.colour, .45)[:3]), (1.0, _tint(s.colour, .88)[:3])]
-    size = (2 * (rx + .7 * fw), 2 * (ry + .7 * fw))
-    bolts = [bolt(rng.uniform(.85, 1.15) * fw, .035 * fw, f"{s.job.key}{j}", (215, 200, 255)) for j in range(len(BOLTS_S))]
-    sides = [(rng.uniform(.72, 1.0) * (-1 if j % 2 else 1), rng.uniform(-.35, .0)) for j in range(len(bolts))]
-    blue, yellow = (92, 178, 255), (255, 226, 60)
-    # Radii in face sizes, lean, speed in degrees a second, colour, first angle.
-    rings = [(1.95, .8, -.2, 165, blue, 10), (1.72, .66, -.3, 205, yellow, 190)]
+        high, a = 1 - 2 * (j + .5) / count, j * 2.39996 + rng.uniform(-.2, .2)
+        bulge = 1 + .13 * math.cos(3 * a + .6) * math.sqrt(1 - high * high)
+        shell.append((high, math.sqrt(1 - high * high) * bulge, a, rng.uniform(.24, .4) * fw * bulge))
+    ramp = [(0.0, _tint(s.colour, -.45)[:3]), (.28, _tint(s.colour, -.08)[:3]), (.52, _tint(s.colour, .3)[:3]),
+            (.76, _tint(s.colour, .6)[:3]), (1.0, _tint(s.colour, .9)[:3])]
+    size = (2 * (rx + .65 * fw), 2 * (ry + .6 * fw))
+    bolts = [bolt(.5 * fw, .014 * fw, f"{s.job.key}{j}", (225, 214, 255)) for j in range(len(BOLTS_S))]
+    blue, yellow = (120, 190, 255), (255, 228, 96)
     words = s.job.text.split() or [str(s.job.params["text"])]
-    if len(words) == 1:
-        words = words * 2 if len(words[0]) > 5 else words * 3
-    labels = [text_image(word, max(30 * u, .34 * fw), _WHITE if j % 2 else (*yellow, 255), stroke=_tint(s.colour, -.7),
-                         outer=None, max_width=1.5 * fw, rounded=True) for j, word in enumerate(words)]
+    labels = [text_image(word, letter * fw, _WHITE if j % 2 else (*yellow, 255), stroke=_tint(s.colour, -.7),
+                         outer=None, max_width=.95 * fw, rounded=True) for j, word in enumerate((words * 3)[:max(3, len(words))])]
 
-    def ring(pen: ImageDraw.ImageDraw, k: float, middle: tuple[float, float], t: float, near: bool, grown: float) -> None:
-        for a, b, lean, speed, colour, first in rings:
-            head, long = first + speed * t, 235 * grown
-            for hair, thin in ((-1, .35), (1, .35), (0, 1.0)):            # a brush leaves stray hairs beside the stroke
-                last: tuple[float, float] | None = None
-                for q in range(61):
-                    x, y, z = _orbit(head - long * (1 - q / 60) - (0 if thin == 1 else 14), a * fw, b * fh, lean)
-                    at = ((middle[0] + x) * k, (middle[1] + y + hair * .045 * fw) * k)
-                    if last is not None and (z >= 0) == near:
-                        wide = .075 * fw * (.72 + .4 * z) * (min(1.0, q / 22) ** .7) * thin * k
-                        pen.line((*last, *at), fill=(*colour, 255), width=max(1, round(wide)))
-                        if thin == 1:
-                            r = wide / 2
-                            pen.ellipse((at[0] - r, at[1] - r, at[0] + r, at[1] + r), fill=(*colour, 255))
-                    last = at
+    def stroke(pen: ImageDraw.ImageDraw, k: float, lean: float, depth: float, t: float, near: bool, shown: float) -> None:
+        """Two brush strokes that run around the cloud ahead of the words."""
+        for colour, first, wider in ((blue, 60, 1.0), (yellow, 240, .95)):
+            last: tuple[float, float] | None = None
+            for q in range(61):
+                x, y, z = _orbit(first + turn_s * t - 115 * shown * (1 - q / 60), 1.3 * fw * wider, (depth + .05) * fh, lean)
+                at = ((1.6 * fw + x) * k, (fh + y) * k)
+                if last is not None and (z >= 0) == near:
+                    wide = .045 * fw * (.75 + .25 * z) * math.sin(math.pi * min(1.0, .06 + q / 64)) ** .5 * k
+                    pen.line((*last, *at), fill=(*colour, 235), width=max(1, round(wide)))
+                    pen.ellipse((at[0] - wide / 2, at[1] - wide / 2, at[0] + wide / 2, at[1] + wide / 2), fill=(*colour, 235))
+                last = at
 
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
         t, (cx, cy) = i / float(s.rate), faces[i][:2]
-        cy -= .22 * fh
-        grown = min(1.12, pop(i, 0, s.f(.5)))
-        lean, spin = .1 * math.sin(t * 2.1), t * 2.3
+        up, over, depth, _ = halo_room(float(tops[i]))
+        tilt = float(tilts[i])
+        lean = tilt - .14
+        ox, oy = cx + math.sin(tilt) * over * fh, cy - math.cos(tilt) * over * fh       # middle of the words' ring
+        left = (s.n - 1 - i) / float(s.rate)
+        come, go = 1 - (1 - min(1.0, t / .45)) ** 3, min(1.0, left / .3)
+        there = come * go
+        spin = math.radians(turn_s * t)
         puffs: list[Puff] = []
         for high, wide, a, r in shell:
-            x, z = math.cos(a + spin) * wide * rx, math.sin(a + spin) * wide * rz
-            y = -high * ry
-            puffs.append((x * math.cos(lean) - y * math.sin(lean), x * math.sin(lean) + y * math.cos(lean), z,
-                          r * (1 + .05 * math.sin(t * 3 + a))))
+            puffs.append((math.cos(a + spin) * wide * rx, -high * ry, math.sin(a + spin) * wide * rz, r))
         lit = max((1 - (t - at) / .2 for at in BOLTS_S if 0 <= t - at < .2), default=0.0)
-        put(canvas, cloud_image(puffs, size, [(at - .12 * lit, c) for at, c in ramp]), cx, cy, grown)
-        for sprite, at, (x, y) in zip(bolts, BOLTS_S, sides):
-            if 0 <= t - at < .3:
-                flicker = 1.0 if (t - at) % .1 < .066 else .45
-                put(canvas, _faded(sprite, flicker * (1.25 - (t - at) / .3)), cx + x * rx, cy + y * ry + .3 * fw, 1, -14 * x)
+        cloud = cloud_image(puffs, size, [(at - .1 * lit, c) for at, c in ramp])
+        put(canvas, _faded(cloud, there), cx + math.sin(tilt) * up * fh, cy - math.cos(tilt) * up * fh,
+            .85 + .15 * come, -math.degrees(tilt))
         mask = s.everyone(i)
         assert mask is not None
-        # The cloud is darker right behind the hair, so the person stands out from it.
-        quarter = mask.resize((max(1, s.w // 4), max(1, s.h // 4))).filter(ImageFilter.GaussianBlur(.05 * fw))
-        shade = Image.new("RGBA", canvas.size, (*_tint(s.colour, -.8)[:3], 0))
-        shade.putalpha(ImageChops.multiply(quarter.resize(canvas.size).point(lambda a: int(a * .8)), canvas.getchannel("A")))
+        # The cloud is a little darker right behind the hair, so the person stands out from it.
+        quarter = mask.resize((max(1, s.w // 4), max(1, s.h // 4))).filter(ImageFilter.GaussianBlur(.03 * fw))
+        shade = Image.new("RGBA", canvas.size, (*_tint(s.colour, -.7)[:3], 0))
+        shade.putalpha(ImageChops.multiply(quarter.resize(canvas.size).point(lambda a: int(a * .6)), canvas.getchannel("A")))
         canvas.alpha_composite(shade)
+        for sprite, at, side in zip(bolts, BOLTS_S, (1, -1)):
+            if 0 <= t - at < .3:
+                flicker = 1.0 if (t - at) % .1 < .066 else .45
+                put(canvas, _faded(sprite, flicker * (1.25 - (t - at) / .3) * go), cx + side * .78 * fw, cy + .05 * fh, 1, 12 * side)
 
-        middle, sheet = (2.4 * fw, 2 * fh), (4.8 * fw, 4 * fh)
-        opened = min(1.0, max(0.0, (t - .15) / .5))
-        spots = sorted((_orbit(20 + j * 360 / len(labels) + 125 * t, 2.0 * fw, .95 * fh, -.25) + (j,)
+        spots = sorted((_orbit(20 + j * 360 / len(labels) + turn_s * t, 1.02 * fw, depth * fh, lean) + (j,)
                         for j in range(len(labels))), key=lambda o: o[2])
         for near in (False, True):
             if near:                                          # what is painted so far is behind the people
                 canvas.putalpha(ImageChops.subtract(canvas.getchannel("A"), mask))
-            if opened:
-                put(canvas, _sprite(*sheet, partial(ring, middle=middle, t=t, near=near, grown=opened)), cx, cy + .28 * fh)
+            sprite = _sprite(3.2 * fw, 2 * fh, partial(stroke, lean=lean, depth=depth, t=t, near=near, shown=come))
+            put(canvas, _faded(sprite, there * (1.0 if near else .6)), ox, oy)
             for x, y, z, j in spots:
                 if (z >= 0) == near:
-                    turn = max(-24.0, min(24.0, -math.degrees(-.25) - 16 * math.cos(math.atan2(y, x)) * (1 if z >= 0 else -1)))
-                    put(canvas, labels[j], cx + x, cy + .28 * fh + y, pop(i, s.f(.25 + .12 * j), s.f(.3)) * (.8 + .25 * z), turn)
+                    # Lies on the cloud: leans with its slope and gets narrow where it goes round the side. Behind
+                    # the head it fades, the more the flatter the ring: there it would run into the front one.
+                    word, aside = labels[j], x / (1.02 * fw)
+                    grown = .8 + .2 * z
+                    word = word.resize((max(1, round(word.width * grown * (1 - .45 * aside ** 4))), max(1, round(word.height * grown))),
+                                       Image.Resampling.LANCZOS).rotate(-48 * aside ** 3 - math.degrees(tilt - .14 * (1 - abs(aside))),
+                                                                        Image.Resampling.BICUBIC, expand=True)
+                    put(canvas, _faded(word, there * (1.0 if near else 1 + 2 * z * (1 - 4 * depth))),
+                        _within(ox + x, word.width, s.w), _within(oy + y, word.height, s.h))
 
     return [], draw
+
+
+def _within(centre: float, length: float, limit: float) -> float:
+    """*centre* moved so that something *length* long does not leave 0..*limit*."""
+    return min(max(centre, length / 2), limit - length / 2)
 
 
 def _bent(text: str, colour: Colour, size: float, radius: float) -> Image.Image:
