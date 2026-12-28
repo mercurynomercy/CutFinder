@@ -35,14 +35,18 @@ class OpenAICueSegmenter:
             timeout=_REQUEST_TIMEOUT_S,
             max_retries=0,
         )
+        # Thinking counts against max_tokens, so it must be off (or have room: a
+        # chosen effort adds it). Qwen4 still thinks with enable_thinking=False and
+        # cuts the reply short; its chat template also needs the effort "none".
+        limits = chat_limits(self._config, max(512, 3 * len(text)))
+        if "reasoning_effort" not in limits:
+            limits["extra_body"]["chat_template_kwargs"]["reasoning_effort"] = "none"
         try:
             response = client.chat.completions.create(
                 model=self._model,
                 messages=[{"role": "user", "content": SEGMENT_PROMPT_ZH.format(text=text)}],
                 temperature=0,
-                # Reasoning models return no content unless thinking is disabled
-                # or given room (a chosen effort adds it).
-                **chat_limits(self._config, max(512, 3 * len(text))),
+                **limits,
             )
         except APIConnectionError as exc:  # also covers APITimeoutError
             raise SegmenterUnavailable(str(exc)) from exc

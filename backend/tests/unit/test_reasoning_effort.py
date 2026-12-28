@@ -75,7 +75,11 @@ def test_default_sends_no_effort_and_keeps_the_caps(
     for call in _every_call(_config(""), tmp_path):
         call()
     assert not any("reasoning_effort" in c for c in calls)
-    assert all(c.get("extra_body", _OFF) == _OFF for c in calls)
+    *others, segmenter = calls
+    assert all(c.get("extra_body", _OFF) == _OFF for c in others)
+    assert segmenter["extra_body"] == {
+        "chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "none"},
+    }
     assert min(c["max_tokens"] for c in calls) == 512
 
 

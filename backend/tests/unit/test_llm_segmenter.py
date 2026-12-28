@@ -47,9 +47,29 @@ def test_request_shape(monkeypatch):
     ckw = client.chat.completions.create.call_args.kwargs
     assert ckw["model"] == "Qwen-test"
     assert ckw["temperature"] == 0
-    assert ckw["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert ckw["extra_body"] == {
+        "chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "none"},
+    }
     assert ckw["max_tokens"] == 512
     assert "我们回家" in ckw["messages"][0]["content"]
+
+
+def test_thinking_does_not_eat_the_reply(monkeypatch):
+    """Like Qwen4: thinks unless told effort "none", and that counts against max_tokens."""
+    _, client = _patch_client(monkeypatch)
+    full = "今天我们来到了云南大理，|这里的天气特别好。"
+
+    def create(**kw):
+        effort = kw["extra_body"]["chat_template_kwargs"].get("reasoning_effort")
+        left = kw["max_tokens"] - (0 if effort == "none" else 500)  # one token per char
+        resp = MagicMock()
+        resp.choices = [MagicMock()]
+        resp.choices[0].message.content = full[:left]
+        resp.choices[0].finish_reason = "stop" if left >= len(full) else "length"
+        return resp
+
+    client.chat.completions.create.side_effect = create
+    assert OpenAICueSegmenter(_config()).split(full.replace("|", "")) == full
 
 
 def test_strips_think_block(monkeypatch):

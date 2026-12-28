@@ -619,7 +619,7 @@ CREATE TABLE cut_events (             -- 生成过程，每步一行
 | `worker_concurrency` | JSON / env | `1` | 顺序处理，尊重模型显存（由服务端负责换模型）|
 | `output_language` | JSON | `zh` | AI 简介/描述语言；字幕导出也沿用此值（zh=en）|
 | `ui_language` | JSON(机器全局) | `en` | 初剪导演内置 Prompt / 进度文案的语言（EN/ZH），与 output_language 独立；原生 App 按实际显示的界面语言写入（启动时有变化才同步）|
-| `reasoning_effort` | JSON(机器全局) | `""` | 推理强度：空（默认，不发送）/`low`/`medium`/`high`。选定后所有 chat/completions 调用带 `reasoning_effort`、打开 thinking，并在各自 `max_tokens` 上追加 16384（thinking token 计入上限）；服务端以 400/422 拒绝该字段时直接报错，不重试。实测 OMLX 接受任意取值：`low` 思考量明显减少，`medium`/`high` 与默认几乎无差别 |
+| `reasoning_effort` | JSON(机器全局) | `""` | 推理强度：空（默认，不发送）/`low`/`medium`/`high`。选定后所有 chat/completions 调用带 `reasoning_effort`、打开 thinking，并在各自 `max_tokens` 上追加 16384（thinking token 计入上限）；服务端以 400/422 拒绝该字段时直接报错，不重试。实测 OMLX 接受任意取值：`low` 思考量明显减少，`medium`/`high` 与默认几乎无差别。例外：字幕断句在默认时额外在 `chat_template_kwargs` 里带 `reasoning_effort: none`，因为 Qwen4 只收到 `enable_thinking: false` 仍会思考，占满输出上限后正文被截断 |
 | `subtitle_default_formats` | JSON | `["itt","srt"]` | 字幕导出 UI 默认格式选项 |
 | `vocal_separation` | JSON | `false` | A-roll 转写前是否用 Demucs 去 BGM；仅影响之后 scan 的新片。字幕导出强制分离不受此项影响 |
 | `qwen_max_chunk_s` | JSON | `60` | Qwen3-ASR 单段最大时长（秒，上限 300）|
