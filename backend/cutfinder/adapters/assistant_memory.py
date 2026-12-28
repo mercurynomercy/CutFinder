@@ -15,7 +15,6 @@ from ..effects.library import read_json, write_json
 
 # The page and a running turn may use the file at the same time.
 _LOCK = threading.RLock()
-MAX_CHARS = 500
 
 
 class AssistantMemory:
@@ -68,7 +67,7 @@ class AssistantMemory:
 
 
 def _tidy(text: str) -> str:
-    text = " ".join(text.split())[:MAX_CHARS]
+    text = " ".join(text.split())
     if not text:
         raise ValueError("nothing to remember")
     return text

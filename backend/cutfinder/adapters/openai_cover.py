@@ -42,10 +42,10 @@ _MATCH_LIMIT = 8
 _ONE_LINE = 5
 
 
-def _data_uri(path: Path) -> str:
+def _data_uri(path: Path, width: int = _FRAME_WIDTH) -> str:
     with Image.open(path) as im:
         small = im.convert("RGB")
-    small.thumbnail((_FRAME_WIDTH, _FRAME_WIDTH))
+    small.thumbnail((width, width))
     buf = io.BytesIO()
     small.save(buf, "JPEG", quality=80)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")

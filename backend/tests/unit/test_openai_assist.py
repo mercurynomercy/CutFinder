@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import io
 import json
 import shutil
 import subprocess
@@ -97,6 +99,14 @@ def test_unknown_footage_is_heard_once_and_not_added(tmp_path: Path) -> None:
     assert len(heard) == 1 and repo.find_by_path(str(clip)) is None
     speech[0] = 0.0
     assert lines.lines(clip, 1, 3) == (0, [], True) and len(heard) == 1
+
+
+def test_match_sends_the_picture_as_large_as_it_was_kept(tmp_path: Path) -> None:
+    Image.new("RGB", (1600, 900)).save(tmp_path / "p.jpg")
+    llm = FakeLLM({"seen": "x"})
+    LLMAssistModel(llm, llm).match([tmp_path / "p.jpg"], EFFECTS)  # type: ignore[arg-type]
+    data = llm.messages[0]["content"][1]["image_url"]["url"].split(",", 1)[1]
+    assert Image.open(io.BytesIO(base64.b64decode(data))).size == (1600, 900)
 
 
 def test_match_only_names_effects_of_the_library(tmp_path: Path) -> None:

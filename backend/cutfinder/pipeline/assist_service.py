@@ -43,8 +43,6 @@ logger = logging.getLogger(__name__)
 
 _MIN_RANGE_S = 4.0                   # a point in time, or a range shorter than an effect, is widened to this
 _AROUND_S = 1.5                      # a replaced effect may move this far
-_MAX_LOOKS = 8
-_MAX_FRAMES = 6
 _MAX_TRIES = 6
 _SHORTEST_S = min(t.dur_s for t in TEMPLATES.values())
 # Work on any picture, so there is always something to add.
@@ -406,8 +404,7 @@ class AssistService:
                     if line.text.strip() and min(line.end_s, end) - max(line.start_s, begin) > .3]
             if not lines:
                 out.append(_Spot(piece, clip_id, "", False, begin, end))
-        step = max(1, -(-len(out) // _MAX_LOOKS))
-        return out[::step]
+        return out
 
     def _proposals(self, spots: list[_Spot], choice: list[EffectDef], wanted: EffectDef | None, caption: str,
                    tmp: Path) -> list[tuple[_Spot, EffectDef, str, str]]:
@@ -415,12 +412,10 @@ class AssistService:
         looks = []
         with tempfile.TemporaryDirectory(dir=tmp) as frames:
             for n, spot in enumerate(spots):
-                picture = None
                 assert spot.piece.clip.path is not None
                 first, last = spot.piece.source_s, spot.piece.source_s + float(spot.piece.dur)
                 middle = min(max((spot.start_s + spot.end_s) / 2, first), last - .1)
-                if n < _MAX_FRAMES:
-                    picture = self._effects.frame(spot.piece.clip.path, middle, Path(frames) / f"{n}.jpg")
+                picture = self._effects.frame(spot.piece.clip.path, middle, Path(frames) / f"{n}.jpg")
                 looks.append(Look(" ".join(spot.text.split()), spot.spoken, picture))
             try:
                 ideas = self._model.suggest(looks, choice, caption)

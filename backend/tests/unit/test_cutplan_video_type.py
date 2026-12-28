@@ -124,8 +124,8 @@ def test_talking_markdown_keeps_spoken_order_when_a_topic_returns() -> None:
 
 def test_new_defaults() -> None:
     prefs = Prefs(library_path="/tmp/x")
-    assert prefs.cut_lean_token_budget == 200_000
-    assert prefs.cut_staged_token_budget == 200_000
+    assert prefs.cut_lean_token_budget == 0
+    assert prefs.cut_staged_token_budget == 0
     assert prefs.cut_vision_budget == prefs.cut_max_tool_rounds == 0
     assert prefs.cut_critic_enabled is True
     saved = Prefs(library_path="/tmp/x", cut_vision_budget=6, cut_critic_enabled=False)

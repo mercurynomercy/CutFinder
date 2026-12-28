@@ -129,6 +129,15 @@ def _ours(world: SimpleNamespace, project: str) -> list[tuple[int, str]]:
     return [(round(e.start / F), e.key) for e in timeline.effects(world.effects.record_of)]
 
 
+def test_the_model_gets_every_line_with_its_picture(world: SimpleNamespace) -> None:
+    said = lambda path, a, b: (7, [  # noqa: E731
+        Segment(start_s=a + n * (b - a) / 12, end_s=a + (n + 1) * (b - a) / 12, text=f"第{n}句") for n in range(12)], True)
+    world.service._footage.lines = said
+    world.say("0:05–0:10 加个特效")
+    assert [look.text for look in world.model.looks] == [f"第{n}句" for n in range(12)]
+    assert all(look.frame is not None for look in world.model.looks)
+
+
 def test_adds_one_effect_where_the_line_is_said(world: SimpleNamespace) -> None:
     world.model.ideas = [Suggestion(0, "exclaim-head", "太硬", "太硬了！"), Suggestion(0, "fire-eyes", "", "气")]
     before = ET.tostring(world.fcp.root.find("library/event/project"))

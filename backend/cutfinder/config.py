@@ -298,9 +298,13 @@ class Prefs(BaseModel, frozen=True):
     # Tunable because live frame inspection adds latency — weak machines should
     # cap it, strong machines can open it up.
     cut_vision_budget: int = Field(default=0, ge=0)
-    # Written with every save. A file without it still holds the old defaults (24 / 30),
-    # which load_config() takes as "not chosen".
+    # Written with every save. A file without them still holds the old defaults (24 / 30,
+    # 200000 for both catalogs), which load_config() takes as "not chosen".
     cut_limits_default_off: bool = True
+    cut_input_default_off: bool = True
+    # Longest single model reply in Cut Assistance, thinking included. Always sent:
+    # a server given no max_tokens falls back to its own, often smaller, default.
+    cut_max_output_tokens: int = Field(default=65536, ge=1024)
     # Default aspect ratio when the user doesn't state one in chat.
     cut_default_aspect_ratio: str = "16:9"
     # On by default: after assembling the plan, run one extra critic LLM pass
@@ -314,15 +318,14 @@ class Prefs(BaseModel, frozen=True):
     # No longer read: shot order now comes with each request (RoughCutRequest.order).
     # Kept so saving settings doesn't drop the value from an existing config.json.
     cut_timeline_order: Literal["strict", "free"] = "strict"
-    # Per-shooting-date catalog size caps (characters), fed to the day generator.
-    # The Qwen4 model's context window is large, so these are generous on
-    # purpose — they exist to bound local prefill cost/RAM, not to truncate.
+    # Per-shooting-date catalog size caps, fed to the day generator; 0 = unlimited.
+    # They exist for machines that need to bound local prefill cost/RAM.
     # Counted as real tokens (via the server's /messages/count_tokens), not characters.
     # lean = agent mode (one short line per clip, transcripts fetched on demand);
     # staged = fast mode (台词 inlined since it has no tools, so it fills faster).
     # The staged cap also bounds agent mode's per-day fallback.
-    cut_lean_token_budget: int = Field(default=200000, ge=1000, le=200000)
-    cut_staged_token_budget: int = Field(default=200000, ge=1000, le=200000)
+    cut_lean_token_budget: int = Field(default=0, ge=0)
+    cut_staged_token_budget: int = Field(default=0, ge=0)
     # Folder for downloaded speech/separation weights (machine-global; "" =
     # the built-in MODELS_DIR). See models_root().
     models_dir: str = ""
@@ -415,10 +418,14 @@ def load_config(library_path: str | Path) -> AppConfig:
     # value applies across all libraries; they win over the per-library file.
     prefs_dict.update(load_global_prefs())
 
-    if "cut_limits_default_off" not in prefs_dict:
-        for name, old_default in (("cut_max_tool_rounds", 24), ("cut_vision_budget", 30)):
-            if prefs_dict.get(name) == old_default:
-                del prefs_dict[name]
+    for marker, name, old_default in (
+        ("cut_limits_default_off", "cut_max_tool_rounds", 24),
+        ("cut_limits_default_off", "cut_vision_budget", 30),
+        ("cut_input_default_off", "cut_lean_token_budget", 200000),
+        ("cut_input_default_off", "cut_staged_token_budget", 200000),
+    ):
+        if marker not in prefs_dict and prefs_dict.get(name) == old_default:
+            del prefs_dict[name]
 
     prefs = Prefs(**prefs_dict)
 

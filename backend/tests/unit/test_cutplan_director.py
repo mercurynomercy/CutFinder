@@ -804,6 +804,19 @@ def test_build_context_caps_by_token_count() -> None:
     assert "[12]" not in out                # latest clips dropped
 
 
+def test_build_context_leaves_nothing_out_by_default() -> None:
+    clips = [
+        ClipBrief(clip_id=i, roll="a", summary=f"开头{i}" + "长" * 300 + f"结尾{i}", tags=[f"标签{i}-{n}" for n in range(9)],
+                  has_transcript=True, capture_time="2026-04-25T09:00:00")
+        for i in range(1, 301)
+    ]
+    detail = ClipDetail(clip_id=1, roll="a", segments=[Segment(start_s=n, end_s=n + 1, text=f"第{n}句") for n in range(150)])
+    director = CutDirector(FakeAgentLLM([]), FakeRetriever(clips, {1: detail}))
+    out = director._build_context(clips, {})
+    assert all(f"结尾{i} " in out and f"标签{i}-8" in out for i in range(1, 301))
+    assert "第149句" in out and "已省略" not in out
+
+
 def test_build_context_keeps_all_within_budget() -> None:
     # Under budget → full catalog, no trim marker.
     cache: dict[int, ClipDetail] = {}

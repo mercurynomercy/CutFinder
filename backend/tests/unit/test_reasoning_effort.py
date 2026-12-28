@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import openai
 import pytest
 from PIL import Image
 
@@ -95,6 +96,27 @@ def test_a_chosen_effort_is_sent_with_thinking_and_room_for_it(
         assert c["reasoning_effort"] == effort
         assert c["extra_body"] == {"chat_template_kwargs": {"enable_thinking": True}}
         assert c["max_tokens"] >= 512 + THINKING_HEADROOM
+
+
+@pytest.mark.parametrize("effort", ["", "high"])
+def test_cut_assistance_sends_the_chosen_reply_cap_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, effort: str,
+) -> None:
+    calls = _fake_server(monkeypatch)
+    waits: list[float] = []
+    sdk = openai.OpenAI
+    monkeypatch.setattr("openai.OpenAI", lambda **kw: waits.append(kw["timeout"]) or sdk(**kw))
+    frame = tmp_path / "f.jpg"
+    Image.new("RGB", (8, 8)).save(frame)
+    config = _config(effort)
+    config.prefs = config.prefs.model_copy(update={"cut_max_output_tokens": 90000})
+    agent, msgs = OpenAIAgentClient(config), [{"role": "user", "content": "hi"}]
+    agent.run(msgs, [])
+    agent.complete(msgs)
+    OpenAIVisionTagger(config, reply_tokens=90000).describe([frame])
+    assert [c["max_tokens"] for c in calls] == [90000] * 3   # thinking included, nothing on top
+    assert [c.get("reasoning_effort", "") for c in calls] == [effort] * 3
+    assert waits == [3000.0] * 3                             # long enough to write that much
 
 
 class _Rejected(Exception):

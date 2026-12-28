@@ -123,12 +123,12 @@
         }
       }
     },
-    "Agent 模式下这一天能看到的素材目录大小（每片段一行摘要，台词按需用工具取）。越大越不会在素材多的日子丢片段。": {
+    "Agent 模式下这一天能看到的素材目录大小（每片段一行摘要，台词按需用工具取）。0 = 不限；设了上限，素材多的日子可能会丢片段。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "How much of the day's catalog the agent sees (one summary line per clip; transcripts fetched by tool on demand). Higher drops fewer clips on busy days."
+            "value": "How much of the day's catalog the agent sees (one summary line per clip; transcripts fetched by tool on demand). 0 = no limit; with a limit, busy days may lose clips."
           }
         }
       }
@@ -747,6 +747,36 @@
         }
       }
     },
+    "单次输出上限（token）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longest reply (tokens)"
+          }
+        }
+      }
+    },
+    "模型输出（剪辑助手的所有模型调用）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model output (every model call in Cut Assistance)"
+          }
+        }
+      }
+    },
+    "包括模型的思考，默认 65536，最少 1024。是否思考、思考多深，跟随“设置”里的“推理强度”。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Includes the model's thinking. 65536 by default, at least 1024. Whether and how much it thinks follows Reasoning effort in Settings."
+          }
+        }
+      }
+    },
     "单日素材目录上限（token）": {
       "localizations": {
         "en": {
@@ -1301,12 +1331,12 @@
         }
       }
     },
-    "快速模式会把台词内联进目录，所以比 Agent 模式填得更快。越大送进模型的台词越完整，本地推理开销也越高。": {
+    "快速模式会把台词内联进目录，所以比 Agent 模式长得多。0 = 不限；设了上限，超出的台词不会送进模型。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fast mode inlines transcripts into the catalog, so it fills up sooner than Agent mode. Higher sends fuller transcripts at a higher local inference cost."
+            "value": "Fast mode inlines transcripts into the catalog, so it is much longer than in Agent mode. 0 = no limit; with a limit, transcripts beyond it are not sent to the model."
           }
         }
       }
