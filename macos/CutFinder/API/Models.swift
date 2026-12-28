@@ -368,6 +368,7 @@ nonisolated struct AssistEdit: Codable, Hashable, Sendable, Identifiable {
     var to_project: String
     var added: [EditedEffect]
     var removed: [EditedEffect]
+    var changed: [EditedEffect]?
     var cuts: [TimelineEdit]?
     var warnings: [String]
     var created_at: String

@@ -13,13 +13,16 @@ from ..domain.models import EffectDef, Segment
 class Instruction:
     """What the user asks for."""
 
-    op: str                          # "add" | "replace" | "remove" (effects) | "cut" | "" (nothing the assistant can do)
+    op: str                          # "add" | "replace" | "remove" | "adjust" (effects) | "cut" | "" (nothing the assistant can do)
     start_s: float | None = None     # on the timeline, as the user said it
     end_s: float | None = None
     existing: list[int] = field(default_factory=list)  # which of the effects listed to the model are meant
     effect: str = ""                 # library id of the effect to use, when one was named
     text: str = ""                   # the caption the user wants
     count: int = 1
+    leave_out: list[str] = field(default_factory=list)  # names of parts of the effect that should go
+    behind: bool = False             # it should be behind the people
+    other: list[str] = field(default_factory=list)      # what else should be different, in the user's words
 
 
 @dataclass(frozen=True)

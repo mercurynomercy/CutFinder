@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from ..domain.models import EffectDef
+from ..domain.models import EffectDef, EffectTweak
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,7 @@ class RenderJob:
     text: str
     out_dir: Path
     scene: tuple[Path, float] | None = None  # other footage to show, from this second on
+    tweak: EffectTweak = EffectTweak()
 
 
 @dataclass(frozen=True)

@@ -24,7 +24,7 @@ from cutfinder.adapters.effect_renderer import (
     smooth_faces,
     split_word,
 )
-from cutfinder.domain.models import SubjectMask
+from cutfinder.domain.models import EffectTweak, SubjectMask
 from cutfinder.effects.catalog import DOTS, TEMPLATES
 from cutfinder.ports.effects import EffectUnavailable, RenderJob
 
@@ -99,10 +99,10 @@ def clip(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return path
 
 
-def _render(analyzer: Any, clip: Path, template: str, out: Path) -> Any:
+def _render(analyzer: Any, clip: Path, template: str, out: Path, tweak: EffectTweak = EffectTweak()) -> Any:
     return FfmpegEffectRenderer(analyzer).render(
         RenderJob("k", clip, 1.0, template, dict(TEMPLATES[template].params), "好笑", out,
-                  (clip, 0.5) if "scene" in TEMPLATES[template].needs else None))
+                  (clip, 0.5) if "scene" in TEMPLATES[template].needs else None, tweak))
 
 
 @needs_ffmpeg
@@ -274,6 +274,33 @@ def test_laughing_heads_fly_to_the_emptier_side_and_off_the_mouth(clip: Path, tm
     alpha = _alpha(_render(FakeAnalyzer(), clip, "laugh-heads", tmp_path).overlay, .9)
     assert alpha[60:200, 330:].max() > 200 and alpha[60:200, :180].max() == 0
     assert alpha[155:170, 246:266].max() < 40
+
+
+@needs_ffmpeg
+def test_the_eyes_or_the_stars_can_be_left_out(clip: Path, tmp_path: Path) -> None:
+    def shown(name: str, tweak: EffectTweak) -> Any:
+        return _alpha(_render(FakeAnalyzer(), clip, "sparkle-eyes", tmp_path / name, tweak).overlay, 1.2) > 128
+
+    eyes = np.s_[125:145, 235:275]                       # between and around the marks of the eyes
+    whole, stars = shown("whole", EffectTweak()), shown("stars", EffectTweak(without=["eyes"]))
+    assert whole[eyes].any() and not stars[eyes].any() and stars[:240].any()
+    assert not shown("eyes", EffectTweak(without=["stars"]))[:90].any()
+    behind = shown("behind", EffectTweak(without=["eyes"], behind=True))
+    person = np.s_[92:240, 194:317]                      # the words are lower down
+    assert stars[person].any() and not behind[person].any()
+    free = np.ones_like(stars)
+    free[88:, 188:323] = False
+    assert (behind & free)[:240].sum() == pytest.approx((stars & free)[:240].sum(), rel=.02)
+    assert (behind[240:] == whole[240:]).mean() > .999   # the caption is as it was
+
+
+@needs_ffmpeg
+def test_nothing_goes_behind_people_who_are_not_there(clip: Path, tmp_path: Path) -> None:
+    class NoMask(FakeAnalyzer):
+        subject_masks = NobodyAnalyzer.subject_masks
+
+    with pytest.raises(EffectUnavailable):
+        _render(NoMask(), clip, "sparkle-eyes", tmp_path, EffectTweak(without=["eyes"], behind=True))
 
 
 @needs_ffmpeg

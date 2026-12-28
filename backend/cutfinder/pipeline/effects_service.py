@@ -34,7 +34,7 @@ from ..cutplan.fcp_timeline import EffectRecord
 from ..cutplan.fcpxml import EffectClip
 from ..cutplan.habits import disliked
 from ..cutplan.prompts import message
-from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, SessionEffects, Shot
+from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, EffectTweak, SessionEffects, Shot
 from ..effects.catalog import FALLBACK, TEMPLATES, builtin, variant
 from ..effects.library import EffectLibrary, read_json, write_json
 from ..effects.placement import Window, fit_beat, place_effects, visible_windows
@@ -353,14 +353,17 @@ class EffectsService:
                 int(stat.st_mtime), cue.at_s, cue.dur_s]
         if scene is not None:
             look += [str(scene[0]), scene[1]]
+        if cue.tweak != EffectTweak():
+            look.append(cue.tweak.model_dump())
         key = hashlib.sha256(json.dumps(look, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
         overlay = folder / "overlays" / f"{key}.mov"
         made = next((i for i in read_json(folder / "applied.json").get("items", []) if i.get("cache_key") == key), None)
         if made is not None and overlay.is_file():
             return cue.model_copy(update={"key": key, "overlay": str(overlay), "keys": [tuple(k) for k in made["keys"]]})
         result = self._renderer.render(
-            RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene))
-        self._effects.add_sample(effect.id, result.preview, result.poster)
+            RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene, cue.tweak))
+        if not (cue.tweak.without or cue.tweak.behind):
+            self._effects.add_sample(effect.id, result.preview, result.poster)
         return cue.model_copy(update={"key": key, "overlay": str(result.overlay), "keys": result.keys})
 
     @staticmethod
@@ -382,12 +385,13 @@ class EffectsService:
         """Write the clip's picture at *at_s* as a JPEG."""
         return self._renderer.frame(clip, at_s, out)
 
-    def make(self, effect: EffectDef, clip: Path, clip_id: int, at_s: float, text: str, line: str, day: str) -> EffectCue:
+    def make(self, effect: EffectDef, clip: Path, clip_id: int, at_s: float, text: str, line: str, day: str,
+             tweak: EffectTweak = EffectTweak()) -> EffectCue:
         """Render *effect* for one moment of any file; :class:`EffectUnavailable` when the picture does not allow it.
 
         *day* names the folder for footage that is not in the library.
         """
-        cue = self._cue(effect, clip_id, at_s, text, 0)
+        cue = self._cue(effect, clip_id, at_s, text, 0).model_copy(update={"tweak": tweak})
         shot = Shot(clip_id=clip_id, roll="a", in_s=0, out_s=0, clip_path=str(clip), clip_date=day)
         made = self._render_exact(cue, effect, clip, self._folder([shot], cue), self._scene(_Pick(cue, line)))
         with self._record_lock:
@@ -405,6 +409,7 @@ class EffectsService:
             effect=item["effect"], name=effect_label(effect.name, "") if effect else item["effect"],
             text=item.get("text", "") if effect and TEMPLATES[effect.template].captioned else "",
             at_s=item["at_s"], dur_s=item["duration_s"], keys=tuple((k[0], k[1], k[2], k[3]) for k in item["keys"]),
+            tweak=EffectTweak(**item.get("tweak", {})),
             sounds=frozenset(Path(s.ref).stem for s in TEMPLATES[effect.template].sfx) if effect else None,
         )
 
@@ -490,6 +495,7 @@ class EffectsService:
             "at_s": cue.at_s, "duration_s": cue.dur_s, "text": cue.text, "keys": cue.keys,
             "overlay": f"overlays/{cue.key}.mov", "preview": f"previews/{cue.key}.mp4",
             "poster": f"previews/{cue.key}.jpg", "created": _dt.datetime.now().isoformat(timespec="seconds"),
+            **({"tweak": cue.tweak.model_dump()} if cue.tweak != EffectTweak() else {}),
         })
         write_json(folder / "applied.json", {
             **manifest, "applied_dir": str(folder), "effects_library": str(self._effects.root), "items": items,

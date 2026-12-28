@@ -18,13 +18,18 @@ from .openai_cover import _data_uri
 from .openai_effects import _int, _listing, _rows
 
 _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或剪辑。把这句话变成一个 JSON 对象，说到好几处也只写一个。
-- op："add" 加特效；"replace" 把已有的特效换成别的；"remove" 去掉特效；
+- op："add" 加特效；"replace" 把已有的特效整个换成另一种；"remove" 把特效整个去掉；
+  "adjust" 特效还是这一个，只改它的一部分：去掉或只留【】里的某个部分（“去掉大眼”指部分，“去掉大眼特效”才是 "remove"）、去掉或改花字、放到人后面，
+  改颜色、大小、位置、出现的早晚、时长、跟着谁、声音等；
   "cut" 剪时间线本身：按时间或第几段来删掉、剪短、切开、挪动画面（没提到特效的删、剪都算这个）；
   其他要求一律填 ""：按内容找地方剪（口误、停顿、废话、某句话、某个话题）、插入或替换素材、字幕、调色、音量、提问等
 - start、end：说到的时间，单位秒；没说就填 null
 - existing：指的是下面哪几个已有特效（编号列表）；没有特指就填 []
 - effect：点名要用的新特效的 id；没点名就填 ""
 - text：指定的花字；没指定就填 ""
+- leave_out：adjust 时要去掉的部分，照抄已有特效后面【】里的名字；说“只要 X”就写其他的部分，但没提到花字就不要写花字；没有就填 []
+- behind：adjust 时要不要放到人物后面、背后，true 或 false
+- other：adjust 时上面几项装不下的要求，每项几个字，比如 ["大一点"]、["改成粉色"]、["晚半秒"]；没有就填 []
 - count：要加几个，默认 1
 
 时间线上已有的特效：
@@ -33,13 +38,17 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或
 特效库：
 {effects}
 
-只输出 JSON：{{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","count":1}}
+只输出 JSON：{{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","leave_out":[],"behind":false,"other":[],"count":1}}
 
 用户说：{text}"""
 
 _UNDERSTAND_EN = """The user is changing the comic effects or the cut of a Final Cut Pro project. Turn the message into one
 JSON object, a single one even when it names several places.
-- op: "add" an effect; "replace" effects that are there with others; "remove" effects;
+- op: "add" an effect; "replace" an effect that is there with a different one; "remove" whole effects;
+  "adjust" when it stays the same effect and only something about it changes: leaving out or keeping only one part
+  named in 【】 ("remove the eyes" is a part, "remove the eyes effect" is "remove"),
+  dropping or rewording its caption, putting it behind the person, its colour, size, position, timing, length, whom it
+  follows, its sound;
   "cut" for the timeline itself: deleting, shortening, splitting or moving footage by time or by clip number (deleting
   that does not mention an effect is this);
   anything else is "": finding what to cut by content (slips, pauses, a sentence, a topic), inserting or swapping
@@ -48,6 +57,10 @@ JSON object, a single one even when it names several places.
 - existing: the numbers of the effects below that are meant; [] when none in particular
 - effect: the id of the new effect asked for by name, else ""
 - text: the caption asked for, else ""
+- leave_out: for adjust, the parts that should go, copied from the names in 【】 after the effect; "only X" means all the
+  other parts, but never the caption unless the user mentions it; else []
+- behind: for adjust, whether it should go behind the person, true or false
+- other: for adjust, what the fields above cannot say, a few words each, such as ["bigger"], ["pink"], ["later"]; else []
 - count: how many to add, 1 by default
 
 Effects now on the timeline:
@@ -56,7 +69,7 @@ Effects now on the timeline:
 Effect library:
 {effects}
 
-Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","count":1}}
+Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","leave_out":[],"behind":false,"other":[],"count":1}}
 
 The user says: {text}"""
 
@@ -174,6 +187,10 @@ def _time(value: Any) -> float | None:
     return _seconds(value)
 
 
+def _words(value: Any) -> list[str]:
+    return [w for w in (clean_text(v, 20) for v in value) if w] if isinstance(value, list) else []
+
+
 def _amount(value: Any) -> float | None:
     try:
         return None if value is None or isinstance(value, bool) else float(value)
@@ -202,11 +219,12 @@ class LLMAssistModel:
         existing = data.get("existing")
         op, effect = str(data.get("op") or ""), str(data.get("effect") or "")
         return Instruction(
-            op=op if op in ("add", "replace", "remove", "cut") else "",
+            op=op if op in ("add", "replace", "remove", "adjust", "cut") else "",
             start_s=_seconds(data.get("start")), end_s=_seconds(data.get("end")),
             existing=[n - 1 for n in map(_int, existing) if 1 <= n <= len(placed)] if isinstance(existing, list) else [],
             effect=effect if effect in known else "",
             text=clean_text(data.get("text")), count=min(max(1, _int(data.get("count"))), 5),
+            leave_out=_words(data.get("leave_out")), behind=data.get("behind") is True, other=_words(data.get("other")),
         )
 
     def cuts(self, text: str, clips: list[str], before: list[str]) -> list[CutRequest]:

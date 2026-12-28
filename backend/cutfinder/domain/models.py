@@ -424,6 +424,14 @@ class EffectDef(BaseModel, frozen=True):
     params: dict[str, Any] = {}
 
 
+class EffectTweak(BaseModel, frozen=True):
+    """What the user wanted different about one effect on the timeline."""
+
+    without: list[str] = []          # ids of the template's parts that are not drawn
+    behind: bool = False             # its loose drawings are hidden by the people
+    seed: str = ""                   # key it was first drawn with, so that what is random stays the same
+
+
 class EffectCue(BaseModel, frozen=True):
     """One effect applied to a moment of a clip.
 
@@ -445,6 +453,7 @@ class EffectCue(BaseModel, frozen=True):
     keys: list[tuple[float, float, float, float]] = []
     sfx: list[EffectSfx] = []
     version: int = 1                 # of the template it was drawn with; an older one is drawn again
+    tweak: EffectTweak = EffectTweak()
 
 
 class FcpTarget(BaseModel, frozen=True):
@@ -502,6 +511,7 @@ class AssistEdit(BaseModel, frozen=True):
     end_s: float | None = None
     rejected: list[str] = []         # effect ids already tried here ("换一个")
     cuts: list[TimelineEdit] = []
+    changed: list[EditedEffect] = []  # effects that stayed, with something about them different
     warnings: list[str] = []
     created_at: str = ""
 

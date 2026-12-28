@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
+from pathlib import Path
 
 from .fcp_timeline import PlacedEffect, Piece, Timeline
 from .fcpxml import AudioInfo, EffectClip, MediaInfo, Resources, add_zoom, clean_name, connect_effect, fitted_height
@@ -38,6 +39,21 @@ def add_effect(timeline: Timeline, piece: Piece, at: Fraction, effect: EffectCli
     picture = sizes.get(asset.get("format") if asset is not None else None, (0, 0))
     frame_size = sizes.get(timeline.sequence.get("format"), (0, 0))
     add_zoom(clip.element, moves, fitted_height(picture, frame_size) if all((*picture, *frame_size)) else 1.0)
+
+
+def redraw_effect(timeline: Timeline, pieces: Iterable[PlacedEffect], effect: EffectClip, media: MediaInfo) -> None:
+    """Show another drawing of an effect that is there. Its time, layer, sounds and zoom stay as they are."""
+    resources = Resources(_resources(timeline))
+    ref = resources.asset_id(effect.overlay, media)
+    asset = next(a for a in resources.element.iterfind("asset") if a.get("id") == ref)
+    for piece in pieces:
+        piece.overlay.set("ref", ref)
+        piece.overlay.set("format", asset.get("format", ""))
+        piece.overlay.set("name", clean_name(effect.name))
+        for element in (piece.overlay, *piece.sounds):
+            note = element.find("note")
+            if note is not None and note.text:
+                note.text = note.text.replace(piece.key, Path(effect.overlay).stem)
 
 
 def remove_effect(timeline: Timeline, effect: PlacedEffect) -> bool:

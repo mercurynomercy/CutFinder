@@ -193,6 +193,7 @@ struct ProjectPanel: View {
                 }
             }
             ForEach(edit.removed, id: \.self) { row($0, "minus.circle", Theme.text3) }
+            ForEach(edit.changed ?? [], id: \.self) { row($0, "slider.horizontal.3", Theme.accent) }
             ForEach(edit.added, id: \.self) { row($0, "plus.circle.fill", Theme.success) }
             ForEach(edit.warnings, id: \.self) { w in
                 Text(w).font(Theme.caption).foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)

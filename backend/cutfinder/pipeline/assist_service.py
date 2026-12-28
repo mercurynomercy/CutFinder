@@ -23,7 +23,7 @@ from ..adapters.ffmpeg_probe import FfmpegProbe
 from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
 from ..cutplan.cut_requests import Unclear, as_model, clip_rows, from_model, resolve
 from ..cutplan.fcp_cut import CannotCut, cut
-from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, lost, next_version, remove_effect
+from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, lost, next_version, redraw_effect, remove_effect
 from ..cutplan.fcp_timeline import (
     Piece,
     PlacedEffect,
@@ -34,8 +34,17 @@ from ..cutplan.fcp_timeline import (
 )
 from ..cutplan.fcpxml import EffectClip, parse_audio_probe, parse_probe
 from ..cutplan.prompts import message
-from ..domain.models import AssistEdit, EditedEffect, EffectCue, EffectDef, FcpTarget, PendingClarification, TimelineEdit
-from ..effects.catalog import TEMPLATES, clean_text
+from ..domain.models import (
+    AssistEdit,
+    EditedEffect,
+    EffectCue,
+    EffectDef,
+    EffectTweak,
+    FcpTarget,
+    PendingClarification,
+    TimelineEdit,
+)
+from ..effects.catalog import TEMPLATES, Template, clean_text
 from ..ports.assist import AssistModel, FootageLines, Instruction, Look, PictureMatch
 from ..ports.cutplan import CutSessionStore
 from ..ports.effects import EffectUnavailable
@@ -53,9 +62,11 @@ _SHORTEST_S = min(t.dur_s for t in TEMPLATES.values())
 _ANYWHERE = ("punch-in", "speed-lines", "screen-shake", "caption-bar")
 # An effect found in a picture, carried along while a question is answered.
 _PICTURED = re.compile(r"\s*\[picture:([\w-]+)\]")
+_ABOUT_WORDS = re.compile(r"字|文案|标题|caption|text|word|letter|title", re.I)
+_KEEP = re.compile(r"[只留]|整个|全部|\b(only|just|keep|whole)\b", re.I)
 _COMMAND = re.compile(r"加|换|去掉|删|移除|add|replace|remove|delete", re.I)
 
-ASK, ASK_VERSION, ASK_CUTS, ASK_READD = "assist_ask", "assist_version", "assist_cuts", "assist_readd"
+ASK, ASK_VERSION, ASK_CUTS, ASK_READD, ASK_CHANGE = "assist_ask", "assist_version", "assist_cuts", "assist_readd", "assist_change"
 
 
 class _Stop(Exception):
@@ -99,6 +110,7 @@ class _Work:
     on_step: Callable[[str], None]
     added: list[EditedEffect] = field(default_factory=list)
     removed: list[EditedEffect] = field(default_factory=list)
+    changed: list[EditedEffect] = field(default_factory=list)
     clips: list[EffectClip] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)     # said before what was changed
@@ -143,6 +155,11 @@ class AssistService:
                 self._store.set_target(session_id, target.model_copy(update={"project": chosen, "known": known}))
                 return asked
             return answer
+        if pending.kind == ASK_CHANGE:
+            choice = parse_choice(answer, 0)
+            if choice and choice[0] == "cancel":
+                return Reply("nothing", answer, pending)
+            return answer if parse_range(answer) else f"{pending.resume_state['at']} {answer}"
         pictured = _PICTURED.search(asked)
         if _COMMAND.search(answer):
             return answer + (pictured[0] if pictured else "")
@@ -159,7 +176,7 @@ class AssistService:
         target = self._store.get_target(session_id)
         assert target is not None and target.project
         if isinstance(text, Reply) and text.does == "nothing":
-            return self._say("cut_cancelled" if text.pending.kind == ASK_CUTS else "cut_left")
+            return self._say("cut_left" if text.pending.kind == ASK_READD else "cut_cancelled")
         with tempfile.TemporaryDirectory(prefix="cutfinder-assist-") as tmp:
             try:
                 return self._handle(session_id, target, text, on_step, Path(tmp), pictures or [])
@@ -208,11 +225,11 @@ class AssistService:
         if missing:
             work.warnings.append(self._say("fcp_lost", names="、".join(missing)))
         self._store.add_edit(session_id, edit.model_copy(update={
-            "to_project": name, "added": work.added, "removed": work.removed, "warnings": work.warnings}))
+            "to_project": name, "added": work.added, "removed": work.removed, "changed": work.changed, "warnings": work.warnings}))
         self._store.set_target(session_id, target.model_copy(update={
             "project": name, "known": _family(target.project, list_projects(arrived_root), target.event)}))
         rows = [self._say(f"assist_{what}", list="；".join(self._row(e) for e in items))
-                for what, items in (("removed", work.removed), ("added", work.added)) if items]
+                for what, items in (("removed", work.removed), ("added", work.added), ("changed", work.changed)) if items]
         reply = "\n".join([*work.notes, *rows, *work.warnings,
                            self._say("assist_done", project=name, event=target.event, old=target.project)])
         if not work.again:
@@ -260,14 +277,15 @@ class AssistService:
         library = self._effects.library.load()
         rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
         told = f"{text}\n{self._say('assist_with_picture')}" if pictures or carried else text
-        asked = self._model.understand(told, rows, library) if text else Instruction("add")
+        described = [row + self._parts_note(e) for row, e in zip(rows, placed)]
+        asked = self._model.understand(told, described, library) if text else Instruction("add")
         if asked.op == "cut" or (before is not None and not asked.op):
             raise self._read_cuts(work, text, modified, before)
         span = self._range(timeline, text, asked)
         if not asked.op:
             raise _Stop(self._say("assist_help"))
 
-        if asked.op != "remove" and not asked.effect:
+        if asked.op not in ("remove", "adjust") and not asked.effect:
             if pictures:
                 asked = replace(asked, effect=self._from_picture(work, pictures))
                 text = f"{text} [picture:{asked.effect}]"
@@ -289,8 +307,13 @@ class AssistService:
             chosen = [e for e in chosen if e in in_span] or in_span
             if not chosen:
                 raise _Stop(self._say("assist_none_there", start=self._clock(timeline, span[0]), end=self._clock(timeline, span[1])))
-        elif not chosen:
+        elif asked.op == "adjust" and not chosen:              # "make it…": the one worked on last
+            recent = next((e for edit in reversed(self._store.get_edits(session_id)) for e in edit.changed + edit.added), None)
+            chosen = [e for e in placed if recent is not None and e.key == recent.key]
+        if not chosen:
             raise self._ask(self._say("assist_ask_range"), text)
+        if asked.op == "remove" and len({e.key for e in chosen}) == 1 and (parts := self._named_parts(chosen[0], text)):
+            asked = replace(asked, op="adjust", leave_out=parts)
         if asked.op == "remove":
             self._remove(work, chosen, placed)
             return blank
@@ -298,6 +321,9 @@ class AssistService:
             listed = "\n".join(f"- {rows[placed.index(e)]}" for e in chosen)
             raise self._ask(self._say("assist_ask_which", n=len(chosen), list=listed), text)
         old = chosen[0]
+        if asked.op == "adjust" or (asked.effect and asked.effect == old.record.effect):
+            # A picture of the project itself shows the effect that is there: never swap one for itself.
+            return self._adjust(work, asked, text, [e for e in placed if e.key == old.key], blank, tmp)
         start = max(old.start - Fraction(_AROUND_S), Fraction(0))
         end = min(max(e.end for e in chosen) + Fraction(_AROUND_S), timeline.end)
         self._remove(work, chosen, placed)
@@ -355,6 +381,7 @@ class AssistService:
                                              start_s=float(effect.start + tc_start), dur_s=float(effect.dur)))
             if effect.record.effect in known:
                 work.again.append({"effect": effect.record.effect, "text": effect.record.text, "label": self._label(effect),
+                                   "tweak": effect.record.tweak.model_dump(),
                                    "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur)})
         work.removed.sort(key=lambda e: e.start_s)
         work.again.reverse()
@@ -372,7 +399,8 @@ class AssistService:
             start = max(at - Fraction(_AROUND_S), Fraction(0))
             end = min(at + Fraction(old["dur_s"]) + Fraction(_AROUND_S), work.timeline.end)
             try:
-                self._add(work, start, end, library[old["effect"]], set(), old["text"], 1, tmp)
+                self._add(work, start, end, library[old["effect"]], set(), old["text"], 1, tmp,
+                          EffectTweak(**old.get("tweak", {})))
             except (_Stop, KeyError) as why:
                 logger.info("%s was not added again: %s", old["effect"], why)
                 failed.append(old["label"])
@@ -382,6 +410,101 @@ class AssistService:
         last = work.added[-1]
         begin = last.start_s - float(work.timeline.tc_start)
         return self._blank(work).model_copy(update={"start_s": begin, "end_s": begin + last.dur_s})
+
+    # ── changing something about an effect ───────────────────────
+
+    def _parts(self, effect: PlacedEffect) -> dict[str, str]:
+        """What is drawn and can be left out: name → id; the caption's id is ""."""
+        known = next((e for e in self._effects.library.load() if e.id == effect.record.effect), None)
+        if known is None:
+            return {}
+        template = TEMPLATES[known.template]
+        out = {names[self._lang == "en"]: part for part, names in template.parts.items() if part not in effect.record.tweak.without}
+        if effect.record.text and not template.needs_caption:
+            out[self._say("part_caption")] = ""
+        return out
+
+    def _named_parts(self, effect: PlacedEffect, text: str) -> list[str]:
+        """The parts *text* wants gone, for when "remove the big eyes" is taken for removing the whole effect."""
+        if _KEEP.search(text):
+            return []
+        said = text.replace(effect.record.name, "")
+        return [name for name in self._parts(effect) if re.search(rf"{re.escape(name)}(?!\s*(的?特效|effect))", said, re.I)]
+
+    def _parts_note(self, effect: PlacedEffect) -> str:
+        names = "、".join(self._parts(effect))
+        return f"【{names}】" if names else ""
+
+    def _adjust(self, work: _Work, asked: Instruction, text: str, pieces: list[PlacedEffect], blank: AssistEdit,
+                tmp: Path) -> AssistEdit:
+        """Draw an effect again with only what was asked for different, or say what cannot be changed."""
+        old, record = pieces[0], pieces[0].record
+        effect = next((e for e in self._effects.library.load() if e.id == record.effect), None)
+        if effect is None:
+            raise _Stop(self._say("change_unknown", name=self._label(old)))
+        template, parts = TEMPLATES[effect.template], self._parts(old)
+        words, without, behind = record.text, list(record.tweak.without), record.tweak.behind
+        done: list[str] = []
+        cannot = list(asked.other)
+        for name in dict.fromkeys(asked.leave_out):
+            if parts.get(name) == "" and not _ABOUT_WORDS.search(text):
+                continue                     # "only the stars" says nothing about the caption
+            if name not in parts:
+                cannot.append(self._say("change_leave_out", name=name))
+                continue
+            if parts[name]:
+                without.append(parts[name])
+            else:
+                words = ""
+            done.append(self._say("change_leave_out", name=name))
+        if asked.text and asked.text != words:
+            if template.captioned:
+                words = asked.text
+                done.append(self._say("change_words", text=words))
+            else:
+                cannot.append(self._say("change_words", text=asked.text))
+        if asked.behind and not behind:
+            if template.behind and template.behind not in without:
+                behind = True
+                done.append(self._say("change_behind", name=template.parts[template.behind][self._lang == "en"]))
+            else:
+                cannot.append(self._say("change_behind", name=self._say("change_it")))
+        if not cannot and template.parts and not words and set(template.parts) <= set(without):
+            cannot.append(self._say("change_nothing_left"))
+        if cannot or not done:
+            raise self._cannot_change(work.timeline, old, template, cannot)
+
+        path = old.clip.path
+        if path is None or not path.is_file():
+            raise _Stop(self._say("change_no_footage", name=self._label(old)))
+        work.on_step(self._say("assist_making", name=effect_label(effect.name, "")))
+        tweak = EffectTweak(without=without, behind=behind, seed=record.tweak.seed or old.key)
+        clip_id, lines, _ = self._footage.lines(path, record.at_s, record.at_s + record.dur_s)
+        try:
+            cue = self._effects.make(effect, path, clip_id, record.at_s, words, " ".join(line.text for line in lines),
+                                     _day(path), tweak)
+        except EffectUnavailable as why:
+            logger.info("%s cannot be changed: %s", effect.id, why)
+            raise _Stop(self._say("change_not_here", name=self._label(old), what="、".join(done))) from why
+        clip, _ = self._effects.effect_clip(cue, effect.name)
+        redraw_effect(work.timeline, pieces, clip, parse_probe(FfmpegProbe().probe_json(Path(clip.overlay))))
+        work.clips.append(clip)
+        work.changed.append(EditedEffect(
+            key=cue.key, effect=effect.id, label=f"{self._label(old)}：{'，'.join(done)}",
+            start_s=float(old.start + work.timeline.tc_start), dur_s=float(pieces[-1].end - old.start)))
+        return blank.model_copy(update={"start_s": float(old.start), "end_s": float(pieces[-1].end)})
+
+    def _cannot_change(self, timeline: Timeline, effect: PlacedEffect, template: Template, cannot: list[str]) -> _Reply:
+        """Nothing was changed: why, and what could be."""
+        options = [self._say("change_leave_out", name=name) for name in self._parts(effect)]
+        if template.behind and not effect.record.tweak.behind and template.behind not in effect.record.tweak.without:
+            options.append(self._say("change_behind", name=template.parts[template.behind][self._lang == "en"]))
+        name = self._label(effect)
+        said = self._say("change_cannot", name=name, what="、".join(cannot)) if cannot else self._say("change_what", name=name)
+        said += "\n" + self._say("change_options_words" if template.captioned else "change_options")
+        return _Reply(PendingClarification(
+            kind=ASK_CHANGE, question=said, options=[*options, self._say("change_swap"), self._say("change_remove"), self._say("cut_cancel")],
+            resume_state={"at": self._clock(timeline, effect.start)}))
 
     def _look(self, pictures: list[Path]) -> tuple[PictureMatch, EffectDef | None]:
         off = self._effects.library.disabled()
@@ -402,14 +525,15 @@ class AssistService:
 
     def _another(self, work: _Work, session_id: int, placed: list[PlacedEffect], blank: AssistEdit, tmp: Path) -> AssistEdit:
         edits = self._store.get_edits(session_id)
-        last = next((e for e in reversed(edits) if e.added), None)
+        last = next((e for e in reversed(edits) if e.added or e.changed), None)
         if last is None or last.start_s is None or last.end_s is None:
             raise _Stop(self._say("assist_no_last"))
-        old = [e for e in placed if e.key == last.added[-1].key]
+        shown = (last.added or last.changed)[-1]
+        old = [e for e in placed if e.key == shown.key]
         if not old:
             raise _Stop(self._say("assist_last_gone", project=work.target.project))
         self._remove(work, old, placed)
-        rejected = [*last.rejected, last.added[-1].effect]
+        rejected = [*last.rejected, shown.effect]
         # The same place on the timeline, even if the user moved it since.
         start, end = old[0].start, old[-1].end
         if any(e.cuts for e in edits[edits.index(last):]):      # the times back then are not the times now
@@ -460,7 +584,7 @@ class AssistService:
     # ── putting in ───────────────────────────────────────────────
 
     def _add(self, work: _Work, start: Fraction, end: Fraction, wanted: EffectDef | None, avoid: set[str],
-             caption: str, count: int, tmp: Path) -> None:
+             caption: str, count: int, tmp: Path, tweak: EffectTweak = EffectTweak()) -> None:
         timeline = work.timeline
         span = {"start": self._clock(timeline, start), "end": self._clock(timeline, end)}
         library = self._effects.library.load()
@@ -482,7 +606,7 @@ class AssistService:
             if not number:
                 work.on_step(self._say("assist_looking", **span))
             allowed = {id(p): [e for e in choice if self._suits(timeline, p, e, effects)] for p in usable}
-            if not self._add_one(work, usable, allowed, wanted, caption, tmp, effects):
+            if not self._add_one(work, usable, allowed, wanted, caption, tmp, effects, tweak):
                 if number:
                     work.warnings.append(self._say("assist_fewer", n=number))
                     return
@@ -506,7 +630,7 @@ class AssistService:
         return self._say("assist_needs", needs="、".join(self._say(f"need_{n}") for n in needs)) if needs else ""
 
     def _add_one(self, work: _Work, pieces: list[Piece], allowed: dict[int, list[EffectDef]], wanted: EffectDef | None,
-                 caption: str, tmp: Path, effects: list[PlacedEffect]) -> bool:
+                 caption: str, tmp: Path, effects: list[PlacedEffect], tweak: EffectTweak) -> bool:
         """Put the best effect that can be made on one of *pieces*; ``False`` when none can."""
         choice = [e for e in {e.id: e for es in allowed.values() for e in es}.values()]
         if not choice:
@@ -527,7 +651,7 @@ class AssistService:
             at_s = min(max(beat, first), first + float(spot.piece.dur) - template.dur_s)
             try:
                 cue = self._effects.make(effect, spot.piece.clip.path, spot.clip_id, at_s, text, spot.text,
-                                         _day(spot.piece.clip.path))
+                                         _day(spot.piece.clip.path), tweak)
             except EffectUnavailable as exc:
                 logger.info("%s does not work at %.1fs of %s: %s", effect.id, at_s, spot.piece.clip.path.name, exc)
                 continue

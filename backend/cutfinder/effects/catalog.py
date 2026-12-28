@@ -44,6 +44,9 @@ class Template:
     anchor: str = "start"            # the quote's "start" or "end" triggers it
     needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption" | "scene" (other footage)
     captioned: bool = True           # draws the caption the model wrote
+    needs_caption: bool = False      # and is nothing without it
+    parts: Mapping[str, tuple[str, str]] = field(default_factory=dict)  # drawings that can be left out: id → zh, en
+    behind: str = ""                 # the part that can go behind the people
     copies_picture: bool = False     # the overlay carries footage, so its colours must match
     params: Mapping[str, Any] = field(default_factory=dict)
     sfx: tuple[EffectSfx, ...] = ()
@@ -68,7 +71,7 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              1.7, needs=("face",), params={"mark": "！", "color": "#FF4646", "zoom": 1.75},
              sfx=_sfx(("Impacts & Crashes/Impact Hit.caf", 0, -10), ("People/No! Cartoon 1.caf", .3, -8))),
     Template("caption-bar", "名字条+台词条", "caption", ("金句", "人物自我标签"), ("我们是", "我就是"),
-             2.6, params={"color": "#FF7A3C"},
+             2.6, needs_caption=True, params={"color": "#FF7A3C"},
              sfx=_sfx(("Motions & Transitions/Swish 2.caf", 0, -8), ("Motions & Transitions/Bell Small.caf", .4, -10))),
     Template("caption-haha", "满屏哈哈哈", "caption", ("集体大笑",), ("哈哈哈",),
              2.4, needs=("person_mask",), captioned=False, params={"text": "哈哈哈哈哈~", "color": "#FFFFFF"},
@@ -107,19 +110,19 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              2.4, needs=("person_mask",), params={"color": "#F0703C"},
              sfx=_sfx(("People/Oh-No Cartoon 1.caf", .1, -6))),
     Template("giant-word", "超大字砸屏（花字限 1–4 个字）", "caption", ("强调情绪", "一个字的反应"), ("痛", "绝", "爽", "饿"),
-             1.7, needs=("short_caption",), params={"color": "#FFFFFF"},
+             1.7, needs=("short_caption",), needs_caption=True, params={"color": "#FFFFFF"},
              sfx=_sfx(("Impacts & Crashes/Impact Knock.caf", WORD_FIRST_S, -4),
                       ("Impacts & Crashes/Impact Hit.caf", WORD_LAST_S, -6))),
     Template("thinking-cloud", "紫色思考云（花字用空格分成 2–3 个短词）", "head", ("苦想", "等灵感", "接收信号"),
-             ("怎么说呢", "我在想", "想想", "灵感"), 3.0, needs=("face", "person_mask"),
+             ("怎么说呢", "我在想", "想想", "灵感"), 3.0, needs=("face", "person_mask"), needs_caption=True,
              params={"text": "让我想想", "color": "#8A5CE6"},
              sfx=_sfx(("Motions & Transitions/Shimmer Motion.caf", 0, 4),
                       *(("Motions & Transitions/Zap.caf", at, -12) for at in BOLTS_S)), version=2),
     Template("sound-burst", "魔性字喷涌（花字写 1–4 个字的拟声词）", "head", ("嚼嚼嚼", "魔性重复", "碎碎念"),
-             ("噼里啪啦", "嗡嗡", "咔嚓", "嘎嘣脆"), 2.6, needs=("face", "short_caption"), params={"color": "#FF5C8A"},
+             ("噼里啪啦", "嗡嗡", "咔嚓", "嘎嘣脆"), 2.6, needs=("face", "short_caption"), needs_caption=True, params={"color": "#FF5C8A"},
              sfx=_sfx(*(("Motions & Transitions/Cartoon Accent 16.caf", round(i * BURST_STEP_S, 2), -10) for i in range(12)))),
     Template("brain-loading", "大脑启动中（花字就是大标题）", "head", ("反应不过来", "卡壳", "努力理解"),
-             ("反应过来", "等一下", "没听懂", "什么意思"), 2.6, needs=("face",),
+             ("反应过来", "等一下", "没听懂", "什么意思"), 2.6, needs=("face",), needs_caption=True,
              params={"text": "大脑启动中", "color": "#2F9BFF"},
              sfx=_sfx(("Motions & Transitions/Cartoon Accent 22.caf", .1, -12), ("Motions & Transitions/Clock Cartoon.caf", .5, -2))),
     Template("laugh-heads", "哈哈哈飞头", "head", ("大笑", "笑出声", "嘲笑"), ("哈哈", "笑死", "太好笑"),
@@ -130,6 +133,7 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              sfx=_sfx(("People/Cry Cartoon 1.caf", 0, -8), ("Ambience/Water Fountain.caf", .1, -14)), version=2),
     Template("sparkle-eyes", "闪亮大眼", "head", ("装无辜", "期待", "求求了"), ("想要", "可以吗", "求你", "期待"),
              2.4, needs=("face",), copies_picture=True, params={"color": "#FFEC82"},
+             parts={"eyes": ("大眼", "big eyes"), "stars": ("星星", "stars")}, behind="stars",
              sfx=_sfx(("Motions & Transitions/Bell Cascade 1.caf", 0, -8),)),
     Template("electric-aura", "闪电气场", "person", ("燃起来了", "霸气", "开挂"), ("我来", "看我的", "有的就是钱", "冲啊"),
              2.4, needs=("person_mask",), params={"color": "#35D6FF"},
