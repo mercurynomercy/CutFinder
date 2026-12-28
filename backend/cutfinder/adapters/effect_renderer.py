@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import IO, Any
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
-from scipy.ndimage import distance_transform_edt, gaussian_filter1d, label
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
+from scipy.ndimage import distance_transform_edt, gaussian_filter, gaussian_filter1d, label
 
 from ..cutplan.fcpxml import MediaInfo, parse_probe
 from ..domain.models import SubjectMask
@@ -34,6 +34,7 @@ from ..effects.catalog import (
     DOT_STEP_S,
     DOTS,
     GLOOM_BOLT_S,
+    STRIKE_S,
     TEMPLATES,
     WORD_FIRST_S,
     WORD_LAST_S,
@@ -230,7 +231,8 @@ class _Scene:
     """The decoded frames of the moment plus lazily computed faces and masks."""
 
     def __init__(self, job: RenderJob, frames: list[Path], rate: Fraction, analyzer: SwiftVisionAnalyzer,
-                 work: Path) -> None:
+                 work: Path, scene_frames: list[Path]) -> None:
+        self.scene_frames = scene_frames         # the other footage, for the effect that shows some
         self.job, self.frames, self.rate, self.analyzer, self.work = job, frames, rate, analyzer, work
         self.n = len(frames)
         with Image.open(frames[0]) as im:
@@ -1296,12 +1298,351 @@ def _laughs(s: _Scene) -> tuple[Keys, Draw]:
     return [], draw
 
 
+def _tears(s: _Scene) -> tuple[Keys, Draw]:
+    marks = s.marks(.1)
+    fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
+    w, h = 1.9 * fw, 2.3 * fh                    # one stream, running from the top middle down and outwards
+    edge, body, pale = _tint(s.colour, -.55), s.colour, _tint(s.colour, .55)
+    rng = random.Random(s.job.key)
+    lanes = [(rng.uniform(-.8, .8), rng.random(), rng.uniform(.10, .26), rng.uniform(1.0, 1.5), j % 3 == 0) for j in range(15)]
+    foam = [(rng.uniform(-1.1, 1.1), rng.uniform(.10, .2), rng.uniform(0, 6.3)) for _ in range(9)]
+
+    def middle(q: float) -> float:
+        return float(.5 + .27 * q ** 1.15) * w         # it leaves the cheek and falls away from the chin
+
+    def half(q: float) -> float:
+        return (.085 + .10 * min(1.0, q * 1.6)) * fw
+
+    def stream(pen: ImageDraw.ImageDraw, k: float, t: float, long: float) -> None:
+        qs = [long * j / 24 for j in range(25)]
+        for grow, fill in ((.022 * fw, edge), (0.0, body)):
+            sides = [[((middle(q) + side * (half(q) + grow) + .012 * fw * math.sin(q * 16 - t * 22 + side)) * k, (q * h + .1 * fw) * k)
+                      for q in qs] for side in (-1, 1)]
+            pen.polygon(sides[0] + sides[1][::-1], fill=fill)
+            r = (half(0) + grow) * k
+            y = .1 * fw * k
+            pen.ellipse((middle(0) * k - r, y - r * .8, middle(0) * k + r, y + r * .8), fill=fill)
+        for across, start, size, speed, white in lanes:
+            q0 = (start + t * speed) % 1.2 - .1
+            qs = [q for q in np.linspace(q0, q0 + size, 9) if 0 <= q <= long - .02]
+            if len(qs) > 2:                      # a streak that is thin at both ends
+                thick = (.018 if white else .034) * fw
+                sides = [[((middle(q) + across * half(q) + side * thick * math.sin(math.pi * n / (len(qs) - 1))) * k,
+                           (q * h + .1 * fw) * k) for n, q in enumerate(qs)] for side in (-1, 1)]
+                pen.polygon(sides[0] + sides[1][::-1], fill=_WHITE if white else pale)
+        for across, r, phase in foam:
+            x, y = middle(long) + across * half(long) * 1.3, long * h + (.05 - .06 * math.sin(t * 17 + phase)) * fw
+            r = r * fw * .8 * (.85 + .15 * math.sin(t * 13 + phase))
+            pen.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=(245, 252, 255, 255), outline=pale,
+                        width=max(1, round(.015 * fw * k)))
+
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, m = i / float(s.rate), marks[i]
+        long = .88 * min(1.0, max(.04, t / .4))
+        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)):
+            water = _sprite(w, h, partial(stream, t=t + side, long=long))
+            if side < 0:
+                water = water.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            put(canvas, _faded(water, .93), x, y + .04 * fh - .1 * fw + h / 2)
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -3)
+
+    return [], draw
+
+
+def _star(pen: ImageDraw.ImageDraw, x: float, y: float, r: float, fill: Colour) -> None:
+    pen.polygon([(x + math.cos(j * math.pi / 4) * r * (1 if j % 2 == 0 else .27),
+                  y + math.sin(j * math.pi / 4) * r * (1 if j % 2 == 0 else .27)) for j in range(8)], fill=fill)
+
+
+def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
+    marks = s.marks(.1)
+    gap = float(np.median(np.hypot(marks[:, 6] - marks[:, 4], marks[:, 7] - marks[:, 5])))
+    fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
+    if gap < .3 * fw:
+        raise EffectUnavailable("the face is turned away")
+    # The person's own eyes, cut out and magnified: a sticker with a white edge, not a changed face.
+    zoom, half_w, half_h = 2.15, .235 * gap, .17 * gap
+    size = (max(2, round(2 * half_w * zoom)), max(2, round(2 * half_h * zoom)))
+    rim = max(2, round(.035 * gap))
+    whole = (size[0] + 2 * rim, size[1] + 2 * rim)
+    edge = _sprite(*whole, lambda pen, k: pen.ellipse((0, 0, whole[0] * k - 1, whole[1] * k - 1), fill=_WHITE))
+    hole = _sprite(*size, lambda pen, k: pen.ellipse((0, 0, size[0] * k - 1, size[1] * k - 1), fill=_WHITE)).getchannel("A")
+
+    rng = random.Random(s.job.key)
+    stars = [(a + rng.uniform(-9, 9), rng.uniform(1.0, 1.35), rng.uniform(.13, .24), rng.random())
+             for a in (-160, -130, -50, -20, 8, 172)]
+
+    def shiny(pen: ImageDraw.ImageDraw, k: float) -> None:
+        _star(pen, .3 * fw * k, .3 * fw * k, .29 * fw * k, _WHITE)
+        _star(pen, .3 * fw * k, .3 * fw * k, .2 * fw * k, s.colour)
+
+    twinkle = _sprite(.6 * fw, .6 * fw, shiny)
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, m = i / float(s.rate), marks[i]
+        tilt = -math.degrees(math.atan2(m[7] - m[5], m[6] - m[4]))
+        grown = pop(i, 0, s.f(.3))
+        turn = math.radians(-tilt)
+        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)):
+            # Upright eye first, so the oval follows the tilt of the head.
+            c, d = math.cos(turn) / zoom, math.sin(turn) / zoom
+            view = picture.convert("RGBA").transform(size, Image.Transform.AFFINE, (
+                c, -d, x - c * size[0] / 2 + d * size[1] / 2, d, c, y - d * size[0] / 2 - c * size[1] / 2), Image.Resampling.BICUBIC)
+            view.putalpha(hole)
+            sticker = edge.copy()
+            sticker.alpha_composite(view, (rim, rim))
+            put(canvas, sticker, x + side * .06 * gap, y, grown * (1 + .03 * math.sin(t * 9)), tilt)
+        for a, far, big, start in stars:
+            shine = math.sin(((t * 1.1 + start) % 1) * math.pi) ** 2
+            if t > .3:
+                put(canvas, twinkle, m[0] + math.cos(math.radians(a)) * far * .85 * fw,
+                    m[1] + math.sin(math.radians(a)) * far * .8 * fh, shine * big * 2.2, 14 * math.sin(t * 3 + a))
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), 3)
+
+    return [], draw
+
+
+def _aura(s: _Scene) -> tuple[Keys, Draw]:
+    middle = [p for p in s.people(s.n // 2) if .03 < p[0].area < .6]
+    if not middle:
+        raise EffectUnavailable("nobody to cut out")
+    subject = max(middle, key=lambda p: p[0].area)[0]
+    w, h, half = max(2, s.w // 2), max(2, s.h // 2), .5 * s.u      # worked out at half size
+    noise = np.random.default_rng(int.from_bytes(s.job.key.encode()[:6], "big"))
+
+    def field(rough: float) -> Any:
+        values = gaussian_filter(noise.standard_normal((h // 4 + 1, w // 4 + 1)), max(.6, rough * half / 4))
+        large = np.asarray(Image.fromarray((values / values.std()).astype("float32")).resize((w, h), Image.Resampling.BICUBIC))
+        return large
+
+    coarse, fine = [field(34) for _ in range(6)], [field(9) for _ in range(6)]
+    colour = np.array(s.colour[:3], dtype="float32")
+    rng = random.Random(s.job.key)
+    arcs = [bolt(rng.uniform(120, 230) * s.u, 5 * s.u, f"{s.job.key}{j}", s.colour[:3]) for j in range(8)]
+    last: list[Image.Image] = []
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t = i / float(s.rate)
+        mask = s.person(i, subject.x) or (last[0] if last else None)
+        if mask is None:
+            return
+        last[:] = [mask]
+        inside = np.asarray(mask.resize((w, h))) >= 128
+        away = distance_transform_edt(~inside).astype("float32")
+        step, power = int(t * 15), min(1.0, t / .25)
+        surge = power * (1 + .25 * math.sin(t * 11))
+        # Jagged lines that keep jumping around the outline, over a glow.
+        light = .55 * np.exp(-away / (30 * half)) * surge
+        core = np.zeros_like(away)
+        for j, (reach, thick) in enumerate(((15, 2.6), (27, 1.9), (42, 1.3))):
+            wave = reach + 9 * coarse[(step + 2 * j) % 6] + 5 * fine[(step * 5 + j) % 6]
+            near = np.abs(away - np.maximum(2, wave) * half) / np.maximum(.8, half)
+            core = np.maximum(core, np.clip(thick * 1.5 + 1 - near, 0, 1))
+            light = np.maximum(light, .85 * np.exp(-near / 7))
+        alpha = np.clip(np.maximum(light, core) * power, 0, 1) * np.clip(1.6 - away / (75 * half), 0, 1)
+        rgb = colour + (255 - colour) * np.maximum(core, .45 * light)[..., None]
+        glow = Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype("uint8")).resize((s.w, s.h), Image.Resampling.BICUBIC)
+        canvas.alpha_composite(glow)
+        ring = np.argwhere((away > 6 * half) & (away < 6 * half + 2))
+        beat = random.Random(f"{s.job.key}{step}")
+        if len(ring) and power == 1:
+            gy, gx = np.gradient(gaussian_filter(away, 3))
+            for _ in range(3):                    # discharges shooting off the body
+                y, x = ring[beat.randrange(len(ring))]
+                turn = math.degrees(math.atan2(gx[y, x], gy[y, x]))        # the bolts are drawn pointing down
+                arc = arcs[beat.randrange(len(arcs))]
+                far, a = arc.height * .42, math.radians(turn)
+                put(canvas, arc, 2 * x + math.sin(a) * far, 2 * y + math.cos(a) * far, 1, turn)
+        kept = s.everyone(i) or mask              # nothing is drawn over the people
+        canvas.putalpha(ImageChops.subtract(canvas.getchannel("A"), ImageChops.lighter(kept, mask)))
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
+
+    return [], draw
+
+
+def _thunder(s: _Scene) -> tuple[Keys, Draw]:
+    faces = s.need_faces(.08)
+    if s.everyone(s.n // 2) is None:
+        raise EffectUnavailable("nobody to cut out")
+    fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
+    if float(np.median(faces[:, 1])) < .85 * fh:
+        raise EffectUnavailable("no room above the head")
+    w, h = 2.7 * fw, 3.0 * fh                    # the face's centre lies at (.5, .62) of the wig
+    ink = (24, 18, 22, 255)
+
+    def wig(sheet: int) -> Image.Image:
+        rng = random.Random(f"{s.job.key}{sheet // 100}")
+        shake = random.Random(sheet)
+        dark, light = _tint(s.colour, -.4), _tint(s.colour, .28)
+        # Layers of locks from the back to the front: angle step, reach, half width, colour.
+        layers = [(11, .98, 8.5, dark), (10, .84, 7.5, s.colour), (12, .62, 7.5, _tint(s.colour, .12)), (13, .34, 8.5, s.colour)]
+        locks = [(a + rng.uniform(-4, 4), reach * rng.uniform(.8, 1.12) * (1 - .3 * abs(a + 90) / 118), wide, rng.uniform(-12, 12), fill)
+                 for step, reach, wide, fill in layers for a in range(-208, 29, step)]
+        strands = [(rng.uniform(-200, 20), rng.uniform(.52, .85), rng.uniform(-6, 6), rng.random() < .6) for _ in range(70)]
+
+        def paint(pen: ImageDraw.ImageDraw, k: float) -> None:
+            cx, cy = .5 * w * k, .62 * h * k - .12 * fh * k
+
+            def at(a: float, out: float) -> tuple[float, float]:
+                return cx + math.cos(math.radians(a)) * out * fw * k, cy + math.sin(math.radians(a)) * out * 1.08 * fh * k
+
+            pen.ellipse((cx - .56 * fw * k, cy - .55 * fh * k, cx + .56 * fw * k, cy + .5 * fh * k), fill=dark)
+            for a, reach, wide, bend, fill in locks:
+                bend += shake.uniform(-2, 2)
+                tip, out = at(a + bend, .42 + reach * .72), .42 + reach * .36
+                shape = [at(a - wide * 1.5, .26), at(a - wide * .62 + bend * .3, out), tip, at(a + wide * .62 + bend * .3, out), at(a + wide * 1.5, .26)]
+                pen.polygon(shape, fill=fill)
+                pen.line(shape[:3] + shape[2:], fill=ink, width=max(1, round(.012 * fw * k)), joint="curve")
+            for a, out, bend, bright in strands:
+                pen.line((*at(a, out - .16), *at(a + bend, out + .1)), fill=light if bright else ink, width=max(1, round(.009 * fw * k)))
+            # Open below the fringe, so the face stays free.
+            pen.ellipse((cx - .47 * fw * k, cy - .36 * fh * k, cx + .47 * fw * k, cy + 1.2 * fh * k), fill=(0, 0, 0, 0))
+            for n in range(11):                   # singed fringe
+                x = cx + (n - 5) * .088 * fw * k
+                y = cy - (.40 - .013 * (n - 5) ** 2) * fh * k
+                pen.polygon([(x - .07 * fw * k, y), (x + .07 * fw * k, y),
+                             (x + rng.uniform(-.06, .06) * fw * k, y + rng.uniform(.1, .2) * fh * k)],
+                            fill=dark if n % 2 else s.colour)
+
+        return _sprite(w, h, paint)
+
+    wigs = [wig(j) for j in range(3)]
+    top = float(np.median(faces[:, 1])) - 1.0 * fh
+    strike = bolt(max(1.2 * fh, top + .55 * fh), .085 * fw, s.job.key, (255, 236, 140), aimed=True)
+    slant = bolt(max(1.8 * fw, .42 * s.w), .085 * fw, s.job.key + "d", (255, 226, 110), aimed=True)
+    length = slant.height - 2 * round(.085 * fw * 7)
+    # They come in from the top corners, flatter when there is little room above the head.
+    lean = math.degrees(math.acos(float(np.clip((float(np.median(faces[:, 1])) - .5 * fh) / length, .12, .8))))
+    side = bolt(1.1 * fw, .04 * fw, s.job.key + "s", (255, 236, 140))
+    puff = _faded(_puff(.55 * fw), .8)
+    rng = random.Random(s.job.key)
+    rays = [(rng.uniform(0, 360), rng.uniform(2, 6), rng.uniform(.8, 1.25)) for _ in range(26)]
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, (cx, cy) = i / float(s.rate), faces[i][:2]
+        since = t - STRIKE_S
+        if since >= 0:
+            blaze = max(0.0, 1 - since / 1.1)     # light bursts out behind the people
+            if blaze:
+                small = Image.new("RGBA", (max(1, s.w // 2), max(1, s.h // 2)))
+                pen, far = ImageDraw.Draw(small), math.hypot(s.w, s.h) / 2
+                pen.rectangle((0, 0, *small.size), fill=(255, 214, 70, round(150 * blaze)))
+                for a, wide, reach in rays:
+                    r = far * reach * min(1.0, .4 + since * 3)
+                    pen.polygon([(cx / 2, cy / 2), *((cx / 2 + math.cos(math.radians(a + q + since * 25)) * r,
+                                                    cy / 2 + math.sin(math.radians(a + q + since * 25)) * r) for q in (-wide, wide))],
+                                fill=(255, 252, 215, round(235 * blaze)))
+                canvas.alpha_composite(small.resize((s.w, s.h), Image.Resampling.BILINEAR))
+                mask = s.everyone(i)
+                assert mask is not None
+                canvas.putalpha(ImageChops.subtract(canvas.getchannel("A"), mask))
+            grown = max(.8, pop(i, s.f(STRIKE_S), s.f(.3)))      # never small enough to cover the face
+            put(canvas, wigs[int(t * 12) % 3 if since < .9 else 0], cx, cy - .12 * h * grown, grown)
+            for j in range(9):
+                age = (since - .35 - j * .16) / 1.0
+                if 0 < age < 1:
+                    put(canvas, _faded(puff, 1.2 * (1 - age)), cx + ((j * .37) % 1 - .5) * 1.0 * fw + .1 * fw * math.sin(t * 4 + j),
+                        cy - (1.0 + .75 * age) * fh, .4 + .8 * age)
+            if since < .9 and int(t * 16) % 2:    # sparks still jump around the hair
+                for turn, x, y in ((118, .95, -.75), (-118, -.95, -.75)):
+                    put(canvas, side, cx + x * fw * 1.15, cy + y * fh, .6, turn)
+        flash = max(0.0, 1 - since / .3) if since >= 0 else 0.0
+        if flash:
+            canvas.alpha_composite(Image.new("RGBA", canvas.size, (255, 255, 255, round(225 * flash ** 1.5))))
+        if -.12 <= since < .3:
+            shown = 1.0 if since < .15 else .55
+            put(canvas, _faded(strike, shown), cx, cy - .6 * fh - strike.height / 2 + .6 * fw)
+            for angle in (-lean, lean):          # the bolt points down, turned it comes in from the side
+                put(canvas, _faded(slant, shown), cx - math.sin(math.radians(angle)) * (length / 2 + .4 * fw),
+                    cy - .5 * fh - math.cos(math.radians(angle)) * length / 2, 1, angle)
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(STRIKE_S + .3), s.f(.25)), -5)
+
+    return [], draw
+
+
+def _theater(s: _Scene) -> tuple[Keys, Draw]:
+    if not s.scene_frames:
+        raise EffectUnavailable("no related footage")
+    faces = s.need_faces(.06)
+    cx, cy, fw, fh = np.median(faces, axis=0)[:4]
+    edge = .02 * s.w
+    rooms = {side: (s.w - cx if side > 0 else cx) - .85 * fw - edge for side in (-1, 1)}
+    for x, y, w, h in s.neighbours():            # do not cover somebody else's face
+        side = 1 if x > cx else -1
+        rooms[side] = min(rooms[side], abs(x - cx) - .7 * w - .85 * fw)
+    side = max(rooms, key=lambda k: rooms[k])
+    wide = min(rooms[side], .46 * s.w, 1.45 * .74 * s.h)
+    if wide < .22 * s.w:
+        raise EffectUnavailable("no room beside the head")
+    tall = wide / 1.45
+    x0 = float(cx + side * (.85 * fw + wide / 2))
+    y0 = float(np.clip(cy - .55 * fh, tall / 2 + edge, s.h - tall / 2 - edge))
+
+    def cloud(pen: ImageDraw.ImageDraw, k: float, grow: float, fill: Any) -> None:
+        w, h = wide * k, tall * k
+        pen.rounded_rectangle((.13 * w - grow * k, .14 * h - grow * k, .87 * w + grow * k, .86 * h + grow * k), .2 * h, fill=fill)
+        for j in range(13):                       # bumps all along the edge
+            a = j / 13 * 2 * math.pi + .2
+            x, y = .5 + .355 * math.cos(a), .5 + .33 * math.sin(a)
+            r = (.105 + .02 * math.sin(j * 2.4)) * w + grow * k
+            pen.ellipse((x * w - r, y * h - r, x * w + r, y * h + r), fill=fill)
+
+    size = (max(1, round(wide)), max(1, round(tall)))
+    line = .018 * wide
+    dark = _tint(s.colour, -.45)
+
+    def bordered(pen: ImageDraw.ImageDraw, k: float) -> None:
+        cloud(pen, k, 0, dark)
+        cloud(pen, k, -.28 * line, _WHITE)
+
+    def dot(pen: ImageDraw.ImageDraw, k: float, d: float) -> None:
+        pen.ellipse((0, 0, d * k - 1, d * k - 1), fill=dark)
+        pen.ellipse((.1 * d * k, .1 * d * k, .9 * d * k, .9 * d * k), fill=_WHITE)
+
+    frame = _sprite(*size, bordered)
+    inner = _sprite(*size, lambda pen, k: cloud(pen, k, -1.35 * line, (0, 0, 0, 255))).getchannel("A")
+    text, y_text = s.caption(_YELLOW), s.caption_y()
+
+    def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
+        t, dx, dy = i / float(s.rate), faces[i][0] - cx, faces[i][1] - cy
+        for j, (q, r) in enumerate(((.12, .045), (.42, .075), (.74, .11))):      # dots from the head to the bubble
+            head = (cx + side * .62 * fw, cy - .62 * fh)
+            goal = (x0 - side * .47 * wide, y0 + .2 * tall)
+            shown = pop(i, s.f(.08 * j), s.f(.22))
+            if shown > .02:
+                d = r * 2 * fw
+                put(canvas, _sprite(d, d, partial(dot, d=d)), head[0] + (goal[0] - head[0]) * q + dx * (1 - q), head[1] + (goal[1] - head[1]) * q + dy * (1 - q), shown)
+        shown = pop(i, s.f(.24), s.f(.35))
+        if shown > .02:
+            with Image.open(s.scene_frames[min(i, len(s.scene_frames) - 1)]) as im:
+                view = ImageOps.fit(im.convert("RGBA"), size, Image.Resampling.BICUBIC)
+            view.putalpha(inner)
+            bubble = frame.copy()
+            bubble.alpha_composite(view)
+            put(canvas, bubble, x0, y0 + .012 * s.h * math.sin(t * 2.4), shown, 1.2 * math.sin(t * 1.9))
+        if text:
+            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
+
+    return [], draw
+
+
 _DRAWERS: dict[str, Callable[[_Scene], tuple[Keys, Draw]]] = {
     "bighead-track": _bighead, "person-popout": _popout, "question-head": _headzoom, "exclaim-head": _headzoom,
     "caption-bar": _bar, "caption-haha": _haha, "punch-in": _punch, "screen-shake": _shake, "speed-lines": _speed,
     "freeze-frame": _freeze, "speechless-dots": _dots, "fire-eyes": _fire, "kettle-steam": _kettle,
     "gloom-cloud": _cloud, "snot-bubble": _snot, "swirl-sky": _swirl, "giant-word": _giant,
     "thinking-cloud": _thinking, "sound-burst": _burst, "brain-loading": _loading, "laugh-heads": _laughs,
+    "tear-falls": _tears, "sparkle-eyes": _sparkle, "electric-aura": _aura, "thunder-hair": _thunder,
+    "mind-theater": _theater,
 }
 
 
@@ -1352,8 +1693,17 @@ class FfmpegEffectRenderer:
             rate /= 2
         with tempfile.TemporaryDirectory(prefix="cutfinder-effect-") as tmp:
             work = Path(tmp)
-            frames = self._decode(job, info, rate, max(8, round(template.dur_s * rate)), work)
-            scene = _Scene(job, frames, rate, self._analyzer, work)
+            count = max(8, round(template.dur_s * rate))
+            frames = self._decode(job.clip_path, job.at_s, info, rate, count, work)
+            other: list[Path] = []
+            if job.scene is not None:
+                path, at_s = job.scene
+                shown = parse_probe(self._probe.probe_json(path))
+                if shown.color_space not in (None, "1-1-1 (Rec. 709)"):
+                    raise EffectUnavailable("HDR footage")
+                (work / "scene").mkdir()
+                other = self._decode(path, at_s, shown, rate, count, work / "scene", 960)
+            scene = _Scene(job, frames, rate, self._analyzer, work, other)
             keys, draw = _DRAWERS[job.template](scene)
             overlay, preview, poster = self._encode(job, scene, keys, draw)
         return Rendered(overlay, preview, poster, [
@@ -1366,16 +1716,17 @@ class FfmpegEffectRenderer:
         if proc.returncode != 0:
             raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[-300:]}")
 
-    def _decode(self, job: RenderJob, info: MediaInfo, rate: Fraction, count: int, work: Path) -> list[Path]:
-        shrink = min(1.0, _LONG_SIDE / max(info.width, info.height))
+    def _decode(self, clip: Path, at_s: float, info: MediaInfo, rate: Fraction, count: int, work: Path,
+                longest: int = _LONG_SIDE) -> list[Path]:
+        shrink = min(1.0, longest / max(info.width, info.height))
         width, height = (max(2, round(v * shrink / 2) * 2) for v in (info.width, info.height))
         # Half a frame early, so rounding never skips the first frame.
-        start = max(0.0, job.at_s - .5 / float(rate))
-        self._run(["-ss", f"{start:.6f}", "-i", str(job.clip_path), "-an", "-vf", f"fps={rate},scale={width}:{height}",
+        start = max(0.0, at_s - .5 / float(rate))
+        self._run(["-ss", f"{start:.6f}", "-i", str(clip), "-an", "-vf", f"fps={rate},scale={width}:{height}",
                    "-frames:v", str(count), "-q:v", "2", str(work / "%05d.jpg")])
         frames = sorted(work.glob("*.jpg"))
         if len(frames) < 2:
-            raise RuntimeError(f"no pictures at {job.at_s:.2f}s in {job.clip_path.name}")
+            raise RuntimeError(f"no pictures at {at_s:.2f}s in {clip.name}")
         # The very end of a clip can fall a frame short: hold the last one.
         return frames + [frames[-1]] * (count - len(frames))
 

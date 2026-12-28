@@ -74,8 +74,9 @@ def cloud_image(puffs: list[Puff], size: tuple[float, float], ramp: Ramp) -> Ima
     return im.resize((max(1, round(size[0])), max(1, round(size[1]))), Image.Resampling.BICUBIC)
 
 
-def bolt(length: float, width: float, seed: str, glow: tuple[int, int, int]) -> Image.Image:
-    """A lightning bolt pointing down, with side branches and a glow. It starts at the top centre."""
+def bolt(length: float, width: float, seed: str, glow: tuple[int, int, int], aimed: bool = False) -> Image.Image:
+    """A lightning bolt pointing down, with side branches and a glow. It starts at the top centre; an
+    *aimed* one also ends at the bottom centre."""
     rng, k = random.Random(seed), 2
     pad = round(width * 7)
     size = (round(length * .9) + 2 * pad, round(length) + 2 * pad)
@@ -87,6 +88,9 @@ def bolt(length: float, width: float, seed: str, glow: tuple[int, int, int]) -> 
         for j in range(steps):
             a = turn + rng.uniform(-.75, .75)
             nx, ny = x + math.sin(a) * left / steps, y + math.cos(a) * left / steps
+            if aimed and depth == 0:
+                ny = pad + length * (j + 1) / steps
+                nx = size[0] / 2 + (nx - size[0] / 2) * (1 - (j + 1) / steps)
             wide = thick * (1 - .75 * j / steps)
             pen.line((x * k, y * k, nx * k, ny * k), fill=255, width=max(1, round(wide * k)))
             if depth < 2 and j and rng.random() < .45:

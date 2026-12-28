@@ -27,6 +27,7 @@ WORD_FIRST_S = .1
 WORD_LAST_S = .32
 GLOOM_BOLT_S = .95                       # it flickers a second time .2 s later
 BOLTS_S = (.7, 1.25, 1.9, 2.45)          # lightning around the thinking head
+STRIKE_S = .3                            # when the lightning hits the head
 BURST_STEP_S = .17                       # between two strings of sound words
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -40,7 +41,7 @@ class Template:
     keywords: tuple[str, ...]
     dur_s: float
     anchor: str = "start"            # the quote's "start" or "end" triggers it
-    needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption"
+    needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption" | "scene" (other footage)
     captioned: bool = True           # draws the caption the model wrote
     copies_picture: bool = False     # the overlay carries footage, so its colours must match
     params: Mapping[str, Any] = field(default_factory=dict)
@@ -120,6 +121,21 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
     Template("laugh-heads", "哈哈哈飞头", "head", ("大笑", "笑出声", "嘲笑"), ("哈哈", "笑死", "太好笑"),
              2.6, needs=("face", "person_mask"), copies_picture=True, params={"color": "#4AA8FF"},
              sfx=_sfx(("People/Laugh Cartoon 3.caf", 0, -6), ("People/Laugh Cartoon 5.caf", 1.0, -10))),
+    Template("tear-falls", "瀑布泪", "head", ("委屈", "感动", "心疼钱"), ("好感动", "委屈", "想哭", "好贵"),
+             2.4, needs=("face",), params={"color": "#6CC4FF"},
+             sfx=_sfx(("People/Cry Cartoon 1.caf", 0, -8), ("Ambience/Water Fountain.caf", .1, -14))),
+    Template("sparkle-eyes", "闪亮大眼", "head", ("装无辜", "期待", "求求了"), ("想要", "可以吗", "求你", "期待"),
+             2.4, needs=("face",), copies_picture=True, params={"color": "#FFEC82"},
+             sfx=_sfx(("Motions & Transitions/Bell Cascade 1.caf", 0, -8),)),
+    Template("electric-aura", "闪电气场", "person", ("燃起来了", "霸气", "开挂"), ("我来", "看我的", "有的就是钱", "冲啊"),
+             2.4, needs=("person_mask",), params={"color": "#35D6FF"},
+             sfx=_sfx(("Motions & Transitions/Zap.caf", 0, -6), ("Mech:Tech/Electrical Noise 1.caf", .1, -12))),
+    Template("thunder-hair", "雷劈炸毛", "head", ("震惊", "翻车", "晴天霹雳"), ("什么", "完了", "不会吧", "翻车"),
+             2.4, needs=("face", "person_mask", "headroom"), params={"color": "#4A3630"},
+             sfx=_sfx(("Ambience/Thunder and Lightning 1.caf", STRIKE_S, -2), ("Motions & Transitions/Zap.caf", STRIKE_S, -6))),
+    Template("mind-theater", "脑内小剧场", "overlay", ("回忆", "脑补", "嘴馋"), ("想起", "想吃", "上次", "好像"),
+             3.0, needs=("face", "scene"), params={"color": "#6C63C7"},
+             sfx=_sfx(("Motions & Transitions/Harp Transition 1.caf", 0, -8),)),
 )}
 # Needs nothing from the picture, and is no longer than any template it stands in for.
 FALLBACK = "punch-in"

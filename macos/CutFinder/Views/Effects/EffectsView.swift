@@ -262,6 +262,7 @@ private enum EffectText {
         case "person_mask": String(localized: "要能抠出人物")
         case "headroom": String(localized: "头顶要有空间")
         case "short_caption": String(localized: "花字最多 4 个字")
+        case "scene": String(localized: "素材库里要有相关的 B-roll")
         case "sdr": String(localized: "不支持 HDR 素材")
         default: id
         }

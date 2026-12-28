@@ -462,7 +462,7 @@ nonisolated struct EffectItem: Codable, Identifiable, Sendable {
     var keywords: [String]
     var enabled: Bool
     var duration_s: Double
-    var limits: [String]     // "face" | "person_mask" | "headroom" | "short_caption" | "sdr"
+    var limits: [String]     // "face" | "person_mask" | "headroom" | "short_caption" | "scene" | "sdr"
     var preview: String?
     var poster: String?
 }

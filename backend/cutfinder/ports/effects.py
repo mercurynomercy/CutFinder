@@ -51,6 +51,7 @@ class RenderJob:
     params: dict[str, Any]
     text: str
     out_dir: Path
+    scene: tuple[Path, float] | None = None  # other footage to show, from this second on
 
 
 @dataclass(frozen=True)

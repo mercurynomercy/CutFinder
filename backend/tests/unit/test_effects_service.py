@@ -297,6 +297,30 @@ def test_a_missing_preview_is_made_from_the_library(tmp_path: Path) -> None:
     assert len(s.renderer.jobs) == 1
 
 
+def test_the_mind_theater_shows_footage_of_what_is_said(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["mind-theater"]))
+    s.segments = {1: [Segment(start_s=5, end_s=8, text="看人家做的Ribs就馋")], 2: [Segment(start_s=2, end_s=5, text="没什么")]}
+    ribs = tmp_path / "ribs.mp4"
+    ribs.write_bytes(b"original")
+    s.search_footage = lambda: [ClipBrief(clip_id=7, roll="b", duration_s=9, tags=["海边"]),  # type: ignore[attr-defined]
+                                ClipBrief(clip_id=8, roll="b", duration_s=9, tags=["ribs", "餐厅"]),
+                                ClipBrief(clip_id=9, roll="a", duration_s=9, tags=["ribs", "人家"])]
+    talking = s.get_clip_detail
+    s.get_clip_detail = lambda clip_id: (  # type: ignore[method-assign]
+        ClipDetail(clip_id=8, roll="b", library_path=str(ribs)) if clip_id == 8 else talking(clip_id))
+    s.update(s.shot(1, 0, 20))
+    assert s.renderer.jobs[0].scene == (ribs, 3.0)
+    s.update(s.shot(2, 0, 10), sid=s.store.create_session().id)
+    assert s.renderer.jobs[1].scene is None                    # nothing related in the library
+
+
+def test_a_mind_theater_preview_borrows_another_clip(tmp_path: Path) -> None:
+    s = _with_footage(tmp_path, ("b", 30), ("a", 10))
+    s.service.make_preview("mind-theater")
+    job = s.renderer.jobs[0]
+    assert job.clip_path.name == "1.mp4" and job.scene == (tmp_path / "0.mp4", 13.5)
+
+
 def test_a_preview_that_cannot_be_made_says_why(tmp_path: Path) -> None:
     s = _with_footage(tmp_path, *[("a", 10.0)] * 30)
     s.renderer.unavailable = {"punch-in"}

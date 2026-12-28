@@ -5486,6 +5486,226 @@
           }
         }
       }
+    },
+    "瀑布泪": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waterfall tears"
+          }
+        }
+      }
+    },
+    "委屈": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feeling wronged"
+          }
+        }
+      }
+    },
+    "感动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touched"
+          }
+        }
+      }
+    },
+    "心疼钱": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Money hurts"
+          }
+        }
+      }
+    },
+    "闪亮大眼": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparkling big eyes"
+          }
+        }
+      }
+    },
+    "装无辜": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playing innocent"
+          }
+        }
+      }
+    },
+    "期待": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking forward"
+          }
+        }
+      }
+    },
+    "求求了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pretty please"
+          }
+        }
+      }
+    },
+    "闪电气场": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Electric aura"
+          }
+        }
+      }
+    },
+    "燃起来了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fired up"
+          }
+        }
+      }
+    },
+    "霸气": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bossy"
+          }
+        }
+      }
+    },
+    "开挂": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unstoppable"
+          }
+        }
+      }
+    },
+    "雷劈炸毛": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Struck by lightning"
+          }
+        }
+      }
+    },
+    "翻车": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic fail"
+          }
+        }
+      }
+    },
+    "晴天霹雳": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bolt from the blue"
+          }
+        }
+      }
+    },
+    "脑内小剧场": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mind theater"
+          }
+        }
+      }
+    },
+    "回忆": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remembering"
+          }
+        }
+      }
+    },
+    "脑补": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagining"
+          }
+        }
+      }
+    },
+    "嘴馋": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Craving"
+          }
+        }
+      }
+    },
+    "素材库里要有相关的 B-roll": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs related B-roll in the library"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -98,7 +98,8 @@ def clip(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def _render(analyzer: Any, clip: Path, template: str, out: Path) -> Any:
     return FfmpegEffectRenderer(analyzer).render(
-        RenderJob("k", clip, 1.0, template, dict(TEMPLATES[template].params), "好笑", out))
+        RenderJob("k", clip, 1.0, template, dict(TEMPLATES[template].params), "好笑", out,
+                  (clip, 0.5) if "scene" in TEMPLATES[template].needs else None))
 
 
 @needs_ffmpeg
@@ -121,7 +122,8 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
 @needs_ffmpeg
 @pytest.mark.parametrize("template", ["bighead-track", "person-popout", "question-head", "exclaim-head", "freeze-frame",
                                       "speechless-dots", "fire-eyes", "kettle-steam", "gloom-cloud", "snot-bubble",
-                                      "swirl-sky", "thinking-cloud", "sound-burst", "brain-loading", "laugh-heads"])
+                                      "swirl-sky", "thinking-cloud", "sound-burst", "brain-loading", "laugh-heads",
+                                      "tear-falls", "sparkle-eyes", "electric-aura", "thunder-hair", "mind-theater"])
 def test_nobody_in_the_picture(template: str, clip: Path, tmp_path: Path) -> None:
     with pytest.raises(EffectUnavailable):
         _render(NobodyAnalyzer(), clip, template, tmp_path)
@@ -169,6 +171,19 @@ def test_laughing_heads_fly_to_the_emptier_side_and_off_the_mouth(clip: Path, tm
     alpha = _alpha(_render(FakeAnalyzer(), clip, "laugh-heads", tmp_path).overlay, .9)
     assert alpha[60:200, 330:].max() > 200 and alpha[60:200, :180].max() == 0
     assert alpha[155:170, 246:266].max() < 40
+
+
+@needs_ffmpeg
+def test_the_electric_outline_leaves_the_person_free(clip: Path, tmp_path: Path) -> None:
+    alpha = _alpha(_render(FakeAnalyzer(), clip, "electric-aura", tmp_path).overlay, 1)
+    assert alpha[150:250, 215:295].max() < 8 and alpha.max() > 200
+
+
+@needs_ffmpeg
+def test_the_mind_theater_needs_other_footage(clip: Path, tmp_path: Path) -> None:
+    job = RenderJob("k", clip, 1.0, "mind-theater", dict(TEMPLATES["mind-theater"].params), "", tmp_path)
+    with pytest.raises(EffectUnavailable, match="related"):
+        FfmpegEffectRenderer(FakeAnalyzer()).render(job)
 
 
 @needs_ffmpeg
