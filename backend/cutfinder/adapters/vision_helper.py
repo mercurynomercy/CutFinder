@@ -70,12 +70,19 @@ class SwiftVisionAnalyzer(ImageAnalyzer):
             raise RuntimeError("the Vision helper returned an incomplete OCR result")
         return out
 
-    def face_boxes(self, paths: list[Path]) -> list[list[tuple[float, float, float, float]]]:
+    def face_boxes(self, paths: list[Path]) -> list[list[tuple[float, ...]]]:
         """(centre x, centre y, width, height) of each face per image; 0..1, origin bottom-left."""
-        out: list[list[tuple[float, float, float, float]]] = []
+        return self._faces("faces", paths)
+
+    def face_marks(self, paths: list[Path]) -> list[list[tuple[float, ...]]]:
+        """As :meth:`face_boxes`, each followed by x, y of the left eye, the right eye and under the nose."""
+        return self._faces("marks", paths)
+
+    def _faces(self, mode: str, paths: list[Path]) -> list[list[tuple[float, ...]]]:
+        out: list[list[tuple[float, ...]]] = []
         for start in range(0, len(paths), _CHUNK):
-            for row in self._run(["faces", *map(str, paths[start:start + _CHUNK])]):
-                out.append([(f[0], f[1], f[2], f[3]) for f in row["f"]])
+            for row in self._run([mode, *map(str, paths[start:start + _CHUNK])]):
+                out.append([tuple(f) for f in row["f"]])
         if len(out) != len(paths):
             raise RuntimeError("the Vision helper returned an incomplete face result")
         return out
