@@ -539,6 +539,11 @@ _MESSAGES: dict[str, tuple[str, str]] = {
                      "{n} effects were left out because their overlay files are gone. Send another message to make them again."),
     "effects_no_sound": ("这台 Mac 上没有这些 Final Cut Pro 自带音效，已跳过：{names}",
                          "Left out sounds that Final Cut Pro has not installed on this Mac: {names}"),
+    # Final Cut Pro
+    "fcp_missing": ("没有找到 Final Cut Pro 13 自带的 fcptool。需要安装 Final Cut Pro 13 或更新版本。",
+                    "Final Cut Pro's fcptool was not found. Final Cut Pro 13 or later is required."),
+    "fcp_no_library": ("这不是 Final Cut Pro 资源库：{path}", "Not a Final Cut Pro library: {path}"),
+    "fcp_unreadable": ("读不了资源库“{name}”：{reason}", "Could not read the library “{name}”: {reason}"),
     "effect_preview_no_clips": ("预览要用你自己的素材来做，素材库里还没有可用的视频。",
                                 "Previews are made from your own footage, and this library has no usable video yet."),
     "effect_preview_no_fit": ("试了 {n} 条素材，画面都不符合这个特效的限制，暂时做不了预览。",
