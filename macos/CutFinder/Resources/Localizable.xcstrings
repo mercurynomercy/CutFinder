@@ -727,12 +727,12 @@
         }
       }
     },
-    "单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数。越大越有余地深挖、但更慢。": {
+    "单天 agent 在强制收口（或回落快速模式）前最多可用的工具调用轮数（0 = 不限，模型不再查到新内容时收口）。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Max tool-call rounds a day's agent gets before it must wrap up (or fall back to Fast). Higher digs deeper but is slower."
+            "value": "Tool calls the agent may make for one day before it must finish (or falls back to fast mode). 0 = unlimited: it finishes when it finds nothing new."
           }
         }
       }

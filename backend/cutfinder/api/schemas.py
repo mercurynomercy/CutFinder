@@ -181,8 +181,8 @@ class PrefsOut(BaseModel):
     keyframe_auto: bool = False
     vocal_separation: bool = False
     cut_director_mode: str = "agent"
-    cut_max_tool_rounds: int = 24
-    cut_vision_budget: int = 30
+    cut_max_tool_rounds: int = 0
+    cut_vision_budget: int = 0
     cut_default_aspect_ratio: str = "16:9"
     cut_critic_enabled: bool = True
     cut_effects_enabled: bool = True

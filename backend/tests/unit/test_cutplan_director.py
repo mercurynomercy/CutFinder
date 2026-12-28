@@ -603,6 +603,30 @@ def test_run_day_dedups_repeated_tool_calls() -> None:
     assert llm.complete_calls == 0
 
 
+def _day(steps: list[AgentStep], clips: int, **kw: Any) -> tuple[FakeAgentLLM, Any]:
+    briefs = [ClipBrief(clip_id=i, roll="a", capture_time="2026-04-25T09:00:00") for i in range(1, clips + 1)]
+    details = {i: ClipDetail(clip_id=i, roll="a", duration_s=10) for i in range(1, clips + 1)}
+    llm = FakeAgentLLM(steps)
+    return llm, CutDirector(llm, FakeRetriever(briefs, details), **kw).generate(
+        RoughCutRequest(date_from="2026-04-25"), [], "剪一条")
+
+
+def test_a_day_may_take_as_many_rounds_as_it_needs() -> None:
+    looks = [AgentStep(tool_calls=[_tc("get_clip_detail", {"clip_id": i})]) for i in range(1, 41)]
+    plan = AgentStep(tool_calls=[_tc("emit_plan", {"shots": [{"clip_id": 40, "roll": "a", "in_s": 0, "out_s": 5}]})])
+    llm, result = _day([*looks, plan], 40)
+    assert result.plan is not None and llm.run_calls == 41 and llm.complete_calls == 0
+    capped, _ = _day([*looks, plan], 40, max_tool_rounds=10)
+    assert capped.run_calls == 10 and capped.complete_calls >= 1
+
+
+def test_an_unlimited_day_ends_when_nothing_new_comes() -> None:
+    # The same call, or clips that don't exist, over and over: pushed once, then the staged fallback.
+    steps = [AgentStep(tool_calls=[_tc("get_clip_detail", {"clip_id": 1 if i % 2 else 900 + i})]) for i in range(60)]
+    llm, _ = _day(steps, 1)
+    assert llm.run_calls < 8 and llm.complete_calls >= 1
+
+
 def test_run_day_pauses_on_ask_user() -> None:
     llm = FakeAgentLLM([
         AgentStep(tool_calls=[_tc("ask_user", {

@@ -14,6 +14,7 @@ target check itself.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 from dataclasses import dataclass
@@ -128,6 +129,9 @@ class CutDirectorResult:
     plan: CutPlan | None
     pending: PendingClarification | None = None
 
+# Rounds in a row without anything new after which an unlimited day is ended.
+_STALE_ROUNDS = 3
+
 
 class CutDirector:
     """Run the bounded tool-calling loop for one conversation turn."""
@@ -139,8 +143,8 @@ class CutDirector:
         inspector: BrollInspector | None = None,
         *,
         mode: str = "agent",
-        max_tool_rounds: int = 24,
-        vision_budget: int = 6,
+        max_tool_rounds: int = 0,          # 0 = unlimited
+        vision_budget: int = 0,            # 0 = unlimited
         critic_enabled: bool = False,
         lean_token_budget: int = 50000,
         staged_token_budget: int = 40000,
@@ -150,7 +154,7 @@ class CutDirector:
         self._retriever = retriever
         self._inspector = inspector
         self._mode = mode
-        self._max_tool_rounds = max(1, max_tool_rounds)
+        self._max_tool_rounds = max(0, max_tool_rounds)
         self._vision_budget = max(0, vision_budget)
         self._critic_enabled = critic_enabled
         self._lean_token_budget = lean_token_budget
@@ -925,7 +929,10 @@ class CutDirector:
         Extracted from :meth:`_run_day` so :meth:`resume_day` can re-enter it
         mid-conversation with deserialized state after an ``ask_user`` pause.
         """
-        for round_i in range(start_round, self._max_tool_rounds):
+        cap = self._max_tool_rounds
+        stale = 0      # rounds in a row that brought nothing new
+        for round_i in range(start_round, cap) if cap else itertools.count(start_round):
+            learned = False
             try:
                 step = self._llm.run(messages, DAY_TOOLS)
             except ReasoningEffortRejected:
@@ -1036,6 +1043,7 @@ class CutDirector:
                     self._append_tool_result(
                         messages, tc.id, self._do_detail(tc.arguments, cache),
                     )
+                    learned = learned or _d is not None
                 elif tc.name == "inspect_broll":
                     step_cb(self._t(
                         "inspecting_clip", label=self._label(_as_int(tc.arguments.get("clip_id")), cache),
@@ -1047,6 +1055,7 @@ class CutDirector:
                     cid = _as_int(tc.arguments.get("clip_id"))
                     if used > vision_used and cid is not None:
                         findings[cid] = text
+                        learned = True
                     vision_used = used
                     self._append_tool_result(messages, tc.id, text)
                 else:
@@ -1060,7 +1069,11 @@ class CutDirector:
 
             # Past the halfway point without a plan → push the model to commit
             # (local tool-callers otherwise keep exploring until the round cap).
-            if not nudged and round_i + 1 >= self._max_tool_rounds // 2:
+            # Without a cap, push once it only repeats itself, then give up.
+            stale = 0 if learned else stale + 1
+            if not cap and nudged and stale >= _STALE_ROUNDS:
+                break
+            if not nudged and (round_i + 1 >= cap // 2 if cap else stale):
                 nudged = True
                 messages.append({
                     "role": "system",
@@ -1208,7 +1221,8 @@ class CutDirector:
         last_plan: CutPlan | None = None
         reprompted = False
 
-        for round_i in range(self._max_tool_rounds):
+        cap = self._max_tool_rounds or 24
+        for round_i in range(cap):
             step = self._llm.run(messages, TOOLS)
 
             if not step.tool_calls:
@@ -1268,7 +1282,7 @@ class CutDirector:
             # Convergence push: once we're past the halfway point without a plan,
             # force the model to commit to emit_plan (flaky local tool-callers
             # otherwise keep exploring until the round cap).
-            if not nudged and round_i + 1 >= self._max_tool_rounds // 2:
+            if not nudged and round_i + 1 >= cap // 2:
                 nudged = True
                 messages.append({
                     "role": "system",
