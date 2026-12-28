@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
 
@@ -148,17 +147,13 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     from cutfinder.adapters.openai_text import OpenAITextSummarizer
     from cutfinder.adapters.openai_vision import OpenAIVisionTagger
     from cutfinder.adapters.silero_vad import SileroSpeechDetector
-    from cutfinder.adapters.sqlite_repo import SqliteRepository
+    from cutfinder.adapters.sqlite_repo import SqliteRepository, open_catalog
     from cutfinder.pipeline.orchestrator import Orchestrator
     from cutfinder.pipeline.subtitle_exporter import SubtitleExporter
     from cutfinder.pipeline.worker import WorkerQueue
 
     db_path = cutfinder_dir / "catalog.sqlite"
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    # WAL lets readers and the single writer proceed without blocking each other;
-    # busy_timeout waits briefly for a momentary lock instead of raising.
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn = open_catalog(db_path)
     repository = SqliteRepository(conn)
 
     # The worker queue is in-memory: any job left running/queued when the app
