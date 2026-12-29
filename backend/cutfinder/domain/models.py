@@ -392,7 +392,7 @@ class CutEvent(BaseModel, frozen=True):
 
     *turn* is the 1-based index of the user message that started the turn.
     *kind*: ``step`` | ``day_start`` | ``day_done`` | ``day_failed`` |
-    ``fallback`` | ``review`` | ``critic_issue`` | ``critic_redo`` |
+    ``fallback`` | ``review`` | ``review_ok`` | ``review_failed`` | ``critic_issue`` | ``critic_redo`` |
     ``critic_done`` | ``note_replaced``.
     """
 

@@ -462,7 +462,7 @@ nonisolated struct PlanResponse: Codable, Sendable { var plan: CutPlan }
 nonisolated struct CutEvent: Codable, Hashable, Sendable, Identifiable {
     var id: Int
     var turn: Int
-    var kind: String            // step | day_start | day_done | day_failed | fallback | review | review_ok | critic_issue | critic_redo | critic_done | note_replaced
+    var kind: String            // step | day_start | day_done | day_failed | fallback | review | review_ok | review_failed | critic_issue | critic_redo | critic_done | note_replaced
     var day: String
     var text: String
     var data: Payload

@@ -3799,6 +3799,16 @@
         }
       }
     },
+    "没有审成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not reviewed"
+          }
+        }
+      }
+    },
     "没有意见": {
       "localizations": {
         "en": {

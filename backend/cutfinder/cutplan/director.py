@@ -19,7 +19,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from ..adapters._reasoning import ReasoningEffortRejected
@@ -736,16 +736,15 @@ class CutDirector:
     ) -> int:
         """One critic round: re-do the dates it flags, merged in place.
 
-        Best-effort — a missing / unparseable critic reply, or a date with no
-        footage, leaves the plan untouched. Returns the updated vision budget.
+        Best-effort — a review without a result leaves the plan untouched, and
+        the trace says so. Returns the updated vision budget.
         """
         progress(self._t("reviewing_cut"), "review")
+        # Only act on dates we still have footage (and a chapter) for.
+        found = self._critique(merged, request, cache, merged.keys() & groups.keys(), progress)
         by_day: dict[str, list[dict[str, Any]]] = {}
-        for rev in self._critique(merged, request, cache):
-            day = str(rev.get("date") or "")
-            # Only act on dates we still have footage (and a chapter) for.
-            if day in merged and day in groups:
-                by_day.setdefault(day, []).append(rev)
+        for rev in found or []:
+            by_day.setdefault(rev["date"], []).append(rev)
         # All remarks on a day go into one redo: their rows count the same list.
         for day, revisions in by_day.items():
             remarks = []
@@ -795,32 +794,41 @@ class CutDirector:
             partial(self._build_plan(
                 {"shots": self._flatten(merged)}, request, cache,
             ).model_copy(update={"day_notes": _current_notes(notes, merged)}))
-        if not by_day:
+        if found is None:
+            progress(self._t("review_no_result"), "review_failed")
+        elif not found:
             progress(self._t("review_no_issues"), "review_ok")
         return vision_used
 
     def _critique(
         self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest, cache: dict[int, ClipDetail],
-    ) -> list[dict[str, Any]]:
-        """Ask the text model to flag subjective issues by shooting date."""
+        days: Collection[str], progress: Emit,
+    ) -> list[dict[str, Any]] | None:
+        """Ask the text model to flag subjective issues of *days*; ``[]`` only when it says there are none.
+
+        A reply without a result is asked for once more; ``None`` when there still is none.
+        """
         from ..adapters._jsonparse import parse_json_object
 
         messages = [
             {"role": "system", "content": self._critic_system_prompt(request)},
             {"role": "user", "content": self._plan_digest(merged, request, cache)},
         ]
-        try:
-            raw = self._llm.complete(messages)
-        except Exception:  # noqa: BLE001 — the critic is best-effort; keep the plan
-            logger.warning("cutplan: critic review failed", exc_info=True)
-            return []
-        data = parse_json_object(raw) if raw else None
-        if not isinstance(data, dict):
-            return []
-        revisions = data.get("revisions")
-        if not isinstance(revisions, list):
-            return []
-        return [r for r in revisions if isinstance(r, dict) and r.get("date")]
+        for again in (False, True):
+            if again:
+                progress(self._t("reviewing_again"), "review")
+            try:
+                raw = self._llm.complete(messages)
+            except Exception:  # noqa: BLE001 — the critic is best-effort; keep the plan
+                logger.warning("cutplan: critic review failed", exc_info=True)
+                return None                  # the client has retried already
+            revisions = (parse_json_object(raw) or {}).get("revisions")
+            if isinstance(revisions, list):
+                usable = [r for r in revisions if isinstance(r, dict) and r.get("date") in days]
+                if usable or not revisions:
+                    return usable
+            logger.warning("cutplan: critic reply without a result (%d characters): %.500s", len(raw or ""), raw)
+        return None
 
     def _plan_digest(
         self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest, cache: dict[int, ClipDetail],
