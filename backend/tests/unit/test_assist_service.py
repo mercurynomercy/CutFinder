@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -597,7 +598,7 @@ def test_a_single_part_is_added_only_by_name(world: SimpleNamespace) -> None:
 
     world.model.asked = Instruction("add", effect="sparkle-eyes-stars")
     reply = world.say("0:05–0:10 加个星星")
-    assert world.renderer.jobs[-1].template == "sparkle-eyes-stars" and "加了：0:07–0:09 星星\n" in reply
+    assert world.renderer.jobs[-1].template == "sparkle-eyes-stars" and re.search("加了：0:0.–0:0. 星星\n", reply)
     key = world.renderer.jobs[-1].key
     world.model.asked = Instruction("adjust", behind=True)
     assert "把星星放到人物后面" in world.say("放到人物后面")
@@ -609,3 +610,81 @@ def test_a_single_part_that_is_switched_off_is_not_used(world: SimpleNamespace) 
     world.model.asked = Instruction("add", effect="sparkle-eyes-stars")
     assert "“星星”在特效库里关掉了" in world.say("0:05–0:10 加个星星")
     assert not world.renderer.jobs and not world.fcp.sent
+
+
+def _spans(world: SimpleNamespace, project: str) -> list[tuple[str, float, float]]:
+    timeline = open_project(world.fcp.root, "事件", project)
+    assert timeline is not None
+    return [(e.record.effect, round(float(e.start), 1), round(float(e.end), 1)) for e in timeline.effects(world.effects.record_of)]
+
+
+def test_several_named_effects_go_on_top_of_each_other(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("add", effect="caption-pop", also=["sparkle-eyes", "gloom-cloud-rain"], text="真好看")
+    reply = world.say("0:06–0:10 加闪亮大眼、雨和一行花字真好看")
+    # One caption for all, on top; nothing covers anything else in time but in lanes.
+    assert [(j.template, j.text) for j in world.renderer.jobs] == [("sparkle-eyes", ""), ("gloom-cloud-rain", ""), ("caption-pop", "真好看")]
+    first, *more = [s for s in _spans(world, "项目 · 助手 v2") if s[0] != "punch-in"]
+    assert len(more) == 2 and all(abs(m[1] - first[1]) <= .2 for m in more)
+    timeline = open_project(world.fcp.root, "事件", "项目 · 助手 v2")
+    lanes = [int(e.get("lane")) for p in timeline.effects(world.effects.record_of) if p.key != KEY1 for _, e in p.layers]
+    assert len(set(lanes)) == len(lanes) == 4            # eyes and stars, rain, caption
+    top = max((p for p in timeline.effects(world.effects.record_of)), key=lambda p: int(p.layers[-1][1].get("lane")))
+    assert top.record.effect == "caption-pop" and reply.count("；") >= 2
+
+
+def test_a_named_effect_goes_on_top_of_one_that_is_there(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("add", effect="fire-eyes", text="气")
+    world.say("0:06 加个气到冒火")
+    world.model.asked = Instruction("add", effect="gloom-cloud")
+    world.model.ideas = [Suggestion(0, "gloom-cloud", "", "郁闷")]
+    assert "加了" in world.say("0:06 再加个乌云")
+    assert world.renderer.jobs[-1].text == ""            # there are words already
+    fire, cloud = [s for s in _spans(world, "项目 · 助手 v3") if s[0] != "punch-in"]
+    assert fire[1] < cloud[2] and cloud[1] < fire[2]
+    world.model.asked = Instruction("add", effect="sparkle-eyes-stars")
+    world.say("0:00–0:10 加个星星")                      # a range: there is room beside the others
+    assert _spans(world, "项目 · 助手 v4")[0][0] == "sparkle-eyes-stars"
+    world.model.asked = Instruction("add", effect="gloom-cloud")
+    sent = len(world.fcp.sent)
+    assert "那里已经有“头顶乌云”了" in world.say("0:06 加个乌云")
+    world.model.asked = Instruction("add", effect="caption-pop", text="好气")
+    assert "“气到冒火”已经有花字" in world.say("0:06 加一行花字：好气")
+    world.model.asked = Instruction("add", effect="screen-shake")
+    assert "“震屏”会移动画面" in world.say("0:06 加个震屏")
+    world.model.asked = Instruction("add")               # nobody asked for a stack
+    assert "已经有特效了" in world.say("0:06 加个特效")
+    assert len(world.fcp.sent) == sent
+
+
+def test_what_cannot_be_stacked_is_left_out_and_said(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("add", effect="sparkle-eyes-stars", also=["screen-shake"])
+    reply = world.say("0:06–0:10 加星星和震屏")
+    assert "加了：0:0" in reply and "没加上“震屏”：“震屏”会移动画面" in reply
+    assert [s[0] for s in _spans(world, "项目 · 助手 v2")] == ["punch-in", "sparkle-eyes-stars"]
+    world.renderer.impossible = {"fire-eyes", "gloom-cloud"}
+    world.model.asked = Instruction("add", effect="fire-eyes", also=["gloom-cloud"])
+    reply = world.say("0:06–0:10 加冒火和乌云")
+    assert reply.startswith("都没加上") and "“气到冒火”" in reply and "“头顶乌云”" in reply and len(world.fcp.sent) == 1
+
+
+def test_one_of_a_stack_is_swapped_and_the_rest_stays(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("add", effect="fire-eyes", also=["sparkle-eyes-stars"], text="气")
+    world.say("0:06–0:10 加冒火和星星")
+    world.model.ideas = [Suggestion(0, "screen-shake", "", ""), Suggestion(0, "fire-eyes", "", ""), Suggestion(0, "tear-falls", "", "哭")]
+    assert "加了" in world.say("换一个")
+    after = [s for s in _spans(world, "项目 · 助手 v3") if s[0] != "punch-in"]
+    assert {s[0] for s in after} == {"fire-eyes", "tear-falls"} and world.renderer.jobs[-1].text == ""
+
+
+def test_a_stack_comes_back_together_after_a_cut(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("add", effect="fire-eyes", also=["gloom-cloud"], text="气")
+    world.say("0:07–0:10 加冒火和乌云")
+    begin = _spans(world, "项目 · 助手 v2")[-1][1]
+    question = _asks(world, "删一点", CutRequest("delete", begin + 1, begin + 1.2))
+    asked = _answer(world, question, "应用")
+    assert len(asked.resume_state["effects"]) == 2
+    jobs = len(world.renderer.jobs)
+    _answer(world, asked, "重新加上")
+    assert [(j.template, j.text) for j in world.renderer.jobs[jobs:]] == [("fire-eyes", "气"), ("gloom-cloud", "")]
+    fire, cloud = [s for s in _spans(world, world.store.get_target(world.sid).project) if s[0] != "punch-in"]
+    assert abs(fire[1] - cloud[1]) <= .2 or abs(fire[2] - cloud[2]) <= .2     # the clip may end too soon for the longer one

@@ -237,12 +237,16 @@ class Timeline:
 
     # ── where an effect may go ───────────────────────────────────
 
-    def pieces(self, start: Fraction, end: Fraction, taken: Iterable[PlacedEffect]) -> tuple[list[Piece], set[str]]:
-        """The usable stretches between *start* and *end*, and why the rest is not."""
-        effects = list(taken)
+    def pieces(self, start: Fraction, end: Fraction, effects: Iterable[PlacedEffect],
+               taken: Iterable[PlacedEffect] | None = None) -> tuple[list[Piece], set[str]]:
+        """The usable stretches between *start* and *end*, and why the rest is not.
+
+        Of the *effects* there are, those in *taken* keep their place to themselves; all of them unless given.
+        """
+        effects = list(effects)
         ours = {id(video) for e in effects for _, video in e.layers}
         blocked = [(a, b, TRANSITION) for a, b in self.transitions]
-        blocked += [(e.start, e.end, TAKEN) for e in effects]
+        blocked += [(e.start, e.end, TAKEN) for e in (effects if taken is None else taken)]
         for clip in self.clips:
             blocked += [(at, at + dur, HIDDEN) for element, lane, at, dur in self.connected(clip)
                         if lane > 0 and id(element) not in ours and self.shows_picture(element)]

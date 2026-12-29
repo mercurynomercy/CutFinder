@@ -49,7 +49,7 @@ struct CutplanSettingsSheet: View {
                         Toggle("审片复检", isOn: $prefs.cut_critic_enabled)
                         hint(String(localized: "分镜表拼好后，额外跑一轮审片：检查节奏、叙事连贯、A/B-roll 配比，并对点名的日期重做一遍。会多一次模型调用。"))
                         Toggle("综艺特效", isOn: $prefs.cut_effects_enabled)
-                        hint(String(localized: "分镜表完成后，自动在有笑点的地方加大头、花字、震屏等特效和音效，每分钟最多 4 处，发送到 Final Cut Pro 时自带。关掉后不再生成，导出也不带特效。"))
+                        hint(String(localized: "分镜表完成后，自动在有笑点的地方加大头、花字、震屏等特效和音效，每分钟最多 4 处、互不重叠（一个组合算 1 处），发送到 Final Cut Pro 时自带。这个上限只管自动加的，在对话里点名加的不受限制。关掉后不再生成，导出也不带特效。"))
                         Stepper(value: $prefs.cut_vision_budget, in: 0...100) {
                             LabeledContent(String(localized: "视觉确认次数"), value: prefs.cut_vision_budget == 0 ? String(localized: "不限") : "\(prefs.cut_vision_budget)")
                         }

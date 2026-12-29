@@ -52,6 +52,7 @@ class Template:
     parts: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     behind: str = ""                 # the part that can go behind the people
     copies_picture: bool = False     # the overlay carries footage, so its colours must match
+    alone: bool = False              # moves the picture or redraws the people, so no other effect fits at the same time
     params: Mapping[str, Any] = field(default_factory=dict)
     sfx: tuple[EffectSfx, ...] = ()
     version: int = 1                 # goes up when the look changes, so old samples and renders are made again
@@ -70,16 +71,16 @@ def _sfx(*items: tuple[str, float, float]) -> tuple[EffectSfx, ...]:
 
 TEMPLATES: dict[str, Template] = {t.id: t for t in (
     Template("bighead-track", "跟踪大头", "head", ("表情夸张", "震惊", "报价格/数字"), ("大头", "震惊", "多少钱"),
-             2.0, needs=("face", "person_mask"), copies_picture=True, parts={"head": ("大头", "big head")}, params={"color": "#FFFFFF"},
+             2.0, needs=("face", "person_mask"), copies_picture=True, parts={"head": ("大头", "big head")}, alone=True, params={"color": "#FFFFFF"},
              sfx=_sfx(("Motions & Transitions/Cartoon Accent 01.caf", 0, -8), ("Impacts & Crashes/Impact Hit.caf", .5, -12))),
     Template("person-popout", "人物凸出", "person", ("得意", "大笑", "夸人"), ("描边", "复制", "分身"),
-             2.0, needs=("person_mask",), copies_picture=True, parts={"person": ("人物", "person")}, params={"color": "#7A48EB"},
+             2.0, needs=("person_mask",), copies_picture=True, parts={"person": ("人物", "person")}, alone=True, params={"color": "#7A48EB"},
              sfx=_sfx(("Motions & Transitions/Swish 1.caf", 0, -6), ("Motions & Transitions/Swish 2.caf", .15, -8))),
     Template("question-head", "问号大头", "head", ("疑惑", "反问"), ("吗", "什么", "？"),
-             1.8, "end", ("face",), parts={"marks": ("问号", "question marks")}, params={"mark": "？", "color": "#46BEFF", "zoom": 1.55},
+             1.8, "end", ("face",), parts={"marks": ("问号", "question marks")}, alone=True, params={"mark": "？", "color": "#46BEFF", "zoom": 1.55},
              sfx=_sfx(("People/Huh? Cartoon.caf", .05, -6))),
     Template("exclaim-head", "感叹号大头", "head", ("吐槽", "下结论", "惊讶"), ("不会", "绝对", "！"),
-             1.7, needs=("face",), parts={"marks": ("感叹号", "exclamation marks")}, params={"mark": "！", "color": "#FF4646", "zoom": 1.75},
+             1.7, needs=("face",), parts={"marks": ("感叹号", "exclamation marks")}, alone=True, params={"mark": "！", "color": "#FF4646", "zoom": 1.75},
              sfx=_sfx(("Impacts & Crashes/Impact Hit.caf", 0, -10), ("People/No! Cartoon 1.caf", .3, -8))),
     Template("caption-pop", "花字", "caption", ("说到重点", "补一句吐槽", "点题"), ("重点是", "其实", "记住"),
              2.4, needs=("caption_room",), needs_caption=True, recolour=True, params={"color": "#FFE228"},
@@ -91,22 +92,22 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
              2.4, needs=("person_mask",), captioned=False, params={"text": "哈哈哈哈哈~", "color": "#FFFFFF"},
              sfx=_sfx(("People/Laugh Cartoon 1.caf", 0, -10))),
     Template("punch-in", "突然推镜+花字", "camera", ("吐槽重音", "强调"), ("太…了",),
-             1.6, params={"zoom": 1.6, "color": "#FFE228"},
+             1.6, alone=True, params={"zoom": 1.6, "color": "#FFE228"},
              sfx=_sfx(("Impacts & Crashes/Impact Knock.caf", 0, -6), ("Impacts & Crashes/Impact Hit.caf", .5, -6))),
     Template("screen-shake", "震屏", "camera", ("崩溃", "喊叫", "撞击"), ("太饿了", "啊"),
-             1.6, params={"color": "#FF3E3E"},
+             1.6, alone=True, params={"color": "#FF3E3E"},
              sfx=_sfx(("Impacts & Crashes/Impact Hit Reverb 01.caf", 0, -6))),
     Template("speed-lines", "漫画速度线", "overlay", ("下决心", "冲刺", "宣言"), ("我就要", "冲"),
-             1.8, parts={"lines": ("速度线", "speed lines")}, params={"color": "#FF3E3E", "zoom": 1.25},
+             1.8, parts={"lines": ("速度线", "speed lines")}, alone=True, params={"color": "#FF3E3E", "zoom": 1.25},
              sfx=_sfx(("Motions & Transitions/Whoosh 01.caf", 0, -8), ("Impacts & Crashes/Impact Hit.caf", .2, -10))),
     Template("freeze-frame", "定格+花字", "time", ("金句收尾", "表情定格"), ("就是",),
-             1.6, "end", ("face",), copies_picture=True, parts={"still": ("定格画面", "still")}, params={"color": "#FFE228"},
+             1.6, "end", ("face",), copies_picture=True, parts={"still": ("定格画面", "still")}, alone=True, params={"color": "#FFE228"},
              sfx=_sfx(("Mech:Tech/Camera 1.caf", 0, -4))),
     Template("speechless-dots", "无语六个点", "head", ("无语", "尴尬", "冷场", "被噎住"), ("无语", "尴尬", "算了", "……"),
              2.4, "end", ("face", "person_mask"), captioned=False, copies_picture=True, params={"color": "#9CCBFF"},
              sfx=_sfx(*(("Mech:Tech/Click Off FX.caf", DOT_FIRST_S + i * DOT_STEP_S, -4) for i in range(DOTS))), version=2),
     Template("sweat-drop", "无语大汗滴", "head", ("无语", "无奈", "心虚", "头大"), ("头大", "汗", "无语", "服了"),
-             2.6, "end", ("face",), captioned=False, params={"color": "#2FA8F5"},
+             2.6, "end", ("face",), captioned=False, alone=True, params={"color": "#2FA8F5"},
              sfx=_sfx(("Work:Home/Bathtub Drip.caf", SWEAT_S - .1, 2))),
     Template("fire-eyes", "气到冒火", "head", ("生气", "愤怒", "斗志"), ("气死", "生气", "火大", "拼了"),
              2.2, needs=("face",), parts={"fire": ("火焰", "fire")}, params={"color": "#F2461D"},
