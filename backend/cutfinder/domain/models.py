@@ -375,7 +375,8 @@ class DayNote(BaseModel, frozen=True):
 
     *text* is the editing trace (structure, what was cut and why); *todo* lists
     what the user has to act on (missing footage, unused clips, things to
-    confirm). A day that is regenerated replaces its note rather than adding one.
+    confirm). A day that is regenerated replaces its note rather than adding one;
+    after a review, reminders stay unless they are among the *resolved*.
     """
 
     date: str
@@ -383,6 +384,7 @@ class DayNote(BaseModel, frozen=True):
     todo: list[str] = []
     revised: bool = False            # rewritten by the critic review
     unused: list[UnusedReason] = []  # why narration was left out; [] until that is written
+    resolved: list[int] = Field(default=[], exclude=True)  # which earlier reminders (from 1) this version settles
 
 
 class CutEvent(BaseModel, frozen=True):

@@ -231,6 +231,11 @@ TOOLS: list[dict[str, Any]] = [
                             "things to confirm. One short sentence each; omit when there are none."
                         ),
                     },
+                    "resolved": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "only when earlier reminders are listed: numbers of those this version settles",
+                    },
                 },
                 "required": ["shots"],
             },
@@ -360,6 +365,14 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "Change only what the feedback mentions and copy every other shot as it is: do not drop it, swap its clip, "
         "change its in/out or move it. A #number in the feedback is a row of the list above, not a clip_id. "
         "Return the complete revised shot list.",
+    ),
+    "critic_reminders": (
+        "\n\n上一版留给用户的提醒（这里的 #数字 是 clip_id）：\n{todo}\n"
+        '这些提醒会自动保留，不要在 todo 里重复写。只有这次改动真正解决了的，才把编号写进 "resolved"，例如 "resolved": [2]；'
+        "没有解决或拿不准的不要写。",
+        "\n\nReminders the last version left for the user (here a #number is a clip_id):\n{todo}\n"
+        "They are kept automatically, so do not repeat them in todo. Only for those that this change really settles, "
+        'put their numbers into "resolved", e.g. "resolved": [2]; leave out any that are open or uncertain.',
     ),
     "no_speech_in_range": (
         "该日期范围内没有口播（有台词）的素材。请换个日期范围，或改剪 vlog。",
