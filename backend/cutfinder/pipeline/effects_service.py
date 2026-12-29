@@ -24,7 +24,7 @@ import math
 import re
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,12 +34,24 @@ from ..cutplan.fcp_timeline import EffectRecord
 from ..cutplan.fcpxml import EffectClip, effect_key
 from ..cutplan.habits import disliked
 from ..cutplan.prompts import message
-from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, EffectTweak, SessionEffects, Shot
+from ..domain.models import (
+    ClipBrief,
+    ClipDetail,
+    CutPlan,
+    EffectCue,
+    EffectDef,
+    EffectSfx,
+    EffectTweak,
+    SessionEffects,
+    Shot,
+    SoundDef,
+)
 from ..effects.catalog import FALLBACK, TEMPLATES, WORDS, builtin, variant
 from ..effects.library import EffectLibrary, read_json, write_json
 from ..effects.placement import Window, fit_beat, place_effects, visible_windows
 from ..ports.cutplan import CutSessionStore, FootageRetriever
 from ..ports.effects import EffectPicker, EffectRenderer, EffectUnavailable, Line, Moment, NewEffect, RenderJob
+from ..sounds.library import SoundLibrary
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +121,7 @@ class EffectsService:
         ui_language: str = "zh",
         sounds_dir: Path = FCP_SOUNDS,
         habits: Callable[[], list[str]] = list,
+        own_sounds: SoundLibrary | None = None,
     ) -> None:
         self._store = store
         self._retriever = retriever
@@ -120,6 +133,7 @@ class EffectsService:
         self._lang = ui_language
         self._sounds_dir = sounds_dir
         self._habits = habits
+        self._own_sounds = own_sounds
         self._record_lock = threading.Lock()  # an export may run while a turn renders
 
     @property
@@ -431,10 +445,37 @@ class EffectsService:
             sounds=frozenset(Path(s.ref).stem for s in TEMPLATES[effect.template].sfx) if effect else None,
         )
 
-    def _sounds(self, cue: EffectCue) -> tuple[list[tuple[str, float, float]], set[str]]:
-        """The cue's sounds as (file, delay, gain), and the names of those this Mac lacks."""
+    def own_sound(self, effect_id: str, plays: str | None = None) -> SoundDef | None:
+        """The user's sound that this effect plays, when there is one to be used.
+
+        *plays* is the id of the one at a single place, also when it is switched off by now, or "" for none there.
+        """
+        chosen = self._effects.sounds().get(effect_id) if plays is None else plays
+        if not chosen or self._own_sounds is None:
+            return None
+        try:
+            sound = self._own_sounds.get(chosen)
+        except KeyError:
+            return None
+        return sound if sound.enabled or plays else None
+
+    def sounds_of(self, effect_id: str, own: SoundDef | None) -> tuple[list[tuple[str, float, float]], set[str]]:
+        """What an effect plays with the user's sound *own*, or without; see :meth:`_sounds`."""
+        effect = next(e for e in self._effects.load() if e.id == effect_id)
+        return self._sounds(TEMPLATES[effect.template].sfx, own)
+
+    def _sounds(self, sfx: Sequence[EffectSfx], own: SoundDef | None) -> tuple[list[tuple[str, float, float]], set[str]]:
+        """The sounds as (file, delay, gain), and the names of those this Mac lacks.
+
+        *own* takes the place of all of them, at the moment of the loudest.
+        """
+        file = self._own_sounds.file(own) if own is not None and self._own_sounds is not None else None
+        if own is not None and file is not None and self._own_sounds is not None:
+            if not own.used:             # projects link to the file from now on
+                self._own_sounds.change(own.id, used=True)
+            return [(str(file), max(sfx, key=lambda s: s.gain_db).offset_s if sfx else 0, own.gain_db)], set()
         found, silent = [], set()
-        for sound in cue.sfx:
+        for sound in sfx:
             path = self._sounds_dir / sound.ref
             if path.is_file():
                 found.append((str(path), sound.offset_s, sound.gain_db))
@@ -442,9 +483,13 @@ class EffectsService:
                 silent.add(Path(sound.ref).stem)
         return found, silent
 
-    def effect_clip(self, cue: EffectCue, name: str, shot: int = 0) -> tuple[EffectClip, set[str]]:
-        """*cue* as something to write into a project, and the names of the sounds this Mac lacks."""
-        sounds, silent = self._sounds(cue)
+    def effect_clip(self, cue: EffectCue, name: str, shot: int = 0, plays: str | None = None) -> tuple[EffectClip, set[str]]:
+        """*cue* as something to write into a project, and the names of the sounds this Mac lacks.
+
+        For *plays*, see :meth:`own_sound`.
+        """
+        own = self.own_sound(cue.effect, plays)
+        sounds, silent = self._sounds(cue.sfx, own)
         template = TEMPLATES[cue.template]
         videos = []
         for layer, path in cue.files.items():
@@ -456,7 +501,7 @@ class EffectsService:
                 label = f"{name} · {effect_label(part, cue.text) if layer == WORDS else part}"
             videos.append((path, label))
         (lowest, label), *above = videos
-        return EffectClip(shot, cue.at_s, cue.dur_s, lowest, cue.keys, sounds, label, above), silent
+        return EffectClip(shot, cue.at_s, cue.dur_s, lowest, cue.keys, sounds, label, above, own.name if own else ""), silent
 
     # ── samples for the effects page ─────────────────────────────
 

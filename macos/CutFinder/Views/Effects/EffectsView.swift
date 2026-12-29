@@ -36,6 +36,11 @@ final class EffectsModel {
         }
     }
 
+    func setSound(_ id: String, _ sound: String?, _ api: APIClient) async throws {
+        try await api.setEffectSound(id, sound ?? "")
+        update(id) { $0.sound = sound }
+    }
+
     func makePreview(_ id: String, _ api: APIClient) async {
         guard making == nil else { return }
         making = id
@@ -86,9 +91,13 @@ struct EffectsView: View {
             content(m)
         }
         .background(Theme.mainBG)
-        .task(id: app.libraryPath) { if app.libraryPath?.isEmpty == false { await m.load(app.api) } }
+        .task(id: app.libraryPath) {
+            guard app.libraryPath?.isEmpty == false else { return }
+            await m.load(app.api)
+            await app.sounds.load(app.api)
+        }
         .onChange(of: app.showCutSettings) { _, open in if !open { Task { await m.load(app.api) } } }
-        .onDisappear { m.playing = nil }
+        .onDisappear { m.playing = nil; app.sounds.player.stop() }
     }
 
     @ViewBuilder private func content(_ m: EffectsModel) -> some View {
@@ -211,9 +220,42 @@ private struct EffectCard: View {
                 row(String(localized: "常见台词"), effect.keywords.joined(separator: String(localized: "、")))
             }
             row(String(localized: "限制"), EffectText.limits(effect))
+            if !app.sounds.sounds.isEmpty || effect.sound != nil { soundRow }
             if effect.preview == nil { missingPreview }
         }
         .padding(12)
+    }
+
+    /// Its own sounds, or one of the sound library.
+    private var soundRow: some View {
+        let sounds = app.sounds
+        let chosen = sounds.sounds.first { $0.id == effect.sound }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("声音").font(Theme.caption).foregroundStyle(Theme.text3).frame(width: 56, alignment: .leading)
+            Menu(chosen?.name ?? String(localized: "自带的音效")) {
+                Picker("声音", selection: Binding(get: { effect.sound ?? "" }, set: { choose($0) })) {
+                    Text("自带的音效").tag("")
+                    Divider()
+                    ForEach(sounds.sounds.filter { $0.enabled || $0.id == effect.sound }) { Text(verbatim: $0.name).tag($0.id) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            }
+            .menuStyle(.borderlessButton).fixedSize().font(Theme.caption)
+            .help("用音效库里的一个声音代替它自带的，只影响以后新加的；已有的项目不变")
+            if let chosen {
+                Button { sounds.player.toggle(chosen.id, chosen.file, gain: chosen.gain_db) } label: {
+                    Image(systemName: sounds.player.playing == chosen.id ? "stop.fill" : "play.fill").font(.system(size: 10))
+                }
+                .buttonStyle(.plain).foregroundStyle(Theme.text2).help("试听")
+            }
+        }
+    }
+
+    private func choose(_ sound: String) {
+        Task {
+            do { try await app.effects.setSound(effect.id, sound.isEmpty ? nil : sound, app.api) }
+            catch { app.report(error, String(localized: "换声音失败")) }
+        }
     }
 
     private func row(_ label: String, _ value: String) -> some View {

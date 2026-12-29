@@ -4,6 +4,7 @@
     <root>/library/builtin/<id>/      shipped with CutFinder; refreshed from the code
     <root>/library/custom/<id>/       everything added later; never changed or removed here
     <root>/disabled.json              ids the user switched off, apart from the refreshed files
+    <root>/sounds.json                effect id → the sound of the user's library it plays instead of its own
 
 Each effect folder holds ``effect.json`` plus a preview and poster made on this
 Mac the first time the effect is used, so nothing CutFinder ships shows anyone.
@@ -95,6 +96,22 @@ class EffectLibrary:
             off = self.disabled()
             off = off - {effect_id} if enabled else off | {effect_id}
             write_json(self.root / "disabled.json", {"schema_version": 1, "disabled": sorted(off)})
+
+    def sounds(self) -> dict[str, str]:
+        """Effect id → id of the user's sound it plays instead of its own."""
+        found = read_json(self.root / "sounds.json").get("sounds")
+        return {k: v for k, v in found.items() if isinstance(v, str)} if isinstance(found, dict) else {}
+
+    def set_sound(self, effect_id: str, sound_id: str) -> None:
+        """Let one effect play a sound of the user's library, or its own again when that is ``""``.
+
+        ``KeyError`` when the library has no such effect.
+        """
+        with _LOCK:
+            if all(effect.id != effect_id for effect in self.load()):
+                raise KeyError(effect_id)
+            kept = {k: v for k, v in self.sounds().items() if k != effect_id} | ({effect_id: sound_id} if sound_id else {})
+            write_json(self.root / "sounds.json", {"schema_version": 1, "sounds": kept})
 
     def _refresh(self) -> list[tuple[str, EffectDef]]:
         self._migrate_flat_layout()

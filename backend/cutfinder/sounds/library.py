@@ -53,6 +53,10 @@ class SoundLibrary:
         path = self._folders / sound.id / name
         return path if path.is_file() else None
 
+    def played_by(self, file: Path) -> SoundDef | None:
+        """The sound that *file*, as a project links to it, belongs to."""
+        return next((s for s in self.load() if file.parts[-2:] == (s.id, SOUND)), None)
+
     def add(self, made: Path, **fields: Any) -> SoundDef:
         """Take over the files in the folder *made* as a new sound."""
         sound = SoundDef(id=uuid.uuid4().hex[:12], **fields)

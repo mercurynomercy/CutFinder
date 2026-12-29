@@ -26,6 +26,7 @@ from .fcpxml import (
     attach,
     clean_name,
     connect_effect,
+    connect_sounds,
     effect_key,
     fcp_time,
     fitted_height,
@@ -61,6 +62,19 @@ def add_effect(timeline: Timeline, piece: Piece, at: Fraction, effect: EffectCli
     picture = sizes.get(asset.get("format") if asset is not None else None, (0, 0))
     frame_size = sizes.get(timeline.sequence.get("format"), (0, 0))
     add_zoom(clip.element, moves, fitted_height(picture, frame_size) if all((*picture, *frame_size)) else 1.0)
+
+
+def set_effect_sounds(timeline: Timeline, effect: PlacedEffect, items: Sequence[tuple[str, float, float]],
+                      sounds: Mapping[str, AudioInfo], *, own: str = "") -> None:
+    """Let *effect* play *items* (file, delay, gain) instead of the sounds it has; *own* is the name of the user's sound."""
+    clip, frame = effect.clip, timeline.frame
+    for element in effect.sounds:
+        clip.element.remove(element)
+    at = clip.local + effect.start - clip.start
+    end = clip.local + (clip.dur // frame) * frame
+    connect_sounds(Resources(_resources(timeline)), clip.element, effect.key, items, sounds, at,
+                   min(end, at + effect.dur) if own else end, 1 / frame,
+                   _lanes(timeline, effect.start, effect.end)[0] - 1, own=own)
 
 
 def _anchor(timeline: Timeline, at: Fraction) -> tuple[Clip, Fraction] | None:

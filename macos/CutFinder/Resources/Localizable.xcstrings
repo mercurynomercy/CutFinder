@@ -3991,6 +3991,36 @@
         }
       }
     },
+    "自带的音效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its own sounds"
+          }
+        }
+      }
+    },
+    "用音效库里的一个声音代替它自带的，只影响以后新加的；已有的项目不变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plays a sound of the library instead of its own when it is added from now on; existing projects stay as they are"
+          }
+        }
+      }
+    },
+    "换声音失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sound was not changed"
+          }
+        }
+      }
+    },
     "常见台词": {
       "localizations": {
         "en": {

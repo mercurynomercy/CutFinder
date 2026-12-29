@@ -10,7 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from cutfinder.cutplan.fcp_edit import add_effect, as_new_project, base_name, lost, next_version, remove_effect
+from cutfinder.cutplan.fcp_edit import (
+    add_effect,
+    as_new_project,
+    base_name,
+    lost,
+    next_version,
+    remove_effect,
+    set_effect_sounds,
+)
 from cutfinder.cutplan.fcp_timeline import NOTE, EffectRecord, Timeline, seconds
 from cutfinder.cutplan.fcpxml import AudioInfo, EffectClip, MediaInfo
 from tests.unit.fcp_sample import KEY1, KEY2, RECORD, XML, F, record_of, sample, t
@@ -119,9 +127,26 @@ def test_edited_project_is_dtd_valid(tmp_path: Path) -> None:
     timeline = sample(XML.replace("<timeMap/>", '<timeMap><timept time="0s" value="0s" interp="smooth2"/></timeMap>'))
     _add(timeline, 460, 590, 470)
     _add(timeline, 140, 300, 200)
+    set_effect_sounds(timeline, timeline.effects(record_of)[0], [("/s/own/sound.wav", 0, -3)],
+                      {"/s/own/sound.wav": AudioInfo(Fraction(5), 2, 48000)}, own="偷袭")
     root = as_new_project(timeline, "事件", "新")
     (tmp_path / "out.fcpxml").write_text("<!DOCTYPE fcpxml>\n" + ET.tostring(root, encoding="unicode"))
     (tmp_path / "dtd").symlink_to(_DTD)  # xmllint cannot take a path with spaces
     result = subprocess.run(["xmllint", "--noout", "--dtdvalid", "dtd", "out.fcpxml"],
                             cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_an_effect_plays_another_sound_that_ends_with_it() -> None:
+    timeline = sample()
+    (effect,) = timeline.effects(record_of)
+    where = [e.get("name") for e, *_ in timeline.connected(effect.clip) if e not in effect.sounds]
+    set_effect_sounds(timeline, effect, [("/s/own/sound.wav", .5, -3)], {"/s/own/sound.wav": AudioInfo(Fraction(5), 2, 48000)}, own="偷袭")
+    (changed,) = timeline.effects(record_of)
+    (sound,) = changed.sounds
+    at = effect.clip.start + seconds(sound.get("offset")) - effect.clip.local
+    assert sound.get("name") == "偷袭" and at == effect.start + 15 * F and at + timeline.length(sound) == effect.end
+    volume = sound.find("adjust-volume")
+    assert volume is not None and volume.get("amount") == "-3dB"
+    assert seconds(volume.find("param/fadeOut").get("duration")) == 6 * F          # type: ignore[union-attr]
+    assert [e.get("name") for e, *_ in timeline.connected(effect.clip) if e is not sound] == where

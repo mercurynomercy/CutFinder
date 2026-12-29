@@ -405,6 +405,7 @@ cutfinder/
   - **用户的音效**（`pipeline/assist_sounds.py`、`Timeline.sounds`、`add_sound`）：第一步读出 `op="sound"`（模型看得到音效库的名字；漏读时由 `SoundHand.is_meant` 按名字或上一步兜底），第二步 `AssistModel.sounds` 读成加/换/删/调（`SoundRequest`），没点名的由 `pick_sound` 按前后 4 秒的台词从库里选。放在画面下方的 `effects` 角色，备注 `CutFinder 音效 <编号>`，音量是 `gain_db` 加上用户要的增减。只在用户要求时才加，粗剪不用。剪口压到的音效整个去掉（`Outcome.sounds`），再和特效一起问要不要重加。
     - **反应画面**（`picture_clip`、`add_reaction`）：点名就带画面，连接在最上层，`adjust-conform type="fill"` 铺满，用自己的声音，原片的声音不停；“只要声音”只放 `sound.wav`。没点名的“合适的音效”永远不带画面。
     - **字卡**（`fcp_cut.Insert`、`TimelineEdit op="insert"`）：插进主故事情节，走剪辑的确认清单（`Cards` → `_propose`）。落在离所说时间最近的剪口，或“第 N 段前面/后面”；说“就在这里切开”才切开原片段。后面的内容往后移，音乐在素材够长时接着放。清单还没确认时说的话都算在改这张字卡；换、去掉字卡也走清单。
+  - **给特效换声音**（`pipeline/effect_sounds.py`、`EffectLibrary.sounds`、`PUT /api/effects/{id}/sound`）：`effects/sounds.json` 记“特效 → 用户音效的编号”。由规则读，不靠模型；“以后…”在记忆之前先判断，不会被存成习惯，没绑定项目也能改。导出时（`EffectsService.effect_clip`）用它代替模版的全部音效：放在原来最响那个的时间点，超过特效长度就在结尾 0.2 秒淡出（`connect_sounds`）；音效被关掉或删掉就用回自带的。备注仍是 `CutFinder 特效 <key>`，所以照样算这个特效的声音。已有的项目只在用户回答“都换”或说了时间时才改（`set_effect_sounds`，只动声音）。
   - **剪时间线**（`cutplan/fcp_cut.py`，纯函数）：直接改原 XML，剪口都落在整帧上。连接的字幕、标题、画面跟着原来的片段走，被剪到就变短或去掉；音乐从原来的起点连续播放，早一点结束；碰到剪口的 CutFinder 特效整组去掉，之后再问要不要重加（`assist_readd`）；没有余量的转场去掉。试演、变速曲线、被剪口穿过的次级故事情节直接拒绝，不改动。
   - **“换一个”**：去掉上次加的，在同一段再选，已试过的不再用（`AssistEdit.rejected`）。每次修改记在 `cut_edits` 表。
   - **版本**：默认在助手最新的版本上改；若别的版本在那之后又被改过，先问用哪个（`FcpTarget.known` 记录上次看到的修改时间）。

@@ -495,6 +495,7 @@ nonisolated struct EffectItem: Codable, Identifiable, Sendable {
     var enabled: Bool
     var duration_s: Double
     var single: Bool?        // one part of another effect, only used when asked for by name
+    var sound: String?       // a sound of the library it plays instead of its own
     var limits: [String]     // "face" | "person_mask" | "headroom" | "short_caption" | "caption_room" | "scene" | "sdr"
     var preview: String?
     var poster: String?

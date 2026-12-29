@@ -88,6 +88,7 @@ class EffectClip:
     sounds: Sequence[tuple[str, float, float]] = ()  # (file, seconds from at_s, gain in dB)
     name: str = ""                     # shown on the overlay in Final Cut Pro
     above: Sequence[tuple[str, str]] = ()  # the layers over it, from the lowest up: (video, name)
+    own_sound: str = ""                # name of the user's sound it plays, which ends with it, fading out
 
     @property
     def layers(self) -> list[tuple[str, str]]:
@@ -333,6 +334,9 @@ def effect_key(overlay: str) -> str:
     return Path(overlay).stem.partition("-")[0]
 
 
+FADE_S = Fraction(1, 5)
+
+
 def play_at(clip: ET.Element, info: MediaInfo, rate: Fraction) -> None:
     """Let *clip* run at its own speed in a sequence of another frame *rate*."""
     if info.rate is not None and info.rate != rate:
@@ -368,21 +372,8 @@ def connect_effect(
         ET.SubElement(overlay, "note").text = NOTE + Path(path).stem
         play_at(overlay, info, rate)
         attach(host, overlay)
-    note = NOTE + effect_key(effect.overlay)
-    for number, (path, delay, gain) in enumerate(effect.sounds):
-        sound = sounds[path]
-        sound_at = at + round(delay * rate) * frame
-        sound_frames = min(math.floor(sound.duration * rate), (end - sound_at) // frame)
-        if sound_frames < 1:
-            continue
-        clip = ET.Element("asset-clip", {
-            "ref": resources.sound_id(path, sound), "name": clean_name(Path(path).stem), "lane": str(sound_lane - number),
-            "offset": fcp_time(sound_at), "start": "0s",
-            "duration": fcp_time(sound_frames * frame), "audioRole": "effects",
-        })
-        ET.SubElement(clip, "note").text = note
-        ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
-        attach(host, clip)
+    connect_sounds(resources, host, effect_key(effect.overlay), effect.sounds, sounds, at,
+                   min(end, at + count * frame) if effect.own_sound else end, rate, sound_lane, own=effect.own_sound)
     moves: list[tuple[Fraction, float, float, float]] = []
     for t, scale, x, y in effect.keys:
         key_at = min(at + round(t * rate) * frame, end - frame)
@@ -390,6 +381,35 @@ def connect_effect(
             key_at = moves.pop()[0]
         moves.append((key_at, scale, x, y))
     return moves
+
+
+def connect_sounds(
+    resources: Resources, host: ET.Element, key: str, items: Sequence[tuple[str, float, float]],
+    sounds: Mapping[str, AudioInfo], at: Fraction, end: Fraction, rate: Fraction, lane: int, *, own: str = "",
+) -> None:
+    """Attach the sounds of the effect with this *key* to *host*, from *lane* down; none goes on after *end*.
+
+    *own* is the name of the user's sound, which fades out when it has to stop there.
+    """
+    frame = 1 / rate
+    for number, (path, delay, gain) in enumerate(items):
+        sound = sounds[path]
+        sound_at = at + round(delay * rate) * frame
+        whole = math.floor(sound.duration * rate)
+        frames = min(whole, (end - sound_at) // frame)
+        if frames < 1:
+            continue
+        clip = ET.Element("asset-clip", {
+            "ref": resources.sound_id(path, sound), "name": clean_name(own or Path(path).stem), "lane": str(lane - number),
+            "offset": fcp_time(sound_at), "start": "0s",
+            "duration": fcp_time(frames * frame), "audioRole": "effects",
+        })
+        ET.SubElement(clip, "note").text = NOTE + key
+        volume = ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
+        if own and frames < whole:
+            param = ET.SubElement(volume, "param", name="amount")
+            ET.SubElement(param, "fadeOut", type="easeOut", duration=fcp_time(min(math.ceil(FADE_S * rate), frames) * frame))
+        attach(host, clip)
 
 
 def add_zoom(host: ET.Element, moves: Sequence[tuple[Fraction, float, float, float]], fitted: float) -> None:
