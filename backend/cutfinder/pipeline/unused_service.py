@@ -253,11 +253,11 @@ class UnusedService:
 
     def shown_event(self, event: dict[str, Any], refs: Refs) -> dict[str, Any]:
         day, data = event.get("day") or "", dict(event.get("data") or {})
-        rows = data.pop("rows", None)
+        rows, spans = data.pop("rows", None), data.pop("spans", None)
 
         def text(value: str) -> str:
             if event["kind"] == "critic_issue":
-                return refs.named_rows(value, rows, day)
+                return refs.named_rows(value, rows, day, spans)
             if event["kind"] == "note_replaced":
                 value = refs.marked(value, day)
             return refs.named(value, day)

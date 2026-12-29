@@ -741,11 +741,12 @@ class CutDirector:
             remarks = []
             reviewed = merged[day]
             rows = [_as_int(s.get("clip_id")) for s in reviewed]
+            spans = [[_as_float(s.get("in_s"), 0.0), _as_float(s.get("out_s"), 0.0)] for s in reviewed]
             for rev in revisions:
                 issue = str(rev.get("issue") or "")
                 action = str(rev.get("action") or "")
                 text = self._t("critic_issue", day=day, issue=issue or "—", action=action or "—")
-                progress(text, "critic_issue", day, issue=issue, action=action, rows=rows)
+                progress(text, "critic_issue", day, issue=issue, action=action, rows=rows, spans=spans)
                 remarks.append(text)
             progress(self._t("redoing_per_critic", day=day), "critic_redo", day)
             crit_text = self._t(

@@ -104,6 +104,14 @@ def test_a_reviews_numbers_are_rows_of_the_list_it_read() -> None:
     refs = _refs()
     assert refs.named_rows("把 #2 移到 #1 之后", [5, 59], DAY) == "把 A-0040 移到 A-0001 之后"
     assert refs.named_rows("#1–#2 太长", [5, 59], DAY) == "A-0001、A-0040 太长"
+    # One of several shots of a clip: say which part of it.
+    parts, spans = [5, 59, 5, 5], [(0.5, 4.5), (0, 9), (4.5, 8), (20, 31.26)]
+    assert refs.named_rows("#1 和 #3 重复", parts, DAY, spans) == "A-0001（0.5–4.5 秒） 和 A-0001（4.5–8 秒） 重复"
+    assert refs.named_rows("删 #2", parts, DAY, spans) == "删 A-0040"
+    assert refs.named_rows("#3–#4 太长", parts, DAY, spans) == "A-0001（4.5–8、20–31.3 秒） 太长"
+    assert refs.named_rows("#1–#4 太长", parts, DAY, spans) == "A-0001、A-0040 太长"
+    assert _refs("en").named_rows("drop #3", parts, DAY, spans) == "drop A-0001 (4.5–8 s)"
+    assert refs.named_rows("#1 和 #3 重复", parts, DAY) == "A-0001 和 A-0001 重复"    # older reviews kept no times
     # Reviews from before the rows were kept: never pass a row off as a clip.
     assert refs.named_rows("#5 太长", None, DAY) == "第 5 个镜头 太长"
     assert _refs("en").named_rows("#5–#8", None) == "shot 5–8"
@@ -223,6 +231,8 @@ def test_routes() -> None:
     unused, store, sid = _service(_plan(_shot(5), _shot(15), note="从 #5 开始，删掉 #7"))
     store.append_event(sid, CutEvent(kind="critic_issue", day=DAY, text="#2 太长", data={"issue": "#2 太长", "rows": [5, 15]}))
     store.append_event(sid, CutEvent(kind="note_replaced", day=DAY, text="旧：#12", data={"todo": ["看 #7"]}))
+    store.append_event(sid, CutEvent(kind="critic_issue", day=DAY, text="删 #2", data={
+        "action": "删 #2", "rows": [5, 5], "spans": [[0, 4], [4, 8]]}))
     from cutfinder.api.cut_routes import _build_router
 
     app = FastAPI()
@@ -234,8 +244,9 @@ def test_routes() -> None:
     assert note["text"] == "从 A-0001 开始，删掉 A-0002"
     assert note["clips"][0] == {"name": "A-0001", "path": f"/lib/{DAY}/A-0001.MP4"}
     assert "#" not in body["plan"]["markdown"].replace("## ", "")
-    issue, old = body["events"]
+    issue, old, part = body["events"]
     assert issue["data"] == {"issue": "A-0005 太长"} and issue["text"] == "A-0005 太长"
+    assert part["text"] == "删 A-0001（4–8 秒）" and part["data"] == {"action": "删 A-0001（4–8 秒）"}
     assert old["text"] == "旧：A-0004" and old["data"]["todo"] == ["看 A-0002"]
 
     assert [c["name"] for c in client.get(f"/api/cut/sessions/{sid}/unused").json()["days"][0]["clips"]] == [
