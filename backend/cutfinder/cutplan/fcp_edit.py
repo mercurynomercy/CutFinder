@@ -7,14 +7,16 @@ exported FCPXML; everything else stays as Final Cut Pro wrote it.
 from __future__ import annotations
 
 import copy
+import math
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
-from .fcp_timeline import NOTE, PlacedEffect, Piece, Timeline
+from .fcp_timeline import NOTE, SOUND_NOTE, Clip, PlacedEffect, PlacedSound, Piece, Timeline
 from .fcpxml import (
     AudioInfo,
     EffectClip,
@@ -25,6 +27,7 @@ from .fcpxml import (
     clean_name,
     connect_effect,
     effect_key,
+    fcp_time,
     fitted_height,
 )
 
@@ -57,6 +60,62 @@ def add_effect(timeline: Timeline, piece: Piece, at: Fraction, effect: EffectCli
     picture = sizes.get(asset.get("format") if asset is not None else None, (0, 0))
     frame_size = sizes.get(timeline.sequence.get("format"), (0, 0))
     add_zoom(clip.element, moves, fitted_height(picture, frame_size) if all((*picture, *frame_size)) else 1.0)
+
+
+def _anchor(timeline: Timeline, at: Fraction) -> tuple[Clip, Fraction] | None:
+    """The clip that something starting at timeline second *at* hangs on, and how far into it on the frames."""
+    clip = next((c for c in timeline.clips if c.start <= at < c.end), None)
+    if clip is None:
+        return None
+    # Final Cut Pro's grid for connected clips starts at the clip's first frame.
+    return clip, min(round((at - clip.start) / timeline.frame), math.ceil(clip.dur / timeline.frame) - 1) * timeline.frame
+
+
+def add_sound(timeline: Timeline, at: Fraction, sound_id: str, name: str, path: Path, info: AudioInfo,
+              gain_db: float) -> PlacedSound | None:
+    """Let a sound of the user's library start at timeline second *at*; ``None`` when there is no room before the end."""
+    anchor = _anchor(timeline, at)
+    if anchor is None:
+        return None
+    (clip, offset), frame = anchor, timeline.frame
+    begin = clip.start + offset
+    dur = min(info.duration // frame, (timeline.end - begin) // frame) * frame
+    if dur <= 0:
+        return None
+    element = ET.Element("asset-clip", {
+        "ref": Resources(_resources(timeline)).sound_id(str(path), info), "name": clean_name(name),
+        "lane": str(_lanes(timeline, begin, begin + dur)[0] - 1), "offset": fcp_time(clip.local + offset), "start": "0s",
+        "duration": fcp_time(dur), "audioRole": "effects",
+    })
+    ET.SubElement(element, "note").text = SOUND_NOTE + sound_id
+    ET.SubElement(element, "adjust-volume")
+    set_gain(element, gain_db)
+    attach(clip.element, element)
+    return PlacedSound(sound_id, element, clip, begin, dur)
+
+
+def move_sound(timeline: Timeline, sound: PlacedSound, at: Fraction) -> PlacedSound:
+    """Let *sound* start at timeline second *at* instead, with whatever the user did to it."""
+    anchor = _anchor(timeline, at)
+    if anchor is None:
+        return sound
+    clip, offset = anchor
+    begin = clip.start + offset
+    sound.clip.element.remove(sound.element)
+    sound.element.set("offset", fcp_time(clip.local + offset))
+    sound.element.set("lane", str(_lanes(timeline, begin, begin + sound.dur)[0] - 1))
+    attach(clip.element, sound.element)
+    return replace(sound, clip=clip, start=begin)
+
+
+def set_gain(element: ET.Element, gain_db: float) -> None:
+    """The volume of a clip, within what Final Cut Pro can do."""
+    volume = element.find("adjust-volume")
+    if volume is None:                       # exported without one while it plays at its own level
+        volume = ET.Element("adjust-volume")
+        before = {"note", "conform-rate", "timeMap", "adjust-crop", "adjust-corners", "adjust-conform", "adjust-transform", "adjust-blend"}
+        element.insert(next((i for i, child in enumerate(element) if child.tag not in before), len(element)), volume)
+    volume.set("amount", f"{min(max(gain_db, -96), 12):g}dB")
 
 
 def redraw_effect(timeline: Timeline, pieces: Sequence[PlacedEffect], effect: EffectClip, media: Mapping[str, MediaInfo],

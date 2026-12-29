@@ -6,14 +6,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from ..domain.models import EffectDef, Segment
+from ..domain.models import EffectDef, Segment, SoundDef
 
 
 @dataclass(frozen=True)
 class Instruction:
     """What the user asks for."""
 
-    op: str                          # "add" | "replace" | "remove" | "adjust" (effects) | "cut" | "" (nothing the assistant can do)
+    op: str                          # "add" | "replace" | "remove" | "adjust" (effects) | "sound" | "cut" | "" (nothing the assistant can do)
     start_s: float | None = None     # on the timeline, as the user said it
     end_s: float | None = None
     existing: list[int] = field(default_factory=list)  # which of the effects listed to the model are meant
@@ -70,12 +70,39 @@ class PictureMatch:
     difference: str = ""             # what that effect does differently
 
 
+@dataclass(frozen=True)
+class SoundRequest:
+    """One thing to do with a sound of the user's library."""
+
+    op: str                          # "add" | "replace" | "remove" | "adjust"
+    sound: str = ""                  # library id of the sound to use, when one was named
+    start_s: float | None = None     # on the timeline, as the user said it
+    end_s: float | None = None
+    words: str = ""                  # or where these words are said
+    existing: list[int] = field(default_factory=list)  # which of the sounds listed to the model are meant
+    volume_db: float = 0.0           # how much louder, less than 0 for quieter
+    shift_s: float = 0.0             # how much later, less than 0 for earlier
+
+
+@dataclass(frozen=True)
+class SoundIdea:
+    sound: str                       # library id
+    line: int = 0                    # index into the lines offered
+    quote: str = ""                  # the words of it the sound goes with
+
+
 class AssistModel(Protocol):
     def match(self, pictures: list[Path], effects: list[EffectDef]) -> PictureMatch:
         """Find the effect the *pictures* show among *effects*."""
 
-    def understand(self, text: str, placed: list[str], effects: list[EffectDef]) -> Instruction:
-        """Read an instruction. *placed* describes the effects now on the timeline."""
+    def understand(self, text: str, placed: list[str], effects: list[EffectDef], sounds: list[str]) -> Instruction:
+        """Read an instruction. *placed* describes the effects now on the timeline, *sounds* are names in the sound library."""
+
+    def sounds(self, text: str, placed: list[str], library: list[SoundDef]) -> list[SoundRequest]:
+        """Read a request about sounds. *placed* describes those of the library now on the timeline."""
+
+    def pick_sound(self, text: str, lines: list[str], library: list[SoundDef]) -> SoundIdea | None:
+        """The sound that suits what is said in *lines* best."""
 
     def cuts(self, text: str, clips: list[str], before: list[str]) -> list[CutRequest]:
         """Read a request to cut the timeline. *clips* describes its clips, *before* the cuts proposed so far."""

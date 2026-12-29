@@ -497,7 +497,7 @@ class EditedEffect(BaseModel, frozen=True):
     """One effect the assistant added or took out."""
 
     key: str
-    effect: str = ""                 # library id
+    effect: str = ""                 # library id; "sound:<id>" for one of the user's sounds
     label: str = ""                  # name and caption, for the user
     start_s: float                   # on the timeline, as Final Cut Pro shows it
     dur_s: float

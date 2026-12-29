@@ -14,14 +14,15 @@ import pytest
 from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
 from cutfinder.cutplan.fcp_timeline import NOTE, open_project
-from cutfinder.domain.models import EffectTweak, FcpTarget, PendingClarification, Segment
+from cutfinder.domain.models import EffectTweak, FcpTarget, PendingClarification, Segment, SoundDef
 from cutfinder.effects.catalog import TEMPLATES
 from cutfinder.effects.library import EffectLibrary, write_json
 from cutfinder.pipeline.assist_service import ASK_CHANGE, ASK_CUTS, ASK_READD, ASK_VERSION, AssistService
 from cutfinder.pipeline.effects_service import EffectsService
-from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
+from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, SoundIdea, SoundRequest, Suggestion
 from cutfinder.ports.effects import EffectUnavailable, Rendered, RenderJob
 from cutfinder.ports.fcp import FcpError
+from cutfinder.sounds.library import SoundLibrary
 from tests.unit.fcp_sample import KEY1, RECORD, XML, F, layered
 
 
@@ -65,12 +66,26 @@ class FakeModel:
         self.requests: list[CutRequest] = []
         self.clips: list[str] = []
         self.before: list[str] = []
+        self.sound_requests: list[SoundRequest] = []
+        self.placed_sounds: list[str] = []
+        self.offered_sounds: list[str] = []
+        self.heard: list[str] = []
+        self.quote = ""
 
     def cuts(self, text: str, clips: list[str], before: list[str]) -> list[CutRequest]:
         self.clips, self.before = clips, before
         return self.requests
 
-    def understand(self, text: str, placed: list[str], effects: list[Any]) -> Instruction:
+    def sounds(self, text: str, placed: list[str], library: list[SoundDef]) -> list[SoundRequest]:
+        self.placed_sounds = placed
+        return self.sound_requests
+
+    def pick_sound(self, text: str, lines: list[str], library: list[SoundDef]) -> SoundIdea | None:
+        self.offered_sounds = [s.name for s in library]
+        self.heard = lines
+        return SoundIdea(library[0].id, len(lines) - 1, self.quote) if library else None
+
+    def understand(self, text: str, placed: list[str], effects: list[Any], sounds: list[str]) -> Instruction:
         self.placed, self.told = placed, text
         return self.asked
 
@@ -114,13 +129,15 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         "cache_key": KEY1, "effect": RECORD.effect, "at_s": RECORD.at_s, "duration_s": RECORD.dur_s,
         "text": RECORD.text, "keys": RECORD.keys}]})
     video = {"codec_type": "video", "width": 1920, "height": 1080, "duration": "3", "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}
-    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {"streams": [video]})
+    audio = {"codec_type": "audio", "sample_rate": "48000", "channels": 2, "duration": "1.5"}
+    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {"streams": [audio if path.suffix == ".wav" else video]})
     monkeypatch.setattr(FfmpegProbe, "probe", lambda self, path: SimpleNamespace(capture_time=None))
     store, fcp, model, renderer = MemoryCutSessionStore(), FakeFcp(xml), FakeModel(), FakeRenderer()
     effects = EffectsService(store, None, EffectLibrary(tmp_path / "fx"), None, renderer,  # type: ignore[arg-type]
                              tmp_path / "lib", sounds_dir=tmp_path)
     footage = SimpleNamespace(lines=lambda path, a, b: (7, [Segment(start_s=a, end_s=b, text="这个太硬了吧")], True))
-    service = AssistService(store, fcp, effects, model, footage)
+    sounds = SoundLibrary(tmp_path / "sounds")
+    service = AssistService(store, fcp, effects, model, footage, sounds)
     sid = store.create_session("x").id
     assert sid is not None
     store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件", project="项目"))
@@ -129,7 +146,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     def say(text: str, *pictures: Path) -> Any:
         return service.handle(sid, text, steps.append, list(pictures))
 
-    return SimpleNamespace(store=store, fcp=fcp, model=model, renderer=renderer, effects=effects, sid=sid, say=say,
+    return SimpleNamespace(store=store, fcp=fcp, model=model, renderer=renderer, effects=effects, sid=sid, say=say, sounds=sounds,
                            steps=steps, service=service, tmp=tmp_path)
 
 
@@ -691,3 +708,142 @@ def test_a_stack_comes_back_together_after_a_cut(world: SimpleNamespace, lowest:
     assert sorted((j.template, j.text) for j in world.renderer.jobs[jobs:]) == sorted([(lowest, "气"), (other, "")])
     one, two = [s for s in _spans(world, world.store.get_target(world.sid).project) if s[0] != "punch-in"]
     assert abs(one[1] - two[1]) <= .2 or abs(one[2] - two[2]) <= .2     # the clip may end too soon for the longer one
+
+
+# ── the user's own sounds ────────────────────────────────────────
+
+
+@pytest.fixture
+def noisy(world: SimpleNamespace) -> SimpleNamespace:
+    """The world with three sounds in the library; the assistant takes every message to be about them."""
+    def add(name: str, **more: Any) -> str:
+        made = world.tmp / f"made-{name}"
+        made.mkdir()
+        (made / "sound.wav").write_bytes(b"w")
+        return world.sounds.add(made, name=name, duration_s=1.5, **more).id
+
+    world.ids = {n: add(n, gain_db=g) for n, g in (("鸭子叫", -3.0), ("偷袭", 2.0), ("爆炸", 0.0))}
+    world.model.asked = Instruction("sound")
+
+    def ask(text: str, *requests: SoundRequest) -> Any:
+        world.model.sound_requests = list(requests)
+        return world.say(text)
+
+    world.ask = ask
+    return world
+
+
+def _sounds(world: SimpleNamespace, project: str) -> list[tuple[float, str, float]]:
+    timeline = open_project(world.fcp.root, "事件", project)
+    assert timeline is not None
+    names = {i: n for n, i in world.ids.items()}
+    return [(round(float(s.start), 1), names[s.id], s.gain_db) for s in timeline.sounds()]
+
+
+def test_a_sound_is_added_where_it_was_asked_for(noisy: SimpleNamespace) -> None:
+    duck = noisy.ids["鸭子叫"]
+    before = _ours(noisy, "项目")
+    reply = noisy.ask("0:03.2 加个鸭子叫", SoundRequest("add", duck, 3.2))
+    assert _sounds(noisy, "项目 · 助手 v2") == [(3.2, "鸭子叫", -3.0)] and _sounds(noisy, "项目") == []
+    assert "加了：0:03–0:04 音效“鸭子叫”" in reply and _ours(noisy, "项目 · 助手 v2") == before
+    clip = noisy.fcp.sent[-1].find(".//asset-clip[note='CutFinder 音效 " + duck + "']")
+    assert clip is not None and clip.get("lane") == "-3"         # below the effect's own sounds
+    assert noisy.sounds.get(duck).used and not noisy.sounds.get(noisy.ids["爆炸"]).used
+
+
+def test_a_sound_can_go_with_words(noisy: SimpleNamespace) -> None:
+    duck = noisy.ids["鸭子叫"]
+    noisy.service._footage.lines = lambda path, a, b: (7, [Segment(start_s=6, end_s=8, text="这个，好吃吧")], True) \
+        if path.name == "a.mp4" and a < 6 < b else (0, [], True)
+    noisy.ask("说好吃的时候加个鸭子叫", SoundRequest("add", duck, words="好吃"))
+    assert _sounds(noisy, "项目 · 助手 v2") == [(5.8, "鸭子叫", -3.0)]       # a.mp4 starts at its second 1; 2 of 5 characters in
+    assert "没有找到" in noisy.ask("说难吃的时候加个鸭子叫", SoundRequest("add", duck, words="难吃"))
+    noisy.service._footage.lines = lambda path, a, b: (7, [Segment(start_s=a, end_s=b, text="好吃")], True)
+    often = noisy.ask("说好吃的时候加个鸭子叫", SoundRequest("add", duck, words="好吃"))
+    assert isinstance(often, PendingClarification) and "不止一次" in often.question
+
+
+def test_a_fitting_sound_is_picked_and_can_be_swapped(noisy: SimpleNamespace) -> None:
+    noisy.sounds.change(noisy.ids["爆炸"], enabled=False)
+    noisy.ask("0:05 加个搞笑音效", SoundRequest("add", start_s=5.0))
+    assert set(noisy.model.offered_sounds) == {"鸭子叫", "偷袭"} and noisy.model.heard == ["这个太硬了吧"] * 1
+    first = _sounds(noisy, "项目 · 助手 v2")[0][1]
+    noisy.say("换一个")
+    (at, second, _), = _sounds(noisy, "项目 · 助手 v3")
+    assert at == 5.0 and {first, second} == {"鸭子叫", "偷袭"}
+    assert "没有挑出" in noisy.say("换一个")                       # both were tried, the third is switched off
+
+
+def test_in_a_range_the_sound_goes_where_it_suits(noisy: SimpleNamespace) -> None:
+    noisy.model.quote = "硬"
+    noisy.ask("0:05–0:09 加个音效", SoundRequest("add", start_s=5.0, end_s=9.0))
+    (at, _, _), = _sounds(noisy, "项目 · 助手 v2")
+    assert at == pytest.approx(5 + 4 * 3 / 6, abs=.1)
+
+
+def test_only_the_sound_that_is_meant_changes(noisy: SimpleNamespace) -> None:
+    duck, sneak = noisy.ids["鸭子叫"], noisy.ids["偷袭"]
+    noisy.ask("加两个", SoundRequest("add", duck, 3.0), SoundRequest("add", duck, 12.0))
+    noisy.ask("0:12 的换成偷袭", SoundRequest("replace", sneak, 12.0))
+    assert _sounds(noisy, "项目 · 助手 v3") == [(3.0, "鸭子叫", -3.0), (12.0, "偷袭", 2.0)]
+    reply = noisy.ask("小声一点，晚 0.5 秒", SoundRequest("adjust", volume_db=-4, shift_s=.5))   # the one worked on last
+    assert _sounds(noisy, "项目 · 助手 v4") == [(3.0, "鸭子叫", -3.0), (12.5, "偷袭", -2.0)]
+    assert "音效“偷袭”：小声 4 分贝，晚 0.5 秒" in reply
+    noisy.ask("去掉 0:03 的音效", SoundRequest("remove", start_s=3.0))
+    assert _sounds(noisy, "项目 · 助手 v5") == [(12.5, "偷袭", -2.0)]
+    assert _ours(noisy, "项目 · 助手 v5") == _ours(noisy, "项目")          # the effect and its sounds are still there
+
+
+@pytest.mark.parametrize("request_, why", [
+    (SoundRequest("add"), "想加在哪里"),
+    (SoundRequest("add", start_s=99.0), "没有这一段"),
+    (SoundRequest("remove", start_s=3.0), "附近没有"),
+    (SoundRequest("adjust", volume_db=3), "还没有音效库里的音效"),
+])
+def test_what_cannot_be_done_with_a_sound_is_said(noisy: SimpleNamespace, request_: SoundRequest, why: str) -> None:
+    reply = noisy.ask("音效", request_)
+    assert why in (reply.question if isinstance(reply, PendingClarification) else reply) and not noisy.fcp.sent
+
+
+def test_a_sound_that_is_switched_off_is_not_used(noisy: SimpleNamespace) -> None:
+    noisy.sounds.change(noisy.ids["爆炸"], enabled=False)
+    assert "关掉了" in noisy.ask("0:03 加爆炸", SoundRequest("add", noisy.ids["爆炸"], 3.0)) and not noisy.fcp.sent
+
+
+def test_a_sound_on_a_cut_can_be_added_again(noisy: SimpleNamespace) -> None:
+    noisy.ask("0:12 加个鸭子叫", SoundRequest("add", noisy.ids["鸭子叫"], 12.0, volume_db=2))
+    noisy.ask("0:16 加个偷袭", SoundRequest("add", noisy.ids["偷袭"], 16.0))
+    noisy.model.asked = Instruction("cut")
+    listed = _asks(noisy, "删掉 0:10 到 0:12.5", CutRequest("delete", 10.0, 12.5))
+    assert "压在剪口上的音效去掉：音效“鸭子叫”" in listed.question
+    asked = _answer(noisy, listed, "应用")
+    assert isinstance(asked, PendingClarification) and "音效“鸭子叫”" in asked.question
+    assert _sounds(noisy, "项目 · 助手 v4") == [(13.5, "偷袭", 2.0)]
+    _answer(noisy, asked, "重新加上")
+    assert _sounds(noisy, "项目 · 助手 v5") == [(10.0, "鸭子叫", -1.0), (13.5, "偷袭", 2.0)]
+
+
+def test_a_sound_is_recognised_when_the_model_takes_it_for_something_else(noisy: SimpleNamespace) -> None:
+    sneak = noisy.ids["偷袭"]
+    noisy.model.asked = Instruction("add", start_s=3.0, effect="caption-pop", text="偷袭")
+    noisy.ask("0:03 加一个偷袭", SoundRequest("add", sneak, 3.0))
+    noisy.model.asked = Instruction("")
+    noisy.ask("小声一点", SoundRequest("adjust", volume_db=-4))
+    assert _sounds(noisy, "项目 · 助手 v3") == [(3.0, "偷袭", -2.0)]
+    noisy.model.asked = Instruction("adjust", start_s=0.0, end_s=0.5)
+    noisy.ask("晚 0.5 秒", SoundRequest("adjust", shift_s=0.5))
+    assert _sounds(noisy, "项目 · 助手 v4") == [(3.5, "偷袭", -2.0)]
+    noisy.model.asked = Instruction("")
+    assert "没有改动" in noisy.ask("音乐小声一点", SoundRequest("adjust", volume_db=-4))
+    hand = noisy.service._sounds
+    for said in ("0:03 加个花字：偷袭", "0:03 加个爆炸头", "0:03 加个偷袭特效", "0:03 加个大头"):
+        assert not hand.is_meant(said, {"爆炸头"}, None), said
+    assert hand.is_meant("0:03 来个爆炸音效吧", set(), None) and not hand.is_meant("0:03 加个爆炸", {"爆炸"}, None)
+
+
+@pytest.mark.parametrize(("answer", "yes"), [
+    ("重新加上", True), ("加回来", True), ("好，都加回去吧", True), ("Add them again", True), ("put it back", True),
+    ("1:30 加上星星", False), ("加上乌云", False), ("再加一个星星", False)])
+def test_ways_to_say_put_it_back(answer: str, yes: bool) -> None:
+    from cutfinder.pipeline.assist_service import _PUT_BACK
+    assert bool(_PUT_BACK.fullmatch(answer)) is yes

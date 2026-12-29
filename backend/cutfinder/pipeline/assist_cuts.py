@@ -99,6 +99,9 @@ class CutList:
                           after=fine_clock(float(outcome.timeline.end)))]
         if outcome.effects:
             rows.append(self._say("cut_effects", list="、".join(dict.fromkeys(map(label_of, outcome.effects)))))
+        if outcome.sounds:
+            rows.append(self._say("cut_sounds", list="、".join(dict.fromkeys(
+                self._say("sound_label", name=s.element.get("name") or "") for s in outcome.sounds))))
         return "\n".join(rows + self.side_effects(outcome))
 
     def side_effects(self, outcome: Outcome) -> list[str]:

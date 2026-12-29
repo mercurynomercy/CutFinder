@@ -6,7 +6,8 @@ given at once. Whatever is attached to the storyline follows it:
 - a cover, title, caption or sound stays with the picture it started on; what a
   cut takes away from under it, it loses in length
 - music plays on through a cut from the same beginning and ends that much earlier
-- a CutFinder effect that a cut runs into goes completely, with its sounds and zoom
+- a CutFinder effect that a cut runs into goes completely, with its sounds and zoom;
+  so does a sound of the user's library, however long it is
 - a transition at a cut goes
 """
 
@@ -21,7 +22,7 @@ from itertools import pairwise
 from pathlib import Path
 
 from .fcp_edit import remove_effect
-from .fcp_timeline import Clip, EffectRecord, PlacedEffect, Timeline, read_project, seconds
+from .fcp_timeline import Clip, EffectRecord, PlacedEffect, PlacedSound, Timeline, read_project, seconds
 from .fcpxml import attach
 
 _MARKERS = {"marker", "chapter-marker", "analysis-marker"}
@@ -81,6 +82,7 @@ class Outcome:
     timeline: Timeline
     effects: list[PlacedEffect] = field(default_factory=list)   # taken out because a cut ran into them
     kept_zooms: list[PlacedEffect] = field(default_factory=list)  # of those, the ones whose zoom the user had changed
+    sounds: list[PlacedSound] = field(default_factory=list)     # of the user's library, taken out for the same reason
     gone: list[Attached] = field(default_factory=list)
     shortened: list[Attached] = field(default_factory=list)
     transitions: list[Fraction] = field(default_factory=list)
@@ -143,6 +145,11 @@ def cut(timeline: Timeline, edits: Sequence[Edit], record_of: Callable[[Path, st
         if not remove_effect(timeline, effect) and all(e.key != effect.key for e in out.effects):
             out.kept_zooms.append(effect)
         out.effects.append(effect)
+    ours = timeline.sounds()
+    for sound in ours:
+        if _hit(sound.start, sound.end, joins, deletes):
+            sound.clip.element.remove(sound.element)
+            out.sounds.append(sound)
 
     spine = timeline.sequence.find("spine")
     assert spine is not None
@@ -157,7 +164,7 @@ def cut(timeline: Timeline, edits: Sequence[Edit], record_of: Callable[[Path, st
         (trail if clip is None else leads.setdefault(id(after), [])).append(
             (element, (end if clip is None else clip.start) - start))
 
-    items = _detach(timeline, points, joins, deletes)
+    items = _detach(timeline, points, joins, deletes, {id(s.element) for s in ours})
     pieces: list[_Piece] = []
     for clip in timeline.clips:
         pieces += _bladed(clip, [p for p in points if clip.start < p < clip.end], leads.get(id(clip.element), []))
@@ -232,13 +239,17 @@ def _check(timeline: Timeline, points: Iterable[Fraction], joins: set[Fraction],
                 raise CannotCut(STORYLINE, start)
 
 
-def _detach(timeline: Timeline, points: list[Fraction], joins: set[Fraction], deletes: list[Delete]) -> list[_Item]:
-    """Take off what may need another place: music, what a cut touches, and all that hangs on a clip being cut."""
+def _detach(timeline: Timeline, points: list[Fraction], joins: set[Fraction], deletes: list[Delete],
+            effects: set[int]) -> list[_Item]:
+    """Take off what may need another place: music, what a cut touches, and all that hangs on a clip being cut.
+
+    *effects* are elements that are never music.
+    """
     out = []
     for clip in timeline.clips:
         lost_host = _hit(clip.start, clip.end, points, deletes)
         for element, _, start, dur in list(timeline.connected(clip)):
-            music = not timeline.shows_picture(element) and element.tag in ("asset-clip", "audio", "clip", "ref-clip") and (
+            music = id(element) not in effects and not timeline.shows_picture(element) and element.tag in ("asset-clip", "audio", "clip", "ref-clip") and (
                 (element.get("audioRole") or element.get("role") or "").startswith("music") or dur > _MUSIC_S)
             if music or lost_host or _hit(start, start + dur, joins, deletes):
                 clip.element.remove(element)

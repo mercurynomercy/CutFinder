@@ -17,9 +17,9 @@ from PIL import Image
 
 from cutfinder.adapters.footage_lines import CatalogFootageLines
 from cutfinder.adapters.openai_assist import LLMAssistModel
-from cutfinder.domain.models import Clip, Segment, Transcript
+from cutfinder.domain.models import Clip, Segment, SoundDef, Transcript
 from cutfinder.effects.catalog import LOOKS, TEMPLATES, builtin
-from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
+from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, SoundIdea, SoundRequest, Suggestion
 from tests.fakes.fake_repository import FakeCatalogRepository
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
@@ -38,7 +38,7 @@ class FakeLLM:
 
 def _read(reply: Any, language: str = "zh") -> tuple[Instruction, FakeLLM]:
     llm = FakeLLM(reply)
-    asked = LLMAssistModel(llm, llm, language).understand("把大头换掉", ["1:30 大头", "2:00 推镜"], EFFECTS)  # type: ignore[arg-type]
+    asked = LLMAssistModel(llm, llm, language).understand("把大头换掉", ["1:30 大头", "2:00 推镜"], EFFECTS, ["偷袭"])  # type: ignore[arg-type]
     return asked, llm
 
 
@@ -148,3 +148,27 @@ def test_reads_cuts() -> None:
         CutRequest("move", clip=0, to="end")]
     prompt = str(llm.messages)
     assert "1. 0:00.0–0:10.0 a" in prompt and "删掉 0:01.0–0:02.0" in prompt
+
+
+def test_reads_requests_about_sounds() -> None:
+    library = [SoundDef(id="a1", name="偷袭", duration_s=1), SoundDef(id="b2", name="啪叽", duration_s=1)]
+    llm = FakeLLM({"items": [
+        {"op": "add", "sound": 1, "start": "0:03", "volume": 99},
+        {"op": "adjust", "sound": 9, "existing": [2, 1, "x"], "volume": -4, "shift": -0.2},
+        {"op": "paint", "sound": 1}, "nonsense"]})
+    model = LLMAssistModel(llm, llm, "zh")  # type: ignore[arg-type]
+    assert model.sounds("0:03 加偷袭", ["0:01 啪叽"], library) == [
+        SoundRequest("add", "a1", 3.0, volume_db=12), SoundRequest("adjust", existing=[0], volume_db=-4, shift_s=-0.2)]
+    assert "偷袭" in llm.messages[0]["content"] and "1. 0:01 啪叽" in llm.messages[0]["content"]
+    llm.reply = "听不懂"
+    with pytest.raises(RuntimeError):
+        model.sounds("0:03 加偷袭", [], library)
+
+
+def test_picks_a_sound_of_the_library() -> None:
+    library = [SoundDef(id="a1", name="偷袭", duration_s=1), SoundDef(id="b2", name="啪叽", duration_s=1)]
+    llm = FakeLLM({"sound": 2, "line": 7, "quote": "摔倒了"})
+    model = LLMAssistModel(llm, llm, "zh")  # type: ignore[arg-type]
+    assert model.pick_sound("", ["我摔倒了"], library) == SoundIdea("b2", 0, "摔倒了")
+    llm.reply = '{"sound": 5}'
+    assert model.pick_sound("", ["我摔倒了"], library) is None
