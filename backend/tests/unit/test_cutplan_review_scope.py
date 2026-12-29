@@ -29,6 +29,7 @@ class _Retriever:
             return None
         return ClipDetail(
             clip_id=clip_id, roll=ROLLS[clip_id], duration_s=60.0, capture_time=f"{DAY}T09:{clip_id:02d}:00",
+            library_path=f"/lib/{ROLLS[clip_id].upper()}-{clip_id:04d}.MP4",
         )
 
 
@@ -145,3 +146,16 @@ def test_remarks_on_the_same_day_are_worked_in_together() -> None:
     plan = director.generate(RoughCutRequest(), [], "剪一条").plan
     assert plan is not None and _spans(plan) == [(1, 0, 5), (2, 0, 10)]
     assert len(llm.seen) == 3
+
+
+def test_the_review_sees_clip_names_and_times() -> None:
+    _, llm = _review(
+        [_b(11) | {"in_s": 0.5, "out_s": 4.5, "content": "拍手"}, _b(11) | {"in_s": 4.5, "out_s": 8}, _a(1)],
+        {"issue": "#3 太长", "action": "剪短 #3"}, [_a(1, 6)],
+    )
+    digest = llm.seen[1][1]["content"]
+    assert "#1 B-0011 0.5–4.5s b-roll 4s 拍手" in digest
+    # Two halves of one take look like a repeat when only their contents are listed.
+    assert "#2 B-0011 4.5–8s b-roll 4s （与 #1 是同一条素材里相连的一段）" in digest
+    assert "#3 A-0001 0–10s a-roll 10s" in digest and digest.count("相连的一段）") == 1
+    assert "不算重复" in digest
