@@ -5,13 +5,14 @@ import AppKit
 /// `~/Library/Application Support/CutFinder/debug-cmd.txt`; the app polls,
 /// runs, and deletes the file. The app renders its own window for `snapshot`,
 /// so no Screen Recording permission is needed.
-///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..7 | select:<clipID> | deselect
+///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..8 | select:<clipID> | deselect
 ///   search:<text> | roll:a|b|photo|all | settings | cutsettings | memory:on|off | snapshot-sheet:/path.png
 ///   winsize:<w>x<h> (main window content size, e.g. 1440x900) | cutsession:<id>
 ///   cuttrace:<turn> | cutphase:<turn>/<phase id> | cutsessions:on|off
 ///   subvideo:<path> | subout:<dir> | subexport
 ///   covervideo:<path> | covertitle:<main> | coversubtitle:<sub> | covercount:<n> | covergen | coverexport:<dir>
 ///   effectplay:<id> | effectpreview:<id>
+///   soundadd:<path> | soundsplit:<path> | soundedit:<id>
 enum DebugHooks {
     private static var installed = false
 
@@ -62,6 +63,9 @@ enum DebugHooks {
         case "covergen": Task { await app.covers.generate(app.api) }
         case "coverexport": Task { await app.covers.export(app.api, to: arg, indexes: nil) }
         case "effectplay": app.effects.playing = arg
+        case "soundadd": Task { await app.sounds.add([URL(fileURLWithPath: arg)], app.api) }
+        case "soundsplit": Task { await app.sounds.split(URL(fileURLWithPath: arg), app.api) }
+        case "soundedit": app.sounds.editing = app.sounds.sounds.first { $0.id == arg }
         case "effectpreview": Task { await app.effects.makePreview(arg, app.api) }
         default: break
         }

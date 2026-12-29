@@ -506,6 +506,38 @@ nonisolated struct EffectsResponse: Codable, Sendable {
     var effects: [EffectItem]
 }
 
+// MARK: - Sound library
+
+nonisolated struct SoundItem: Codable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var aliases: [String]
+    var scenes: [String]
+    var kind: String         // "sound" | "card" | "reaction"
+    var duration_s: Double
+    var gain_db: Double
+    var origin: String       // name of the file it was made from
+    var enabled: Bool
+    var file: String
+    var picture: String?
+    var poster: String?
+}
+
+nonisolated struct SoundsResponse: Codable, Sendable {
+    var dir: String
+    var sounds: [SoundItem]
+}
+
+/// One sound cut out of a collection, not in the library yet.
+nonisolated struct SoundPiece: Codable, Identifiable, Sendable {
+    var key: String
+    var name: String
+    var duration_s: Double
+    var file: String
+    var known: String        // the same sound in the library, "" when it is new
+    var id: String { key }
+}
+
 // MARK: - Dates
 
 nonisolated enum ISODate {

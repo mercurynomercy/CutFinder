@@ -62,6 +62,7 @@ class LibraryContext:
         self.worker_queue: Any = None
         self.cut_store: Any = None  # rough-cut director sessions (§3.15)
         self.effects: Any = None  # comic effects of the rough cuts
+        self.sounds: Any = None  # the user's own sounds
         self.fcp: Any = None  # reads Final Cut Pro libraries
         # What the user asked the assistant to remember; the same for every library.
         self.memory: Any = AssistantMemory(
@@ -259,11 +260,14 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     from cutfinder.adapters.sqlite_footage import CatalogFootageRetriever
     from cutfinder.cutplan.director import CutDirector
     from cutfinder.cutplan.prompts import message as cut_message
+    from cutfinder.adapters.sound_cutter import FfmpegSoundCutter
     from cutfinder.effects.library import EffectLibrary
     from cutfinder.pipeline.assist_service import AssistService
     from cutfinder.pipeline.cut_export import CutExporter
     from cutfinder.pipeline.cutplan_service import CutPlanService
     from cutfinder.pipeline.effects_service import EffectsService
+    from cutfinder.pipeline.sound_service import SoundService
+    from cutfinder.sounds.library import SoundLibrary
 
     cut_store = SqliteCutSessionStore(conn)
     # Clear any rough-cut sessions left 'running' by a process that died mid-turn
@@ -309,6 +313,9 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         ui_language=prefs.ui_language,
         habits=ctx.memory.lines,
     )
+    sounds = SoundService(
+        SoundLibrary(Path.home() / "Library" / "Application Support" / "CutFinder" / "sounds"),
+        FfmpegSoundCutter(SwiftVisionAnalyzer(cover_cache / "bin")), ui_language=prefs.ui_language)
     fcp = FcpTool(prefs.ui_language)
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
@@ -355,6 +362,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     ctx.worker_queue = worker_queue
     ctx.cut_store = cut_store
     ctx.effects = effects
+    ctx.sounds = sounds
     ctx.fcp = fcp
     ctx.prefs = config.prefs  # per-library prefs (incl. ui_language) for route access
 
@@ -421,6 +429,7 @@ def create_app(
     # ── Routers ─────────────────────────────────────────────────────
     from cutfinder.api.cut_routes import _build_router as cut_router
     from cutfinder.api.effect_routes import _build_router as effect_router
+    from cutfinder.api.sound_routes import _build_router as sound_router
     from cutfinder.api.fcp_routes import _build_router as fcp_router
     from cutfinder.api.library_routes import _build_router as library_router
     from cutfinder.api.memory_routes import _build_router as memory_router
@@ -453,6 +462,7 @@ def create_app(
     app.include_router(library_router(ctx, rebind_library))
     app.include_router(cut_router(ctx))
     app.include_router(effect_router(ctx))
+    app.include_router(sound_router(ctx))
     app.include_router(fcp_router(ctx))
 
     # ── Startup / shutdown — start/stop the worker queue ────────────

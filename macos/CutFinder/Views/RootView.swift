@@ -50,6 +50,7 @@ struct RootView: View {
             case .subtitles: SubtitlesView()
             case .covers: CoversView()
             case .effects: EffectsView()
+            case .sounds: SoundsView()
             }
         }
     }

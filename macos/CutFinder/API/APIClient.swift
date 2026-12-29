@@ -115,6 +115,25 @@ nonisolated struct APIClient: Sendable {
         try await decode(send("POST", "effects/\(id)/preview", timeout: 600))
     }
 
+    // MARK: Sound library
+
+    func sounds() async throws -> SoundsResponse { try await get("sounds") }
+    func addSound(_ path: String) async throws -> SoundItem {
+        try await decode(send("POST", "sounds", body: ["path": path], timeout: 120))
+    }
+    /// Cuts a file with several sounds; they wait until `keepSounds`.
+    func splitSounds(_ path: String) async throws -> [SoundPiece] {
+        struct Cut: Codable { var pieces: [SoundPiece] }
+        let cut: Cut = try await decode(send("POST", "sounds/split", body: ["path": path], timeout: 600))
+        return cut.pieces
+    }
+    /// Adds the waiting sounds named here (key → name) and drops the others.
+    func keepSounds(_ names: [String: String]) async throws { try await send("POST", "sounds/keep", body: ["names": names]) }
+    func changeSound(_ id: String, _ body: [String: Any]) async throws -> SoundItem {
+        try await decode(send("PUT", "sounds/\(id)", body: body))
+    }
+    func deleteSound(_ id: String) async throws { try await send("DELETE", "sounds/\(id)") }
+
     // MARK: Subtitles
 
     func exportSubtitles(video: String, outDir: String, formats: [String]) async throws -> JobRef {

@@ -308,6 +308,15 @@ enum Panels {
         return p.runModal() == .OK ? p.urls : []
     }
 
+    /// Audio or video files.
+    static func chooseMedia(many: Bool) -> [URL] {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = false; p.canChooseFiles = true
+        p.allowsMultipleSelection = many
+        p.allowedContentTypes = [.audio, .movie]
+        return p.runModal() == .OK ? p.urls : []
+    }
+
     static func chooseFinalCutLibrary() -> URL? {
         let p = NSOpenPanel()
         p.canChooseDirectories = false; p.canChooseFiles = true
