@@ -97,19 +97,30 @@ class Refs:
             return clip.name if clip is not None and clip.day == day else self.named_rows(m.group(0), None)
         return re.sub(r"#(\d+)", put, text)
 
-    def named_rows(self, text: str, rows: Sequence[int] | None, day: str = "") -> str:
+    def named_rows(self, text: str, rows: Sequence[int] | None, day: str = "",
+                   spans: Sequence[Sequence[float]] | None = None) -> str:
         """A review's text, where ``#30`` is the 30th shot of the day it reviewed.
 
-        *rows* are the clips of those shots; reviews made before they were kept
-        can only say which shot it was.
+        *rows* are the clips of those shots and *spans* the seconds they use;
+        reviews made before they were kept can only say which shot it was.
         """
+        def label(clip: int, first: int, last: int) -> str:
+            """The clip's name, with the seconds meant when the day uses other parts of it as well."""
+            name = self.label(clip, day)
+            mine = [i for i in range(first - 1, last) if rows and rows[i] == clip]
+            if not rows or not spans or len(mine) == list(rows).count(clip):
+                return name
+            times = ("、" if self._lang == "zh" else ", ").join(
+                f"{round(spans[i][0], 1):g}–{round(spans[i][1], 1):g}" for i in mine)
+            return f"{name}（{times} 秒）" if self._lang == "zh" else f"{name} ({times} s)"
+
         def put(m: re.Match[str]) -> str:
             first, last = int(m.group(1)), int(m.group(2) or m.group(1))
             if rows and 1 <= first <= last <= len(rows):
                 clips = list(dict.fromkeys(rows[first - 1:last]))
                 ends = clips if len(clips) < 3 else [clips[0], clips[-1]]
                 return ("–" if len(clips) != 2 else "、" if self._lang == "zh" else ", ").join(
-                    self.label(c, day) for c in ends)
+                    label(c, first, last) for c in ends)
             span = str(first) if first == last else f"{first}–{last}"
             return f"shot {span}" if self._lang == "en" else f"第 {span} 个镜头"
         return _ROW.sub(put, text)
