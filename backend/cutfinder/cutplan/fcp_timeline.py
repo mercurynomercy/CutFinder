@@ -226,7 +226,8 @@ class Timeline:
                 sounds = [e for e, sound_lane, at, _ in connected
                           if sound_lane < 0 and self._is_sound_of(e, key, record) and start - self.frame <= at < start + dur]
                 found.append(PlacedEffect(key, [(v[4], v[5]) for v in group], sounds, clip, start, dur, record))
-        return sorted(found, key=lambda e: e.start)
+        # Of those that start together, the lowest first.
+        return sorted(found, key=lambda e: (e.start, int(e.layers[0][1].get("lane", "0"))))
 
     def _is_sound_of(self, element: ET.Element, key: str, record: EffectRecord) -> bool:
         noted = _NOTE_KEY.search(element.findtext("note") or "")

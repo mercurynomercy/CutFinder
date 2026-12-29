@@ -676,8 +676,11 @@ def test_one_of_a_stack_is_swapped_and_the_rest_stays(world: SimpleNamespace) ->
     assert {s[0] for s in after} == {"fire-eyes", "tear-falls"} and world.renderer.jobs[-1].text == ""
 
 
-def test_a_stack_comes_back_together_after_a_cut(world: SimpleNamespace) -> None:
-    world.model.asked = Instruction("add", effect="fire-eyes", also=["gloom-cloud"], text="气")
+@pytest.mark.parametrize("lowest", ["fire-eyes", "gloom-cloud"])
+def test_a_stack_comes_back_together_after_a_cut(world: SimpleNamespace, lowest: str) -> None:
+    """The longer cloud alone has no room at the new place; beside the fire it has."""
+    other = {"fire-eyes": "gloom-cloud", "gloom-cloud": "fire-eyes"}[lowest]
+    world.model.asked = Instruction("add", effect=lowest, also=[other], text="气")
     world.say("0:07–0:10 加冒火和乌云")
     begin = _spans(world, "项目 · 助手 v2")[-1][1]
     question = _asks(world, "删一点", CutRequest("delete", begin + 1, begin + 1.2))
@@ -685,6 +688,6 @@ def test_a_stack_comes_back_together_after_a_cut(world: SimpleNamespace) -> None
     assert len(asked.resume_state["effects"]) == 2
     jobs = len(world.renderer.jobs)
     _answer(world, asked, "重新加上")
-    assert [(j.template, j.text) for j in world.renderer.jobs[jobs:]] == [("fire-eyes", "气"), ("gloom-cloud", "")]
-    fire, cloud = [s for s in _spans(world, world.store.get_target(world.sid).project) if s[0] != "punch-in"]
-    assert abs(fire[1] - cloud[1]) <= .2 or abs(fire[2] - cloud[2]) <= .2     # the clip may end too soon for the longer one
+    assert sorted((j.template, j.text) for j in world.renderer.jobs[jobs:]) == sorted([(lowest, "气"), (other, "")])
+    one, two = [s for s in _spans(world, world.store.get_target(world.sid).project) if s[0] != "punch-in"]
+    assert abs(one[1] - two[1]) <= .2 or abs(one[2] - two[2]) <= .2     # the clip may end too soon for the longer one

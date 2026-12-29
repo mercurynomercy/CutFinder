@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 from ..adapters.ffmpeg_probe import FfmpegProbe
 from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
@@ -412,25 +413,37 @@ class AssistService:
     def _add_again(self, work: _Work, pending: PendingClarification, tmp: Path) -> AssistEdit:
         """Put back the effects a cut took out, near where they were."""
         library = {e.id: e for e in self._effects.library.load()}
-        failed: list[str] = []
-        before: tuple[Fraction, EditedEffect] | None = None       # where the last one ended, and what it is now
-        for old in pending.resume_state["effects"]:
-            at = Fraction(old["start_s"])
-            start = max(at - Fraction(_AROUND_S), Fraction(0))
-            end = min(at + Fraction(old["dur_s"]) + Fraction(_AROUND_S), work.timeline.end)
+        back: list[tuple[dict[str, Any], EditedEffect]] = []       # what is there again, and as what
+        failed: list[dict[str, Any]] = []
+
+        def again(old: dict[str, Any]) -> bool:
+            at, dur = Fraction(old["start_s"]), Fraction(old["dur_s"])
+            beside = next((new for other, new in back if at < Fraction(other["start_s"]) + Fraction(other["dur_s"])
+                           and at + dur > Fraction(other["start_s"])), None)
+            silent = not old["text"]
             try:
                 effect, tweak = library[old["effect"]], EffectTweak(**old.get("tweak", {}))
-                if before is not None and at < before[0]:
-                    self._add_beside(work, before[1], effect, old["text"], tmp, tweak, silent=not old["text"])
+                if beside is not None:
+                    self._add_beside(work, beside, effect, old["text"], tmp, tweak, silent=silent)
                 else:
-                    self._add(work, start, end, effect, set(), old["text"], 1, tmp, tweak, silent=not old["text"])
-                before = at + Fraction(old["dur_s"]), work.added[-1]
+                    self._add(work, max(at - Fraction(_AROUND_S), Fraction(0)),
+                              min(at + dur + Fraction(_AROUND_S), work.timeline.end), effect, set(), old["text"], 1, tmp,
+                              tweak, silent=silent)
             except (_Stop, KeyError) as why:
                 logger.info("%s was not added again: %s", old["effect"], why)
-                failed.append(old["label"])
+                return False
+            back.append((old, work.added[-1]))
+            return True
+
+        for old in pending.resume_state["effects"]:
+            if not again(old):
+                failed.append(old)
+        if back:                             # there may be room next to one of the same stack that came back after it
+            failed = [old for old in failed if not again(old)]
+        names = [str(old["label"]) for old in failed]
         if not work.added:
-            raise _Stop(self._say("cut_readd_none", list="、".join(failed)))
-        work.warnings += [self._say("cut_readd_failed", name=name) for name in failed]
+            raise _Stop(self._say("cut_readd_none", list="、".join(names)))
+        work.warnings += [self._say("cut_readd_failed", name=name) for name in names]
         last = work.added[-1]
         begin = last.start_s - float(work.timeline.tc_start)
         return self._blank(work).model_copy(update={"start_s": begin, "end_s": begin + last.dur_s})
