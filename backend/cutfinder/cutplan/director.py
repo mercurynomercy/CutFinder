@@ -774,15 +774,13 @@ class CutDirector:
             # failed redo: keep the original day's plan, since `day_shots` is
             # None either way.
             day_dicts = self._normalize_day(day_shots, day, groups[day], request)
-            if not day_dicts:
+            kept = day_dicts and keep_unmentioned(
+                reviewed, day_dicts, scope_of(revisions, len(reviewed)), {b.clip_id: b.roll for b in groups[day]},
+            )
+            if not kept:
                 progress(self._t("critic_redo_failed", day=day), "critic_done", day, ok=False)
                 continue  # redo failed → keep the original day
-            merged[day] = self._normalize_day(
-                keep_unmentioned(
-                    reviewed, day_dicts, scope_of(revisions, len(reviewed)), {b.clip_id: b.roll for b in groups[day]},
-                ),
-                day, groups[day], request,
-            )
+            merged[day] = self._normalize_day(kept, day, groups[day], request)
             old = _set_note(notes, day, _still_open(notes.get(day), day_note), revised=True)
             if old is not None:
                 # The superseded note stays in the trace as history, not in the plan.
