@@ -8,7 +8,7 @@ struct TracePhase: Identifiable {
     let day: String
     var events: [CutEvent]
 
-    static let reviewKinds: Set<String> = ["review", "review_ok", "critic_issue", "critic_redo", "critic_done", "note_replaced"]
+    static let reviewKinds: Set<String> = ["review", "review_ok", "review_failed", "critic_issue", "critic_redo", "critic_done", "note_replaced"]
 
     /// Split a turn's events into phases, in order of first appearance.
     static func phases(_ events: [CutEvent]) -> [TracePhase] {
@@ -167,7 +167,9 @@ private struct PhaseView: View {
             if phase.events.contains(where: { $0.kind == "day_failed" }) { parts.append(String(localized: "失败")) }
         case .review:
             let n = phase.events.filter { $0.kind == "critic_issue" }.count
-            parts.append(n > 0 ? String(localized: "\(n) 条意见") : String(localized: "没有意见"))
+            if n > 0 { parts.append(String(localized: "\(n) 条意见")) }
+            else if phase.events.contains(where: { $0.kind == "review_ok" }) { parts.append(String(localized: "没有意见")) }
+            else if phase.events.contains(where: { $0.kind == "review_failed" }) { parts.append(String(localized: "没有审成")) }
         case .prep: break
         }
         if let a = ISODate.parse(phase.events.first?.created_at), let b = ISODate.parse(phase.events.last?.created_at), b > a {
@@ -191,7 +193,7 @@ private struct PhaseView: View {
             ReplacedNote(event: e, key: "\(turn)/note-\(e.id)")
         default:
             let isLast = e.id == phase.events.last?.id
-            let warn = ["fallback", "day_failed"].contains(e.kind) || e.data.ok == false
+            let warn = ["fallback", "day_failed", "review_failed"].contains(e.kind) || e.data.ok == false
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: current && isLast ? "circle.dotted" : warn ? "exclamationmark" : "checkmark")
                     .font(.system(size: 9, weight: .bold))

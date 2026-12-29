@@ -347,6 +347,11 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "loop_fell_back": ("逐步生成失败：{reason}", "step-by-step generation failed: {reason}"),
     # critic pass
     "reviewing_cut": ("正在审片…", "Reviewing cut…"),
+    "reviewing_again": ("没有得到可用的审片结果，再审一次…", "The review gave no usable result, asking again…"),
+    "review_no_result": (
+        "这次没有审成：没有得到可用的审片结果，初剪保持原样",
+        "Not reviewed: no usable result came back; the cut stays as it was",
+    ),
     "review_no_issues": ("审片通过，没有要改的地方", "Review passed, nothing to change"),
     "critic_issue": ("审片意见 · {day}：{issue} → {action}", "Review · {day}: {issue} → {action}"),
     "critic_redo_done": (
