@@ -321,7 +321,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         sound_library,
         FfmpegSoundCutter(SwiftVisionAnalyzer(cover_cache / "bin")), ui_language=prefs.ui_language)
     fcp = FcpTool(prefs.ui_language)
-    unused = UnusedService(cut_store, cut_retriever, prefs.ui_language)
+    unused = UnusedService(cut_store, cut_retriever, prefs.ui_language, OpenAIAgentClient(config))
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
         ui_language=prefs.ui_language, effects=effects, exporter=CutExporter(cut_store, effects, fcp),

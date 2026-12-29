@@ -301,9 +301,31 @@ class CutPlanService:
         self._add_effects(session_id)
         if result.plan is not None:
             self._send(session_id)
+            try:
+                self._write_reasons(session_id)
+            except Exception:  # noqa: BLE001 — the cut is finished either way
+                logger.warning("cutplan: the reasons for unused clips were not written", exc_info=True)
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return result
+
+    def write_reasons(self, session_id: int) -> CutDirectorResult:
+        """Write the missing reasons of a finished cut, which stays as it is."""
+        try:
+            self._write_reasons(session_id, later=True)
+        except Exception as exc:  # noqa: BLE001 — said in the chat
+            logger.warning("cutplan: the reasons for unused clips were not written", exc_info=True)
+            return self._reply(session_id, message("unused_failed", self._ui_language, reason=exc))
+        self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
+        self._store.clear_session_progress(session_id)
+        return CutDirectorResult("", None)
+
+    def _write_reasons(self, session_id: int, *, later: bool = False) -> None:
+        """This takes minutes; a message that comes in meanwhile goes first, and the rest can be asked for later."""
+        if self._unused is not None:
+            self._unused.write_reasons(
+                session_id, lambda text: self._store.set_session_progress(session_id, text), later=later,
+                stop=lambda: bool(self._queued(session_id)))
 
     def _save_plan(self, session_id: int, plan: CutPlan) -> None:
         """Store a plan the director made; what the user had added back stays in it."""

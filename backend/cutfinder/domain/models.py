@@ -358,6 +358,18 @@ class FailedDay(BaseModel, frozen=True):
     reason: str = ""                 # short, in the UI language
 
 
+class UnusedReason(BaseModel, frozen=True):
+    """Why one narration clip was left out, written once the cut was final."""
+
+    clip_id: int
+    says: str = ""                   # what it is about, in a few words
+    kind: str = "other"              # one of cutplan.reasons.KINDS
+    reason: str = ""                 # names clips as "#12", like the notes
+    same_as: list[int] = []          # the kept clips that say the same
+    look: bool = False               # may be worth using after all
+    later: bool = False              # written on request for an older cut
+
+
 class DayNote(BaseModel, frozen=True):
     """The director's current note for one shooting date.
 
@@ -370,6 +382,7 @@ class DayNote(BaseModel, frozen=True):
     text: str = ""
     todo: list[str] = []
     revised: bool = False            # rewritten by the critic review
+    unused: list[UnusedReason] = []  # why narration was left out; [] until that is written
 
 
 class CutEvent(BaseModel, frozen=True):
@@ -407,6 +420,14 @@ class CutPlan(BaseModel, frozen=True):
     base: list[Shot] | None = None   # the shots without them; None when there are none
 
 
+class SameClip(BaseModel, frozen=True):
+    """A kept clip that says the same as an unused one, for comparing them."""
+
+    name: str
+    path: str
+    start_s: float = 0.0             # where the part that is used begins
+
+
 class UnusedClip(BaseModel, frozen=True):
     """A narration clip the rough cut left out."""
 
@@ -416,8 +437,11 @@ class UnusedClip(BaseModel, frozen=True):
     time: str = ""                   # local "HH:MM"
     duration_s: float = 0.0
     text: str = ""                   # all that is said in it
-    reason: str = ""                 # what the day's note says about it
-    doubtful: bool = False           # the reason says nothing is said, but something is
+    says: str = ""                   # the same in a few words
+    kind: str = ""                   # why it was left out, see UnusedReason; "" when nobody wrote that
+    reason: str = ""                 # in words; without a kind, what the day's note says about it
+    same_as: list[SameClip] = []
+    doubtful: bool = False           # the reason does not fit what is said or kept
     used_in: list[int] = []          # earlier versions of the day that had it, counted from 1
     group: str = "other"             # "look" (worth a look first) | "other" | "silent"
     added: bool = False              # the user put it back
@@ -428,6 +452,8 @@ class UnusedDay(BaseModel, frozen=True):
 
     date: str
     kept: int                        # narration clips the director used
+    missing: int = 0                 # clips without a reason of their own
+    later: bool = False              # some reasons were written on request for an older cut
     clips: list[UnusedClip] = []
 
 

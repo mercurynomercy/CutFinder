@@ -418,6 +418,13 @@ nonisolated struct NamedClip: Codable, Hashable, Sendable {
     var path: String
 }
 
+/// A kept clip that says the same as an unused one.
+nonisolated struct SameClip: Codable, Hashable, Sendable {
+    var name: String
+    var path: String
+    var start_s: Double
+}
+
 /// Narration a day of the rough cut left out.
 nonisolated struct UnusedClip: Codable, Hashable, Sendable, Identifiable {
     var clip_id: Int
@@ -426,7 +433,10 @@ nonisolated struct UnusedClip: Codable, Hashable, Sendable, Identifiable {
     var time: String            // "HH:MM"
     var duration_s: Double
     var text: String
-    var reason: String          // "" when the note says nothing about it
+    var says: String            // the same in a few words
+    var kind: String            // why it was left out; "" when no reason was written for it
+    var reason: String          // without a kind, what the note says about it, if anything
+    var same_as: [SameClip]
     var doubtful: Bool
     var used_in: [Int]          // earlier versions of the day that had it
     var group: String           // look | other | silent
@@ -438,6 +448,8 @@ nonisolated struct UnusedClip: Codable, Hashable, Sendable, Identifiable {
 nonisolated struct UnusedDay: Codable, Hashable, Sendable {
     var date: String
     var kept: Int
+    var missing: Int            // clips without a reason of their own
+    var later: Bool             // some reasons were written on request for an older cut
     var clips: [UnusedClip]
 }
 

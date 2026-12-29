@@ -438,8 +438,12 @@ class WorkerQueue:
         user_text: str,
         request: Any | None = None,
         job_id: int | None = None,
+        action: str = "handle",
     ) -> int:
-        """Enqueue one rough-cut conversation turn (§3.15) as a job."""
+        """Enqueue one rough-cut conversation turn (§3.15) as a job.
+
+        *action* is the service's method to run; others than ``handle`` need no text.
+        """
         if self._repository:
             if job_id is not None and (self._repository.get_job(job_id) is not None):
                 pass
@@ -452,7 +456,7 @@ class WorkerQueue:
             job_id = self._next_job_counter
 
         self._emit({"type": "job_started", "job_id": job_id, "total": 1})
-        await self._queue.put(("cutplan", (session_id, user_text, request), job_id))
+        await self._queue.put(("cutplan", (session_id, user_text, request, action), job_id))
         return job_id
 
     async def enqueue_clip(self, candidate: ClipCandidate) -> None:
@@ -968,14 +972,13 @@ class WorkerQueue:
 
         Returns ``(success, error)`` — counters are updated by the caller.
         """
-        session_id, user_text, request = payload
+        session_id, user_text, request, action = payload
         logger.info("▶ Cut Assistance turn for session #%s", session_id)
         self._emit({"type": "cutplan_started", "session_id": session_id})
         try:
+            args = (user_text, request) if action == "handle" else ()
             result = (
-                await asyncio.to_thread(
-                    self._cutplan_service.handle, session_id, user_text, request,
-                )
+                await asyncio.to_thread(getattr(self._cutplan_service, action), session_id, *args)
                 if self._cutplan_service else None
             )
             has_plan = bool(result and result.plan is not None)

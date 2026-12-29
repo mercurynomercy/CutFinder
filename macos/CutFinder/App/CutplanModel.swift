@@ -159,6 +159,17 @@ final class CutplanModel {
         await loadUnused(api)
     }
 
+    func writeReasons(_ api: APIClient) async throws {
+        guard let id = activeID, !busy else { return }
+        pollToken += 1
+        busy = true
+        do { try await api.writeReasons(id) } catch {
+            busy = false
+            throw error
+        }
+        await poll(id, pollToken, api)
+    }
+
     // MARK: Turns
 
     func send(_ raw: String, pictures: [Data] = [], _ api: APIClient) async throws {
