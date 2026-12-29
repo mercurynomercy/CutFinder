@@ -56,6 +56,9 @@ def test_understand_keeps_only_what_is_valid() -> None:
 def test_understand_reads_what_to_change_about_an_effect() -> None:
     asked, _ = _read({"op": "adjust", "existing": [1], "leave_out": ["大眼", 3, ""], "behind": True, "other": ["大一点"]})
     assert asked == Instruction("adjust", existing=[0], leave_out=["大眼", "3"], behind=True, other=["大一点"])
+    assert _read({"op": "add", "text": "今天的天气真的特别好呀适合出门", "colour": "#ff8ac4"})[0] == Instruction(
+        "add", text="今天的天气真的特别好呀适合出门", colour="#FF8AC4")       # the user's own words are not cut short
+    assert _read({"op": "adjust", "colour": "pink"})[0] == Instruction("adjust")
     assert _read({"op": "adjust", "leave_out": "大眼", "behind": "no", "other": None})[0] == Instruction("adjust")
 
 

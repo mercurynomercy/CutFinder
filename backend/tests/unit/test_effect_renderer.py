@@ -355,3 +355,44 @@ def test_no_hat_on_a_head_at_the_top_of_the_frame(clip: Path, tmp_path: Path) ->
 
     with pytest.raises(EffectUnavailable):
         _render(Tall(), clip, "kettle-steam", tmp_path)
+
+
+class Close(FakeAnalyzer):
+    """A face that reaches down to where captions usually are."""
+
+    box = (.5, .3, .3, .6)
+
+    def face_boxes(self, paths: list[Path]) -> list[Any]:
+        return [[self.box] for _ in paths]
+
+
+@needs_ffmpeg
+def test_the_plain_caption_is_low_and_leaves_the_rest_alone(clip: Path, tmp_path: Path) -> None:
+    result = _render(FakeAnalyzer(), clip, "caption-pop", tmp_path)
+    shown = _alpha(result.overlay, 1.2) > 128
+    assert shown[250:].any() and not shown[:250].any() and not result.keys
+    assert (_alpha(_render(NobodyAnalyzer(), clip, "caption-pop", tmp_path / "nobody").overlay, 1.2) > 128)[250:].any()
+
+
+@needs_ffmpeg
+def test_the_plain_caption_gives_way_to_the_face(clip: Path, tmp_path: Path) -> None:
+    shown = _alpha(_render(Close(), clip, "caption-pop", tmp_path).overlay, 1.2) > 128
+    assert shown[:144].any() and not shown[144:].any()              # the face takes up the lower part
+
+    class Whole(Close):
+        box = (.5, .5, .9, .95)
+
+    with pytest.raises(EffectUnavailable):
+        _render(Whole(), clip, "caption-pop", tmp_path)
+
+
+@needs_ffmpeg
+def test_the_plain_caption_can_have_another_colour(clip: Path, tmp_path: Path) -> None:
+    def has(name: str, tweak: EffectTweak) -> bool:
+        overlay = _render(FakeAnalyzer(), clip, "caption-pop", tmp_path / name, tweak).overlay
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "1.2", "-i", str(overlay), "-frames:v", "1",
+                                       "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        rgb = np.frombuffer(raw, dtype="uint8").reshape(-1, 4).astype(int)
+        return bool(((abs(rgb[:, :3] - (255, 138, 196)).max(1) < 25) & (rgb[:, 3] > 250)).any())
+
+    assert has("pink", EffectTweak(colour="#FF8AC4")) and not has("own", EffectTweak())

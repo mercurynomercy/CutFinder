@@ -362,7 +362,7 @@ class EffectsService:
             return cue.model_copy(update={"key": key, "overlay": str(overlay), "keys": [tuple(k) for k in made["keys"]]})
         result = self._renderer.render(
             RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene, cue.tweak))
-        if not (cue.tweak.without or cue.tweak.behind):
+        if cue.tweak.model_copy(update={"seed": ""}) == EffectTweak():
             self._effects.add_sample(effect.id, result.preview, result.poster)
         return cue.model_copy(update={"key": key, "overlay": str(result.overlay), "keys": result.keys})
 

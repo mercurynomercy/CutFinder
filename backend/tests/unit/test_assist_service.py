@@ -516,3 +516,28 @@ def test_removing_a_part_never_removes_the_whole_effect(sparkle: SimpleNamespace
     sparkle.say(said)
     assert [j.tweak.without for j in sparkle.renderer.jobs] == ([left] if left else [])
     assert bool(sparkle.store.get_edits(sparkle.sid)[0].removed) == (left is None)
+
+
+def test_a_plain_caption_is_added_reworded_recoloured_and_removed(world: SimpleNamespace) -> None:
+    model, jobs = world.model, world.renderer.jobs
+    model.asked = Instruction("add", 15, 19, effect="caption-pop", text="今天真好看", colour="#FF8AC4")
+    assert "花字 今天真好看" in world.say("0:15–0:19 加个粉色花字：今天真好看")
+    assert (jobs[-1].template, jobs[-1].text, jobs[-1].tweak) == ("caption-pop", "今天真好看", EffectTweak(colour="#FF8AC4"))
+    model.asked = Instruction("adjust", text="超级好看")
+    world.say("花字改成超级好看")
+    assert (jobs[-1].text, jobs[-1].tweak.colour) == ("超级好看", "#FF8AC4")
+    model.asked = Instruction("adjust", colour="#FFFFFF", existing=[0, 1])       # both have words: the last one is meant
+    assert "换颜色" in world.say("改成白色")
+    assert (jobs[-1].text, jobs[-1].tweak.colour) == ("超级好看", "#FFFFFF")
+    count = len(jobs)
+    model.asked = Instruction("adjust", leave_out=["花字"])
+    assert "去掉了" in world.say("花字不要了") and len(jobs) == count
+    left = open_project(world.fcp.root, "事件", world.store.get_edits(world.sid)[-1].to_project)
+    assert left is not None and [e.record.effect for e in left.effects(world.effects.record_of)] == ["punch-in"]
+
+
+def test_only_the_plain_caption_has_a_choice_of_colour(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("adjust", start_s=3, colour="#FF8AC4")
+    assert "换颜色" in world.say("0:03 的特效改成粉色").question and not world.fcp.sent
+    world.model.asked = Instruction("add", 15, 19, effect="speed-lines", text="冲", colour="#FF8AC4")
+    assert "只有“花字”能选颜色" in world.say("0:15–0:19 加个粉色速度线") and world.renderer.jobs[-1].tweak == EffectTweak()

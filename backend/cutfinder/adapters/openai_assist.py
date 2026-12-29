@@ -17,6 +17,9 @@ from ._jsonparse import parse_json_object
 from .openai_cover import _data_uri
 from .openai_effects import _int, _listing, _rows
 
+_USER_TEXT = 20                      # the user's own words may be longer than what a model writes
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
 _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或剪辑。把这句话变成一个 JSON 对象，说到好几处也只写一个。
 - op："add" 加特效；"replace" 把已有的特效整个换成另一种；"remove" 把特效整个去掉；
   "adjust" 特效还是这一个，只改它的一部分：去掉或只留【】里的某个部分（“去掉大眼”指部分，“去掉大眼特效”才是 "remove"）、去掉或改花字、放到人后面，
@@ -25,11 +28,12 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或
   其他要求一律填 ""：按内容找地方剪（口误、停顿、废话、某句话、某个话题）、插入或替换素材、字幕、调色、音量、提问等
 - start、end：说到的时间，单位秒；没说就填 null
 - existing：指的是下面哪几个已有特效（编号列表）；没有特指就填 []
-- effect：点名要用的新特效的 id；没点名就填 ""
+- effect：点名要用的新特效的 id；只说加花字、加一行字，没提“特效”，就是 "caption-pop"；“加个特效，花字写……”不算点名；没点名就填 ""
 - text：指定的花字；没指定就填 ""
+- colour：说到花字或特效的颜色时，写成 "#RRGGBB"（粉色 "#FF8AC4"、红色 "#FF3E3E"、白色 "#FFFFFF"、黄色 "#FFE228"、蓝色 "#46BEFF"…）；没说就填 ""
 - leave_out：adjust 时要去掉的部分，照抄已有特效后面【】里的名字；说“只要 X”就写其他的部分，但没提到花字就不要写花字；没有就填 []
 - behind：adjust 时要不要放到人物后面、背后，true 或 false
-- other：adjust 时上面几项装不下的要求，每项几个字，比如 ["大一点"]、["改成粉色"]、["晚半秒"]；没有就填 []
+- other：adjust 时上面几项装不下的要求，每项几个字，比如 ["大一点"]、["往左挪"]、["晚半秒"]；没有就填 []
 - count：要加几个，默认 1
 
 时间线上已有的特效：
@@ -38,7 +42,7 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或
 特效库：
 {effects}
 
-只输出 JSON：{{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","leave_out":[],"behind":false,"other":[],"count":1}}
+只输出 JSON：{{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","colour":"","leave_out":[],"behind":false,"other":[],"count":1}}
 
 用户说：{text}"""
 
@@ -55,12 +59,13 @@ JSON object, a single one even when it names several places.
   footage, captions, colour, volume, questions
 - start, end: the times mentioned, in seconds; null when there are none
 - existing: the numbers of the effects below that are meant; [] when none in particular
-- effect: the id of the new effect asked for by name, else ""
+- effect: the id of the new effect asked for by name; just a caption or some words, without asking for an effect, is "caption-pop"; "an effect with the caption …" names none; else ""
 - text: the caption asked for, else ""
+- colour: when a colour is asked for, as "#RRGGBB" (pink "#FF8AC4", red "#FF3E3E", white "#FFFFFF", yellow "#FFE228", blue "#46BEFF"…); else ""
 - leave_out: for adjust, the parts that should go, copied from the names in 【】 after the effect; "only X" means all the
   other parts, but never the caption unless the user mentions it; else []
 - behind: for adjust, whether it should go behind the person, true or false
-- other: for adjust, what the fields above cannot say, a few words each, such as ["bigger"], ["pink"], ["later"]; else []
+- other: for adjust, what the fields above cannot say, a few words each, such as ["bigger"], ["more to the left"], ["later"]; else []
 - count: how many to add, 1 by default
 
 Effects now on the timeline:
@@ -69,7 +74,7 @@ Effects now on the timeline:
 Effect library:
 {effects}
 
-Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","leave_out":[],"behind":false,"other":[],"count":1}}
+Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","colour":"","leave_out":[],"behind":false,"other":[],"count":1}}
 
 The user says: {text}"""
 
@@ -223,7 +228,8 @@ class LLMAssistModel:
             start_s=_seconds(data.get("start")), end_s=_seconds(data.get("end")),
             existing=[n - 1 for n in map(_int, existing) if 1 <= n <= len(placed)] if isinstance(existing, list) else [],
             effect=effect if effect in known else "",
-            text=clean_text(data.get("text")), count=min(max(1, _int(data.get("count"))), 5),
+            text=clean_text(data.get("text"), _USER_TEXT), count=min(max(1, _int(data.get("count"))), 5),
+            colour=str(data.get("colour") or "").upper() if _HEX.fullmatch(str(data.get("colour") or "")) else "",
             leave_out=_words(data.get("leave_out")), behind=data.get("behind") is True, other=_words(data.get("other")),
         )
 
