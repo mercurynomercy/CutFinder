@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import subprocess
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -11,8 +13,8 @@ import pytest
 
 from cutfinder.cutplan.fcp_cut import AUDITION, NOTHING, RAMP, STORYLINE, CannotCut, Delete, Move, Outcome, Split, cut
 from cutfinder.cutplan.fcp_edit import as_new_project, lost
-from cutfinder.cutplan.fcp_timeline import Timeline, seconds
-from tests.unit.fcp_sample import A0, HIT, KEY1, XML, F, record_of, sample, t
+from cutfinder.cutplan.fcp_timeline import EffectRecord, Timeline, seconds
+from tests.unit.fcp_sample import A0, HIT, KEY1, RECORD, XML, F, layered, record_of, sample, t
 from tests.unit.test_fcp_edit import _DTD
 
 MUSIC = (f'<asset-clip ref="r7" lane="-9" name="歌" offset="{t(A0 + 70 * F)}" duration="{t(900 * F)}" audioRole="music">'
@@ -218,3 +220,31 @@ def test_a_change_of_place_is_reported() -> None:
     assert "b" in lost(sample(), moved) and "盖住" in lost(sample(), moved)
     # A wider tolerance lets Final Cut Pro put things on its frames.
     assert "b" not in lost(sample(), moved, Fraction(1))
+
+
+def _layered_record(path: Path, key: str) -> EffectRecord:
+    return replace(RECORD, layers=("eyes", "stars", "words"))
+
+
+def test_a_cut_through_one_layer_takes_the_whole_effect() -> None:
+    timeline = sample(layered())
+    host, record = timeline.clips[0].element, _layered_record
+    words = timeline.effects(record)[0].layers[2][1]
+    words.set("offset", t(seconds(words.get("offset")) + 60 * F))        # the user moved the caption clear of the rest
+    assert [[layer for layer, _ in e.layers] for e in timeline.effects(record)] == [["eyes", "stars"], ["words"]]
+    assert host is timeline.clips[0].element
+    out = cut(timeline, [_d(160, 170)], record)                          # only the caption is there
+    assert not out.timeline.effects(record) and len(out.effects) == 2 and not out.kept_zooms
+    assert "Impact Knock" not in _connected(out.timeline) and "Laugh" in _connected(out.timeline)
+    assert out.timeline.clips[0].element.find("adjust-transform") is None
+
+
+def test_a_copy_of_an_effect_elsewhere_is_left_alone() -> None:
+    timeline = sample(layered())
+    host = timeline.clips[0].element
+    for _, video in timeline.effects(_layered_record)[0].layers:
+        twin = copy.deepcopy(video)
+        twin.set("offset", t(seconds(video.get("offset")) + 100 * F))
+        host.append(twin)
+    out = cut(timeline, [_d(100, 110)], _layered_record)
+    assert [len(e.layers) for e in out.timeline.effects(_layered_record)] == [3]

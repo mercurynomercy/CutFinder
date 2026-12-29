@@ -14,13 +14,14 @@ from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
 from cutfinder.cutplan.fcp_timeline import NOTE, open_project
 from cutfinder.domain.models import EffectTweak, FcpTarget, PendingClarification, Segment
+from cutfinder.effects.catalog import TEMPLATES
 from cutfinder.effects.library import EffectLibrary, write_json
 from cutfinder.pipeline.assist_service import ASK_CHANGE, ASK_CUTS, ASK_READD, ASK_VERSION, AssistService
 from cutfinder.pipeline.effects_service import EffectsService
 from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
 from cutfinder.ports.effects import EffectUnavailable, Rendered, RenderJob
 from cutfinder.ports.fcp import FcpError
-from tests.unit.fcp_sample import KEY1, RECORD, XML, F
+from tests.unit.fcp_sample import KEY1, RECORD, XML, F, layered
 
 
 class FakeFcp:
@@ -93,12 +94,13 @@ class FakeRenderer:
         if job.template in self.impossible:
             raise EffectUnavailable("no face")
         self.jobs.append(job)
-        paths = [job.out_dir / "overlays" / f"{job.key}.mov", job.out_dir / "previews" / f"{job.key}.mp4",
+        layers = TEMPLATES[job.template].layers(job.text)
+        paths = [*(job.out_dir / "overlays" / name for name in [f"{job.key}-{x}.mov" for x in layers] or [f"{job.key}.mov"]), job.out_dir / "previews" / f"{job.key}.mp4",
                  job.out_dir / "previews" / f"{job.key}.jpg"]
         for path in paths:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
-        return Rendered(*paths, keys=[(0.0, 1.0, 0.0, 0.0), (.5, 1.5, 0.0, 0.0), (1.6, 1.0, 0.0, 0.0)])
+        return Rendered(paths[0], paths[-2], paths[-1], [(0.0, 1.0, 0.0, 0.0), (.5, 1.5, 0.0, 0.0), (1.6, 1.0, 0.0, 0.0)], layers)
 
 
 @pytest.fixture
@@ -434,12 +436,25 @@ def test_what_cannot_be_cut_is_explained(world: SimpleNamespace) -> None:
 # ── changing an effect that is there ─────────────────────────────
 
 
+def _is_sparkle(world: SimpleNamespace, xml: str, **more: Any) -> SimpleNamespace:
+    write_json(world.tmp / "lib/2026-01-01/effects/a/applied.json", {"items": [{
+        "cache_key": KEY1, "effect": "sparkle-eyes", "at_s": RECORD.at_s, "duration_s": RECORD.dur_s, "text": "要打扮好看", "keys": [],
+        **more}]})
+    world.fcp.root = ET.fromstring(xml)
+    return world
+
+
 @pytest.fixture
 def sparkle(world: SimpleNamespace) -> SimpleNamespace:
-    """The effect on the timeline is big eyes with stars."""
-    write_json(world.tmp / "lib/2026-01-01/effects/a/applied.json", {"items": [{
-        "cache_key": KEY1, "effect": "sparkle-eyes", "at_s": RECORD.at_s, "duration_s": RECORD.dur_s, "text": "要打扮好看", "keys": []}]})
-    return world
+    """The effect on the timeline is big eyes with stars, in three layers."""
+    return _is_sparkle(world, layered(ET.tostring(world.fcp.root, encoding="unicode").replace(" />", "/>")),
+                       layers=["eyes", "stars", "words"])
+
+
+def _layers(world: SimpleNamespace, project: str) -> list[tuple[str, str]]:
+    timeline = open_project(world.fcp.root, "事件", project)
+    assert timeline is not None
+    return [(e.key, layer) for e in timeline.effects(world.effects.record_of) for layer, _ in e.layers]
 
 
 def test_a_picture_never_swaps_an_effect_for_itself(sparkle: SimpleNamespace) -> None:
@@ -454,24 +469,50 @@ def test_a_picture_never_swaps_an_effect_for_itself(sparkle: SimpleNamespace) ->
 def test_only_a_part_of_an_effect_goes(sparkle: SimpleNamespace) -> None:
     sparkle.model.asked = Instruction("adjust", start_s=3, existing=[0], leave_out=["大眼", "花字"], behind=True)
     before = open_project(sparkle.fcp.root, "事件", "项目").effects(sparkle.effects.record_of)[0]
+    before.layers[2][1].set("enabled", "0")                 # something the user did to the caption
     reply = sparkle.say("0:03 特效我只想要背后的星星但是不用大眼", Path("p.jpg"))
     assert sparkle.model.placed == ["0:03 闪亮大眼 要打扮好看【大眼、星星、花字】"]
     (job,) = sparkle.renderer.jobs
     assert (job.template, job.text, job.at_s) == ("sparkle-eyes", "要打扮好看", RECORD.at_s)   # the caption was not mentioned
-    assert job.tweak == EffectTweak(without=["eyes"], behind=True, seed=KEY1)
+    assert job.tweak == EffectTweak(behind=True, seed=KEY1)
     assert "改了：0:03" in reply and "去掉大眼，把星星放到人物后面" in reply and "去掉了" not in reply and "图里是" not in reply
-    after = open_project(sparkle.fcp.root, "事件", "项目 · 助手 v2").effects(sparkle.effects.record_of)
-    assert [(e.key, e.start, e.dur, e.overlay.get("lane"), len(e.sounds)) for e in after] == [
-        (job.key, before.start, before.dur, before.overlay.get("lane"), len(before.sounds))]
+    (after,) = open_project(sparkle.fcp.root, "事件", "项目 · 助手 v2").effects(sparkle.effects.record_of)
+    assert (after.key, after.start, after.dur, len(after.sounds)) == (job.key, before.start, before.dur, len(before.sounds))
+    assert [(layer, e.get("lane"), e.get("enabled")) for layer, e in after.layers] == [("stars", "5", None), ("words", "6", "0")]
     edit = sparkle.store.get_edits(sparkle.sid)[0]
     assert not edit.added and not edit.removed and edit.changed[0].key == job.key
     # What was changed before stays that way.
     sparkle.model.asked = Instruction("adjust", text="真好看")
     sparkle.say("花字改成真好看")
-    assert sparkle.renderer.jobs[-1].tweak == job.tweak and sparkle.renderer.jobs[-1].text == "真好看"
+    last = sparkle.renderer.jobs[-1]
+    assert last.tweak == job.tweak and last.text == "真好看"
+    assert _layers(sparkle, "项目 · 助手 v3") == [(last.key, "stars"), (last.key, "words")]
+    # A layer goes without drawing anything, and the caption can come back.
     sparkle.model.asked = Instruction("adjust", start_s=3, leave_out=["花字"])
     sparkle.say("0:03 不要花字")
-    assert sparkle.model.placed == ["0:03 闪亮大眼 真好看【星星、花字】"] and sparkle.renderer.jobs[-1].text == ""
+    assert sparkle.model.placed == ["0:03 闪亮大眼 真好看【星星、花字】"] and len(sparkle.renderer.jobs) == 2
+    assert _layers(sparkle, "项目 · 助手 v4") == [(last.key, "stars")]
+    sparkle.model.asked = Instruction("adjust", start_s=3, text="又来了")
+    sparkle.say("0:03 加上花字：又来了")
+    assert sparkle.model.placed == ["0:03 闪亮大眼【星星】"]
+    assert _layers(sparkle, "项目 · 助手 v5") == [(sparkle.renderer.jobs[-1].key, "stars"), (sparkle.renderer.jobs[-1].key, "words")]
+
+
+def test_removing_an_effect_takes_all_layers_and_the_sound_they_share(sparkle: SimpleNamespace) -> None:
+    sparkle.model.asked = Instruction("remove", start_s=3)
+    sparkle.say("0:03 整个去掉")
+    assert not _layers(sparkle, "项目 · 助手 v2")
+    (removed,) = sparkle.store.get_edits(sparkle.sid)[0].removed
+    assert removed.label == "闪亮大眼 要打扮好看"
+
+
+def test_an_effect_from_before_layers_still_works_as_a_whole(world: SimpleNamespace) -> None:
+    _is_sparkle(world, ET.tostring(world.fcp.root, encoding="unicode"))
+    world.model.asked = Instruction("adjust", start_s=3, leave_out=["大眼"])
+    assert "是以前做的" in world.say("0:03 不要大眼") and not world.fcp.sent and not world.renderer.jobs
+    question = _asks(world, "删掉 0:04 到 0:05", CutRequest("delete", 4, 5))
+    assert _answer(world, question, "应用").resume_state["effects"][0]["tweak"]["without"] == []
+    assert not _layers(world, "项目 · 助手 v2")
 
 
 @pytest.mark.parametrize(("asked", "why"), [
@@ -501,20 +542,26 @@ def test_other_effects_can_lose_or_change_their_caption(world: SimpleNamespace) 
 
 
 def test_a_changed_effect_comes_back_changed_after_a_cut(sparkle: SimpleNamespace) -> None:
+    host = next(e for e in sparkle.fcp.root.iter("asset-clip") if e.find("title") is not None)
+    host.remove(host.find("title"))                         # it would be in the way of anything new,
+    host.remove(host.find("adjust-transform"))              # and so would a picture that was moved
     sparkle.model.asked = Instruction("adjust", start_s=3, leave_out=["大眼"], behind=True)
     sparkle.say("0:03 不要大眼，星星放人后面")
     assert sparkle.store.get_edits(sparkle.sid)[0].changed
     question = _asks(sparkle, "删掉 0:04 到 0:05", CutRequest("delete", 4, 5))
     ask = _answer(sparkle, question, "应用")
-    assert ask.resume_state["effects"][0]["tweak"]["without"] == ["eyes"]
+    assert len(ask.resume_state["effects"]) == 1 and not _layers(sparkle, "项目 · 助手 v3")
+    assert "加了" in _answer(sparkle, ask, "重新加上")
+    job = sparkle.renderer.jobs[-1]
+    assert job.tweak.behind and _layers(sparkle, "项目 · 助手 v4") == [(job.key, "stars"), (job.key, "words")]
 
 
-@pytest.mark.parametrize(("said", "left"), [("0:03 的大眼去掉", ["eyes"]), ("0:03 整个去掉", None), ("去掉 0:03 的大眼特效", None),
+@pytest.mark.parametrize(("said", "left"), [("0:03 的大眼去掉", ["stars", "words"]), ("0:03 整个去掉", None), ("去掉 0:03 的大眼特效", None),
                                             ("去掉 0:03 闪亮大眼", None)])
 def test_removing_a_part_never_removes_the_whole_effect(sparkle: SimpleNamespace, said: str, left: list[str] | None) -> None:
     sparkle.model.asked = Instruction("remove", start_s=3)
     sparkle.say(said)
-    assert [j.tweak.without for j in sparkle.renderer.jobs] == ([left] if left else [])
+    assert not sparkle.renderer.jobs and [x for _, x in _layers(sparkle, "项目 · 助手 v2")] == (left or [])
     assert bool(sparkle.store.get_edits(sparkle.sid)[0].removed) == (left is None)
 
 
@@ -541,3 +588,24 @@ def test_only_the_plain_caption_has_a_choice_of_colour(world: SimpleNamespace) -
     assert "换颜色" in world.say("0:03 的特效改成粉色").question and not world.fcp.sent
     world.model.asked = Instruction("add", 15, 19, effect="speed-lines", text="冲", colour="#FF8AC4")
     assert "只有“花字”能选颜色" in world.say("0:15–0:19 加个粉色速度线") and world.renderer.jobs[-1].tweak == EffectTweak()
+
+
+def test_a_single_part_is_added_only_by_name(world: SimpleNamespace) -> None:
+    world.model.ideas = [Suggestion(0, "sparkle-eyes-stars", "", ""), Suggestion(0, "fire-eyes", "", "气")]
+    world.say("0:05–0:10 加个特效")
+    assert world.renderer.jobs[-1].template == "fire-eyes" and not [e for e in world.model.offered if TEMPLATES[e].of]
+
+    world.model.asked = Instruction("add", effect="sparkle-eyes-stars")
+    reply = world.say("0:05–0:10 加个星星")
+    assert world.renderer.jobs[-1].template == "sparkle-eyes-stars" and "加了：0:07–0:09 星星\n" in reply
+    key = world.renderer.jobs[-1].key
+    world.model.asked = Instruction("adjust", behind=True)
+    assert "把星星放到人物后面" in world.say("放到人物后面")
+    assert world.renderer.jobs[-1].tweak == EffectTweak(behind=True, seed=key)
+
+
+def test_a_single_part_that_is_switched_off_is_not_used(world: SimpleNamespace) -> None:
+    world.effects.library.set_enabled("sparkle-eyes-stars", False)
+    world.model.asked = Instruction("add", effect="sparkle-eyes-stars")
+    assert "“星星”在特效库里关掉了" in world.say("0:05–0:10 加个星星")
+    assert not world.renderer.jobs and not world.fcp.sent

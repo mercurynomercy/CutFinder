@@ -39,6 +39,7 @@ from ..effects.catalog import (
     TEMPLATES,
     WORD_FIRST_S,
     WORD_LAST_S,
+    WORDS,
 )
 from ..ports.effects import EffectUnavailable, Rendered, RenderJob
 from .effect_clouds import Puff, bolt, cloud_image
@@ -250,6 +251,7 @@ class _Scene:
             self.w, self.h = im.size
         self.u = min(self.w, self.h) / 1080       # sizes below are for a 1080-line picture
         self.colour = _rgba(job.tweak.colour or str(job.params["color"]))
+        self.canvases: dict[str, Image.Image] = {}
         self._faces: Any = None
         self._rows: list[list[tuple[float, ...]]] = []
         self._masks: dict[int, list[SubjectMask]] = {}
@@ -335,16 +337,16 @@ class _Scene:
                 self._everyone = ImageChops.lighter(self._everyone, more)
         return self._everyone
 
-    def draws(self, part: str) -> bool:
-        return part not in self.job.tweak.without
+    def on(self, layer: str) -> Image.Image:
+        """The canvas of one layer in this frame; the only one there is when the effect is in one piece."""
+        return self.canvases.get(layer) or next(iter(self.canvases.values()))
 
-    def behind_people(self, layer: Image.Image, i: int) -> Image.Image:
-        """*layer* with the people of frame *i* in front of it."""
+    def behind_people(self, layer: Image.Image, i: int) -> None:
+        """Put the people of frame *i* in front of *layer*."""
         mask = self.everyone(i)
         if mask is None:
             raise EffectUnavailable("nobody to put it behind")
         layer.putalpha(ImageChops.subtract(layer.getchannel("A"), mask))
-        return layer
 
     def caption(self, colour: Colour, size: float = 150, outer: Colour | None = _WHITE) -> Image.Image | None:
         if not self.job.text:
@@ -402,7 +404,7 @@ def _bighead(s: _Scene) -> tuple[Keys, Draw]:
                 put(canvas, _cut_out(picture, mask, [(9 * u, s.colour)], box), cx + (ox - cx) * scale,
                     chin + (oy - chin) * scale, scale, 4 * math.sin(i / float(s.rate) * 7))
         if text:
-            put(canvas, text, s.w / 2, y, pop(i, s.f(.5), s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2, y, pop(i, s.f(.5), s.f(.25)), -4)
 
     return [], draw
 
@@ -430,7 +432,7 @@ def _popout(s: _Scene) -> tuple[Keys, Draw]:
                     put(canvas, cut, (box[0] + box[2]) / 2 + dx * s.w,
                         box[3] + 20 * u - cut.height * scale / 2 + (1 - shown) * .4 * s.h, scale * (.6 + .4 * shown))
         if text:
-            put(canvas, text, s.w * (.5 + away * .12), s.h * .15, pop(i, s.f(.45), s.f(.25)), 6)
+            put(s.on(WORDS), text, s.w * (.5 + away * .12), s.h * .15, pop(i, s.f(.45), s.f(.25)), 6)
 
     return [], draw
 
@@ -454,7 +456,7 @@ def _headzoom(s: _Scene) -> tuple[Keys, Draw]:
             put(canvas, mark, x, max(mark.height * .55, cy - .5 * fh) - hop, pop(i, at, s.f(.25)),
                 turn + 4 * math.sin(i / float(s.rate) * 8 + j))
         if text:
-            put(canvas, text, s.w / 2, y, pop(i, s.f(.4), s.f(.25)))
+            put(s.on(WORDS), text, s.w / 2, y, pop(i, s.f(.4), s.f(.25)))
 
     return keys, draw
 
@@ -542,7 +544,7 @@ def _punch(s: _Scene) -> tuple[Keys, Draw]:
 
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
         if text:
-            put(canvas, text, w / 2, y, pop(i, second, s.f(.25)))
+            put(s.on(WORDS), text, w / 2, y, pop(i, second, s.f(.25)))
 
     return keys, draw
 
@@ -560,7 +562,7 @@ def _shake(s: _Scene) -> tuple[Keys, Draw]:
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
         if text:
             _, x, up = interpolate(keys, i)
-            put(canvas, text, s.w / 2 + x, y - up, pop(i, 1, s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2 + x, y - up, pop(i, 1, s.f(.25)), -4)
 
     return keys, draw
 
@@ -589,7 +591,7 @@ def _speed(s: _Scene) -> tuple[Keys, Draw]:
     def draw(i: int, picture: Image.Image, canvas: Image.Image) -> None:
         canvas.alpha_composite(sheets[int(i / float(s.rate) * 12) % 4])
         if text:
-            put(canvas, text, s.w / 2, y, pop(i, s.f(.2), s.f(.25)), -3)
+            put(s.on(WORDS), text, s.w / 2, y, pop(i, s.f(.2), s.f(.25)), -3)
 
     return keys, draw
 
@@ -605,7 +607,7 @@ def _freeze(s: _Scene) -> tuple[Keys, Draw]:
         if i < flash:
             canvas.alpha_composite(Image.new("RGBA", (s.w, s.h), (255, 255, 255, int(230 * (1 - i / flash)))))
         if text:
-            put(canvas, text, s.w / 2, y, pop(i, s.f(.25), s.f(.25)), 3)
+            put(s.on(WORDS), text, s.w / 2, y, pop(i, s.f(.25), s.f(.25)), 3)
 
     return [], draw
 
@@ -753,7 +755,7 @@ def _fire(s: _Scene) -> tuple[Keys, Draw]:
         put(canvas, flame_image(next(heats), size, stops), m[0] + math.sin(lean) * far, m[1] - math.cos(lean) * far,
             1, -math.degrees(lean))
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
 
     return [], draw
 
@@ -823,7 +825,7 @@ def _kettle(s: _Scene) -> tuple[Keys, Draw]:
         put(canvas, lid, cx, cy - .27 * h - hop, landed, 7 * boiling * math.sin(t * 31))
         put(canvas, pot, cx, cy, landed, 2.5 * boiling * math.sin(t * 40))
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
 
     return [], draw
 
@@ -935,7 +937,7 @@ def _cloud(s: _Scene) -> tuple[Keys, Draw]:
                 put(canvas, crowns[int(spray * 5)], cx + x * w, floor - .02 * fw)
         lit = max((1 - (t - at) / .16 for at in (GLOOM_BOLT_S, GLOOM_BOLT_S + .2) if 0 <= t - at < .16), default=0.0)
         if lit:
-            put(canvas, _faded(flash, min(1.0, lit * 1.6)), cx + beside * .36 * w, base + .18 * w, 1, beside * 14)
+            put(s.on("cloud"), _faded(flash, min(1.0, lit * 1.6)), cx + beside * .36 * w, base + .18 * w, 1, beside * 14)
         puffs: list[Puff] = []
         for x, y, z, r, phase in lumps:                         # every puff circles slowly in its own time
             swell = 1 + .07 * math.sin(t * 1.9 + phase)
@@ -943,9 +945,9 @@ def _cloud(s: _Scene) -> tuple[Keys, Draw]:
             puffs.append(((x * spread + .02 * math.sin(t * 1.3 + phase)) * w, (y + .016 * math.cos(t * 1.6 + phase)) * w,
                           (z + .03 * math.sin(t * 1.1 + 2 * phase)) * w, r * w * swell))
         lamp = [(at - .3 * lit, colour) for at, colour in ramp]
-        put(canvas, _faded(cloud_image(puffs, size, lamp), min(1.0, t / .4)), cx, cy, .8 + .2 * come)
+        put(s.on("cloud"), _faded(cloud_image(puffs, size, lamp), min(1.0, t / .4)), cx, cy, .8 + .2 * come)
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
 
     return [], draw
 
@@ -990,7 +992,7 @@ def _snot(s: _Scene) -> tuple[Keys, Draw]:
         elif i < burst + s.f(.16):
             put(canvas, drops, x + .07 * fw + size * .27, y + size * .41, 1.1 + (i - burst) / s.f(.16) * .3)
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), 3)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), 3)
 
     return [], draw
 
@@ -1058,7 +1060,7 @@ def _swirl(s: _Scene) -> tuple[Keys, Draw]:
         scene.putalpha(alpha)
         canvas.alpha_composite(scene)
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -4)
 
     return [], draw
 
@@ -1363,12 +1365,12 @@ def _loading(s: _Scene) -> tuple[Keys, Draw]:
                 put(canvas, _faded(drop, (1 - age) * 3), x - side * (.62 + .1 * j + .42 * age) * fw,
                     y - (.62 - .2 * j + .5 * age - .75 * age * age) * fh, .55 + .45 * min(1.0, age * 3),
                     -side * (38 + 14 * j) * (1 - .5 * age))
-        put(canvas, wheels[int(t * 14) % 10], x + side * .55 * fw, max(y - .78 * fh, .54 * size), pop(i, s.f(.05), s.f(.3)))
+        put(s.on("ring"), wheels[int(t * 14) % 10], x + side * .55 * fw, max(y - .78 * fh, .54 * size), pop(i, s.f(.05), s.f(.3)))
         at = s.w / 2 - sum(steps) / 2
         for j, (letter, step) in enumerate(zip(letters, steps)):
             if letter is not None:
                 wave = max(0.0, math.sin(t * 6.5 - j * .7)) ** 3 if t > .7 else 0.0
-                put(canvas, letter, at + step / 2, y_title - .16 * px * wave, pop(i, s.f(.12 + .05 * j), s.f(.28)))
+                put(s.on(WORDS), letter, at + step / 2, y_title - .16 * px * wave, pop(i, s.f(.12 + .05 * j), s.f(.28)))
             at += step
 
     return [], draw
@@ -1405,7 +1407,7 @@ def _laughs(s: _Scene) -> tuple[Keys, Draw]:
             # They only show once they have left the mouth, or they would sit on the teeth.
             put(canvas, _faded(head, (age - .12) / .1), x, y, .12 + (largest - .12) * away, -side * 10 * math.sin(t * 9 + j * 1.3))
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
 
     return [], draw
 
@@ -1464,7 +1466,7 @@ def _tears(s: _Scene) -> tuple[Keys, Draw]:
                 water = water.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             put(canvas, _faded(water, .93), x - away * math.sin(tilt), y + away * math.cos(tilt), turn=-math.degrees(tilt))
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -3)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.5), s.f(.25)), -3)
 
     return [], draw
 
@@ -1478,7 +1480,7 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
     marks = s.marks(.1)
     gap = float(np.median(np.hypot(marks[:, 6] - marks[:, 4], marks[:, 7] - marks[:, 5])))
     fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
-    if gap < .3 * fw and s.draws("eyes"):
+    if gap < .3 * fw:
         raise EffectUnavailable("the face is turned away")
     # The person's own eyes, cut out and magnified: a sticker with a white edge, not a changed face.
     zoom, half_w, half_h = 2.15, .235 * gap, .17 * gap
@@ -1504,7 +1506,7 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
         tilt = -math.degrees(math.atan2(m[7] - m[5], m[6] - m[4]))
         grown = pop(i, 0, s.f(.3))
         turn = math.radians(-tilt)
-        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)) if s.draws("eyes") else ():
+        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)):
             # Upright eye first, so the oval follows the tilt of the head.
             c, d = math.cos(turn) / zoom, math.sin(turn) / zoom
             view = picture.convert("RGBA").transform(size, Image.Transform.AFFINE, (
@@ -1513,16 +1515,16 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
             sticker = edge.copy()
             sticker.alpha_composite(view, (rim, rim))
             put(canvas, sticker, x + side * .06 * gap, y, grown * (1 + .03 * math.sin(t * 9)), tilt)
-        sky = Image.new("RGBA", canvas.size) if s.job.tweak.behind else canvas
-        for a, far, big, start in stars if s.draws("stars") else ():
+        sky = s.on("stars")
+        for a, far, big, start in stars:
             shine = math.sin(((t * 1.1 + start) % 1) * math.pi) ** 2
             if t > .3:
                 put(sky, twinkle, m[0] + math.cos(math.radians(a)) * far * .85 * fw,
                     m[1] + math.sin(math.radians(a)) * far * .8 * fh, shine * big * 2.2, 14 * math.sin(t * 3 + a))
-        if sky is not canvas:
-            canvas.alpha_composite(s.behind_people(sky, i))
+        if s.job.tweak.behind:
+            s.behind_people(sky, i)
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), 3)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), 3)
 
     return [], draw
 
@@ -1582,7 +1584,7 @@ def _aura(s: _Scene) -> tuple[Keys, Draw]:
         kept = s.everyone(i) or mask              # nothing is drawn over the people
         canvas.putalpha(ImageChops.subtract(canvas.getchannel("A"), ImageChops.lighter(kept, mask)))
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), -4)
 
     return [], draw
 
@@ -1665,26 +1667,26 @@ def _thunder(s: _Scene) -> tuple[Keys, Draw]:
                 assert mask is not None
                 canvas.putalpha(ImageChops.subtract(canvas.getchannel("A"), mask))
             grown = max(.8, pop(i, s.f(STRIKE_S), s.f(.3)))      # never small enough to cover the face
-            put(canvas, wigs[int(t * 12) % 3 if since < .9 else 0], cx, cy - .12 * h * grown, grown)
+            put(s.on("hair"), wigs[int(t * 12) % 3 if since < .9 else 0], cx, cy - .12 * h * grown, grown)
             for j in range(9):
                 age = (since - .35 - j * .16) / 1.0
                 if 0 < age < 1:
-                    put(canvas, _faded(puff, 1.2 * (1 - age)), cx + ((j * .37) % 1 - .5) * 1.0 * fw + .1 * fw * math.sin(t * 4 + j),
+                    put(s.on("hair"), _faded(puff, 1.2 * (1 - age)), cx + ((j * .37) % 1 - .5) * 1.0 * fw + .1 * fw * math.sin(t * 4 + j),
                         cy - (1.0 + .75 * age) * fh, .4 + .8 * age)
             if since < .9 and int(t * 16) % 2:    # sparks still jump around the hair
                 for turn, x, y in ((118, .95, -.75), (-118, -.95, -.75)):
-                    put(canvas, side, cx + x * fw * 1.15, cy + y * fh, .6, turn)
+                    put(s.on("hair"), side, cx + x * fw * 1.15, cy + y * fh, .6, turn)
         flash = max(0.0, 1 - since / .3) if since >= 0 else 0.0
         if flash:
-            canvas.alpha_composite(Image.new("RGBA", canvas.size, (255, 255, 255, round(225 * flash ** 1.5))))
+            s.on("bolt").alpha_composite(Image.new("RGBA", canvas.size, (255, 255, 255, round(225 * flash ** 1.5))))
         if -.12 <= since < .3:
             shown = 1.0 if since < .15 else .55
-            put(canvas, _faded(strike, shown), cx, cy - .6 * fh - strike.height / 2 + .6 * fw)
+            put(s.on("bolt"), _faded(strike, shown), cx, cy - .6 * fh - strike.height / 2 + .6 * fw)
             for angle in (-lean, lean):          # the bolt points down, turned it comes in from the side
-                put(canvas, _faded(slant, shown), cx - math.sin(math.radians(angle)) * (length / 2 + .4 * fw),
+                put(s.on("bolt"), _faded(slant, shown), cx - math.sin(math.radians(angle)) * (length / 2 + .4 * fw),
                     cy - .5 * fh - math.cos(math.radians(angle)) * length / 2, 1, angle)
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(STRIKE_S + .3), s.f(.25)), -5)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(STRIKE_S + .3), s.f(.25)), -5)
 
     return [], draw
 
@@ -1750,7 +1752,7 @@ def _theater(s: _Scene) -> tuple[Keys, Draw]:
             bubble.alpha_composite(view)
             put(canvas, bubble, x0, y0 + .012 * s.h * math.sin(t * 2.4), shown, 1.2 * math.sin(t * 1.9))
         if text:
-            put(canvas, text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
+            put(s.on(WORDS), text, s.w / 2, y_text, pop(i, s.f(.6), s.f(.25)), 3)
 
     return [], draw
 
@@ -1824,11 +1826,12 @@ class FfmpegEffectRenderer:
                 (work / "scene").mkdir()
                 other = self._decode(path, at_s, shown, rate, count, work / "scene", 960)
             scene = _Scene(job, frames, rate, self._analyzer, work, other)
-            keys, draw = _DRAWERS[job.template](scene)
-            overlay, preview, poster = self._encode(job, scene, keys, draw)
+            keys, draw = _DRAWERS[template.of or job.template](scene)
+            layers = template.layers(job.text)
+            overlay, preview, poster = self._encode(job, scene, keys, draw, layers)
         return Rendered(overlay, preview, poster, [
             (float(k / rate), scale, x / scene.h * 100, y / scene.h * 100) for k, scale, x, y in keys
-        ])
+        ], layers)
 
     def _run(self, args: list[str]) -> None:
         proc = subprocess.run(["ffmpeg", "-v", "error", "-y", *args], capture_output=True, text=True,
@@ -1850,34 +1853,43 @@ class FfmpegEffectRenderer:
         # The very end of a clip can fall a frame short: hold the last one.
         return frames + [frames[-1]] * (count - len(frames))
 
-    def _encode(self, job: RenderJob, scene: _Scene, keys: Keys, draw: Draw) -> tuple[Path, Path, Path]:
+    def _encode(self, job: RenderJob, scene: _Scene, keys: Keys, draw: Draw,
+                layers: list[str]) -> tuple[Path, Path, Path]:
         overlays, previews = job.out_dir / "overlays", job.out_dir / "previews"
         for folder in (overlays, previews):
             folder.mkdir(parents=True, exist_ok=True)
-        finals = [overlays / f"{job.key}.mov", previews / f"{job.key}.mp4", previews / f"{job.key}.jpg"]
+        videos = [overlays / f"{job.key}-{layer}.mov" for layer in layers] or [overlays / f"{job.key}.mov"]
+        finals = [*videos, previews / f"{job.key}.mp4", previews / f"{job.key}.jpg"]
         parts = [p.with_name(f".{p.stem}.part{p.suffix}") for p in finals]
         size = (_PREVIEW_WIDTH, round(scene.h * _PREVIEW_WIDTH / scene.w / 2) * 2)
         encoders = [
-            _encoder((scene.w, scene.h), "rgba", scene.rate,
-                     ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "8",
-                      "-qscale:v", "9", "-vendor", "apl0"], parts[0]),
+            *(_encoder((scene.w, scene.h), "rgba", scene.rate,
+                       ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "8",
+                        "-qscale:v", "9", "-vendor", "apl0"], part) for part in parts[:len(videos)]),
             _encoder(size, "rgb24", scene.rate,
                      ["-c:v", "libx264", "-crf", "23", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                      "-movflags", "+faststart"], parts[1]),
+                      "-movflags", "+faststart"], parts[-2]),
         ]
         try:
             pipes: list[IO[bytes]] = [e.stdin for e in encoders if e.stdin is not None]
+            template = TEMPLATES[job.template]
+            # One part by itself: everything is drawn as usual, and only that part is kept.
+            drawn = [*TEMPLATES[template.of].parts, WORDS] if template.of else layers or [""]
             for i in range(scene.n):
-                picture, canvas = scene.picture(i), Image.new("RGBA", (scene.w, scene.h))
-                draw(i, picture, canvas)
-                pipes[0].write(canvas.tobytes())
+                picture = scene.picture(i)
+                scene.canvases = {layer: Image.new("RGBA", (scene.w, scene.h)) for layer in drawn}
+                draw(i, picture, scene.canvases[drawn[0]])
+                canvases = [scene.canvases[layer] for layer in ([template.part] if template.of else drawn)]
+                for pipe, canvas in zip(pipes, canvases):
+                    pipe.write(canvas.tobytes())
                 moved = _warp(picture, *interpolate(keys, i)) if keys else picture
                 view = moved.resize(size).convert("RGBA")
-                view.alpha_composite(canvas.resize(size))
+                for canvas in canvases:
+                    view.alpha_composite(canvas.resize(size))
                 small = view.convert("RGB")
-                pipes[1].write(small.tobytes())
+                pipes[-1].write(small.tobytes())
                 if i == round(scene.n * .7):
-                    small.save(parts[2], quality=85)
+                    small.save(parts[-1], quality=85)
             for encoder, pipe in zip(encoders, pipes):
                 pipe.close()
                 if encoder.wait(timeout=_TIMEOUT_S) != 0:
@@ -1891,4 +1903,4 @@ class FfmpegEffectRenderer:
                     encoder.wait()
             for part in parts:
                 part.unlink(missing_ok=True)
-        return finals[0], finals[1], finals[2]
+        return finals[0], finals[-2], finals[-1]

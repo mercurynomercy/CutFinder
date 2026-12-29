@@ -31,11 +31,11 @@ from pathlib import Path
 from typing import Any
 
 from ..cutplan.fcp_timeline import EffectRecord
-from ..cutplan.fcpxml import EffectClip
+from ..cutplan.fcpxml import EffectClip, effect_key
 from ..cutplan.habits import disliked
 from ..cutplan.prompts import message
 from ..domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, EffectTweak, SessionEffects, Shot
-from ..effects.catalog import FALLBACK, TEMPLATES, builtin, variant
+from ..effects.catalog import FALLBACK, TEMPLATES, WORDS, builtin, variant
 from ..effects.library import EffectLibrary, read_json, write_json
 from ..effects.placement import Window, fit_beat, place_effects, visible_windows
 from ..ports.cutplan import CutSessionStore, FootageRetriever
@@ -69,6 +69,16 @@ def _spread(clips: list[ClipBrief], count: int) -> list[ClipBrief]:
     """At most *count* of *clips*, evenly spaced."""
     step = max(1, math.ceil(len(clips) / count))
     return clips[::step]
+
+
+def _made(cue: EffectCue) -> bool:
+    """All of its videos are there."""
+    return all(Path(path).is_file() for path in cue.files.values())
+
+
+def _drawn(tweak: EffectTweak) -> EffectTweak:
+    """What matters for drawing: layers that are not used are drawn all the same."""
+    return tweak.model_copy(update={"without": []})
 
 
 def _related(line: str, clips: list[ClipBrief], own: int) -> ClipBrief | None:
@@ -127,8 +137,9 @@ class EffectsService:
         return [e for e in library if e.id not in off]
 
     def unwanted(self, library: list[EffectDef]) -> set[str]:
-        """Effects never to choose: switched off, or named as disliked."""
-        return self._effects.disabled() | disliked(self._habits(), library)
+        """Effects never to choose unasked: switched off, named as disliked, or a single part of another."""
+        singles = {e.id for e in library if TEMPLATES[e.template].of}
+        return self._effects.disabled() | disliked(self._habits(), library) | singles
 
     def _switched_on(self, cues: list[EffectCue]) -> list[EffectCue]:
         off = self._effects.disabled()
@@ -153,7 +164,7 @@ class EffectsService:
     def _update(self, session_id: int, plan: CutPlan, on_step: Callable[[str, bool], None]) -> None:
         stored = self._store.get_effects(session_id)
         in_plan = {s.clip_id for s in plan.shots}
-        kept = [c for c in stored.cues if c.clip_id in in_plan and Path(c.overlay).is_file()]
+        kept = [c for c in stored.cues if c.clip_id in in_plan and _made(c)]
         # An overlay deleted by hand is made again: its line counts as new.
         gone = [c for c in stored.cues if c not in kept]
         kept = self._up_to_date(plan.shots, kept, on_step)
@@ -353,18 +364,25 @@ class EffectsService:
                 int(stat.st_mtime), cue.at_s, cue.dur_s]
         if scene is not None:
             look += [str(scene[0]), scene[1]]
-        if cue.tweak != EffectTweak():
-            look.append(cue.tweak.model_dump())
+        layers = TEMPLATES[effect.template].layers(cue.text)
+        if layers:
+            look.append(layers)
+        drawn = _drawn(cue.tweak)
+        if drawn != EffectTweak():
+            look.append(drawn.model_dump())
         key = hashlib.sha256(json.dumps(look, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
-        overlay = folder / "overlays" / f"{key}.mov"
+        overlay = folder / "overlays" / (f"{key}-{layers[0]}.mov" if layers else f"{key}.mov")
         made = next((i for i in read_json(folder / "applied.json").get("items", []) if i.get("cache_key") == key), None)
-        if made is not None and overlay.is_file():
-            return cue.model_copy(update={"key": key, "overlay": str(overlay), "keys": [tuple(k) for k in made["keys"]]})
+        if made is not None:
+            stored = cue.model_copy(update={
+                "key": key, "overlay": str(overlay), "layers": layers, "keys": [tuple(k) for k in made["keys"]]})
+            if _made(stored):
+                return stored
         result = self._renderer.render(
-            RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene, cue.tweak))
-        if cue.tweak.model_copy(update={"seed": ""}) == EffectTweak():
+            RenderJob(key, clip, cue.at_s, effect.template, effect.params, cue.text, folder, scene, drawn))
+        if drawn.model_copy(update={"seed": ""}) == EffectTweak():
             self._effects.add_sample(effect.id, result.preview, result.poster)
-        return cue.model_copy(update={"key": key, "overlay": str(result.overlay), "keys": result.keys})
+        return cue.model_copy(update={"key": key, "overlay": str(result.overlay), "layers": result.layers, "keys": result.keys})
 
     @staticmethod
     def _clip_path(shots: list[Shot], cue: EffectCue) -> Path:
@@ -409,7 +427,7 @@ class EffectsService:
             effect=item["effect"], name=effect_label(effect.name, "") if effect else item["effect"],
             text=item.get("text", "") if effect and TEMPLATES[effect.template].captioned else "",
             at_s=item["at_s"], dur_s=item["duration_s"], keys=tuple((k[0], k[1], k[2], k[3]) for k in item["keys"]),
-            tweak=EffectTweak(**item.get("tweak", {})),
+            tweak=EffectTweak(**item.get("tweak", {})), layers=tuple(item.get("layers", ())),
             sounds=frozenset(Path(s.ref).stem for s in TEMPLATES[effect.template].sfx) if effect else None,
         )
 
@@ -427,8 +445,18 @@ class EffectsService:
     def effect_clip(self, cue: EffectCue, name: str, shot: int = 0) -> tuple[EffectClip, set[str]]:
         """*cue* as something to write into a project, and the names of the sounds this Mac lacks."""
         sounds, silent = self._sounds(cue)
-        label = effect_label(name, cue.text if TEMPLATES[cue.template].captioned else "")
-        return EffectClip(shot, cue.at_s, cue.dur_s, cue.overlay, cue.keys, sounds, label), silent
+        template = TEMPLATES[cue.template]
+        videos = []
+        for layer, path in cue.files.items():
+            if layer in cue.tweak.without:
+                continue
+            label = effect_label(name, cue.text if template.captioned and layer in ("", WORDS) else "")
+            if layer:
+                part = message("part_caption", self._lang) if layer == WORDS else template.parts[layer][self._lang == "en"]
+                label = f"{name} · {effect_label(part, cue.text) if layer == WORDS else part}"
+            videos.append((path, label))
+        (lowest, label), *above = videos
+        return EffectClip(shot, cue.at_s, cue.dur_s, lowest, cue.keys, sounds, label, above), silent
 
     # ── samples for the effects page ─────────────────────────────
 
@@ -493,9 +521,10 @@ class EffectsService:
         items.append({
             "cache_key": cue.key, "rendered_by": _MARK, "effect": cue.effect, "clip_id": cue.clip_id,
             "at_s": cue.at_s, "duration_s": cue.dur_s, "text": cue.text, "keys": cue.keys,
-            "overlay": f"overlays/{cue.key}.mov", "preview": f"previews/{cue.key}.mp4",
+            "overlay": f"overlays/{Path(cue.overlay).name}", **({"layers": cue.layers} if cue.layers else {}),
+            "preview": f"previews/{cue.key}.mp4",
             "poster": f"previews/{cue.key}.jpg", "created": _dt.datetime.now().isoformat(timespec="seconds"),
-            **({"tweak": cue.tweak.model_dump()} if cue.tweak != EffectTweak() else {}),
+            **({"tweak": _drawn(cue.tweak).model_dump()} if _drawn(cue.tweak) != EffectTweak() else {}),
         })
         write_json(folder / "applied.json", {
             **manifest, "applied_dir": str(folder), "effects_library": str(self._effects.root), "items": items,
@@ -516,8 +545,10 @@ class EffectsService:
             if not stale:
                 continue
             for item in stale:
-                for folder, suffix in (("overlays", "mov"), ("previews", "mp4"), ("previews", "jpg")):
-                    (path.parent / folder / f"{item['cache_key']}.{suffix}").unlink(missing_ok=True)
+                key = item["cache_key"]
+                videos = [f"{key}-{layer}.mov" for layer in item.get("layers", ())] or [f"{key}.mov"]
+                for name in (*(f"overlays/{v}" for v in videos), f"previews/{key}.mp4", f"previews/{key}.jpg"):
+                    (path.parent / name).unlink(missing_ok=True)
             left = [i for i in items if i not in stale]
             if left:
                 write_json(path, {**manifest, "items": left})
@@ -542,7 +573,7 @@ class EffectsService:
         placed = place_effects(plan.shots, self._switched_on(self._store.get_effects(session_id).cues))
         # Not saved here: a turn may be changing the session's effects at the same time.
         for spot, cue in zip(placed, self._up_to_date(plan.shots, [p.cue for p in placed])):
-            if not Path(cue.overlay).is_file():
+            if not _made(cue):
                 lost += 1
                 continue
             clip, missing = self.effect_clip(cue, names.get(cue.effect, ""), spot.shot)
@@ -560,7 +591,7 @@ class EffectsService:
         by_folder: dict[Path, set[str]] = {}
         for clip in clips:
             overlay = Path(clip.overlay)
-            by_folder.setdefault(overlay.parent.parent, set()).add(overlay.stem)
+            by_folder.setdefault(overlay.parent.parent, set()).add(effect_key(clip.overlay))
         now = _dt.datetime.now().isoformat(timespec="seconds")
         with self._record_lock:
             for folder, keys in by_folder.items():

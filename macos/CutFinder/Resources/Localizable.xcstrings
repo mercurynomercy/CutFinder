@@ -5082,6 +5082,171 @@
         }
       }
     },
+    "单件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single parts"
+          }
+        }
+      }
+    },
+    "上面特效里的一样东西，不带花字。粗剪不会用；在对话里点名才会加，比如「1:30 加个星星」。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One thing out of an effect above, without its caption. Rough cuts don't use them; they are added when you ask for one by name in the chat, for example “add stars at 1:30”."
+          }
+        }
+      }
+    },
+    "大眼": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Big eyes"
+          }
+        }
+      }
+    },
+    "星星": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stars"
+          }
+        }
+      }
+    },
+    "乌云": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark cloud"
+          }
+        }
+      }
+    },
+    "雨": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rain"
+          }
+        }
+      }
+    },
+    "转圈": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading ring"
+          }
+        }
+      }
+    },
+    "汗滴": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sweat drops"
+          }
+        }
+      }
+    },
+    "爆炸头": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frizzy hair"
+          }
+        }
+      }
+    },
+    "闪电": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightning"
+          }
+        }
+      }
+    },
+    "背后的光": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light behind"
+          }
+        }
+      }
+    },
+    "闪亮大眼的单件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A part of Sparkling big eyes"
+          }
+        }
+      }
+    },
+    "头顶乌云的单件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A part of Gloom cloud"
+          }
+        }
+      }
+    },
+    "雷劈炸毛的单件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A part of Struck by lightning"
+          }
+        }
+      }
+    },
+    "大脑启动中的单件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A part of Brain starting up"
+          }
+        }
+      }
+    },
     "闪亮大眼": {
       "extractionState": "manual",
       "localizations": {

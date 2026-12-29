@@ -107,8 +107,8 @@ def render(plan: CutPlan, project_name: str, effects: Sequence[EffectClip] = (),
     sounds: dict[str, AudioInfo] = {}
     try:
         for effect in effects:
-            path = effect.overlay
-            media[path] = parse_probe(probe.probe_json(Path(path)))
+            for path, _ in effect.layers:
+                media[path] = parse_probe(probe.probe_json(Path(path)))
             for path, _, _ in effect.sounds:
                 if path not in sounds:
                     sounds[path] = parse_audio_probe(probe.probe_json(Path(path)))

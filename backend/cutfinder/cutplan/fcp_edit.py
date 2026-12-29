@@ -6,17 +6,36 @@ exported FCPXML; everything else stays as Final Cut Pro wrote it.
 
 from __future__ import annotations
 
+import copy
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 
-from .fcp_timeline import PlacedEffect, Piece, Timeline
-from .fcpxml import AudioInfo, EffectClip, MediaInfo, Resources, add_zoom, clean_name, connect_effect, fitted_height
+from .fcp_timeline import NOTE, PlacedEffect, Piece, Timeline
+from .fcpxml import (
+    AudioInfo,
+    EffectClip,
+    MediaInfo,
+    Resources,
+    add_zoom,
+    attach,
+    clean_name,
+    connect_effect,
+    effect_key,
+    fitted_height,
+)
 
 _VERSION = re.compile(r" · (?:助手|Assist) v(\d+)$")
+
+
+def _lanes(timeline: Timeline, begin: Fraction, finish: Fraction) -> tuple[int, int]:
+    """The lowest and the highest lane in use between two moments; 0 is the storyline itself."""
+    lanes = [0, *(lane for clip in timeline.clips for element, lane, start, dur in timeline.connected(clip)
+                  if element.tag != "caption" and start < finish and start + dur > begin)]
+    return min(lanes), max(lanes)
 
 
 def add_effect(timeline: Timeline, piece: Piece, at: Fraction, effect: EffectClip,
@@ -27,11 +46,10 @@ def add_effect(timeline: Timeline, piece: Piece, at: Fraction, effect: EffectCli
     offset = round((at - clip.start) / frame) * frame
     end = clip.local + ((piece.start + piece.dur - clip.start) // frame) * frame
     begin, finish = clip.start + offset, at + Fraction(effect.dur_s)
-    lanes = [0, *(lane for other in timeline.clips for element, lane, start, dur in timeline.connected(other)
-                  if element.tag != "caption" and start < finish and start + dur > begin)]
+    lowest, highest = _lanes(timeline, begin, finish)
     moves = connect_effect(
         Resources(_resources(timeline)), clip.element, effect, clip.local + offset, end, 1 / frame, media, sounds,
-        lane=max(1, *lanes) + 1, sound_lane=min(0, *lanes) - 1,
+        lane=max(1, highest) + 1, sound_lane=lowest - 1,
     )
     asset = timeline.asset(clip.element)
     sizes = {f.get("id"): (int(f.get("width") or 0), int(f.get("height") or 0))
@@ -41,25 +59,52 @@ def add_effect(timeline: Timeline, piece: Piece, at: Fraction, effect: EffectCli
     add_zoom(clip.element, moves, fitted_height(picture, frame_size) if all((*picture, *frame_size)) else 1.0)
 
 
-def redraw_effect(timeline: Timeline, pieces: Iterable[PlacedEffect], effect: EffectClip, media: MediaInfo) -> None:
-    """Show another drawing of an effect that is there. Its time, layer, sounds and zoom stay as they are."""
+def redraw_effect(timeline: Timeline, pieces: Sequence[PlacedEffect], effect: EffectClip, media: Mapping[str, MediaInfo],
+                  words: str = "") -> None:
+    """Show another drawing of an effect that is there. Time, order, sounds, zoom and what the user did to it stay.
+
+    Layers that are not on the timeline are left out, except the one called *words*: it is put back on top.
+    """
     resources = Resources(_resources(timeline))
-    ref = resources.asset_id(effect.overlay, media)
-    asset = next(a for a in resources.element.iterfind("asset") if a.get("id") == ref)
+    drawn = {Path(path).stem.partition("-")[2]: (path, name) for path, name in effect.layers}
+
+    def show(element: ET.Element, layer: str) -> None:
+        path, name = drawn[layer]
+        ref = resources.asset_id(path, media[path])
+        asset = next(a for a in resources.element.iterfind("asset") if a.get("id") == ref)
+        element.set("ref", ref)
+        element.set("format", asset.get("format", ""))
+        element.set("name", clean_name(name))
+        for note in element.findall("note"):
+            note.text = NOTE + Path(path).stem
+
+    missing = words in drawn and all(layer != words for piece in pieces for layer, _ in piece.layers)
     for piece in pieces:
-        piece.overlay.set("ref", ref)
-        piece.overlay.set("format", asset.get("format", ""))
-        piece.overlay.set("name", clean_name(effect.name))
-        for element in (piece.overlay, *piece.sounds):
-            note = element.find("note")
-            if note is not None and note.text:
-                note.text = note.text.replace(piece.key, Path(effect.overlay).stem)
+        for layer, element in piece.layers:
+            show(element, layer)
+        for sound in piece.sounds:
+            for note in sound.findall("note"):
+                note.text = NOTE + effect_key(effect.overlay)
+        if missing:
+            below = piece.layers[-1][1]
+            top = ET.Element(below.tag, {**below.attrib, "lane": str(_lanes(timeline, piece.start, piece.end)[1] + 1)})
+            top.extend(copy.deepcopy(e) for e in below if e.tag in ("note", "conform-rate"))
+            show(top, words)
+            attach(piece.clip.element, top)
+
+
+def drop_layers(pieces: Iterable[PlacedEffect], layers: Collection[str]) -> None:
+    """Take some layers of an effect out; the others, its sounds and its zoom stay."""
+    for piece in pieces:
+        for layer, element in piece.layers:
+            if layer in layers:
+                piece.clip.element.remove(element)
 
 
 def remove_effect(timeline: Timeline, effect: PlacedEffect) -> bool:
     """Take *effect* out → whether its zoom went too (``False``: the user changed it, so it stays)."""
     host = effect.clip.element
-    for element in (effect.overlay, *effect.sounds):
+    for element in (*(video for _, video in effect.layers), *effect.sounds):
         host.remove(element)
     if not effect.record.keys:
         return True

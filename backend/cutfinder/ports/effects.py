@@ -57,10 +57,11 @@ class RenderJob:
 
 @dataclass(frozen=True)
 class Rendered:
-    overlay: Path
+    overlay: Path                    # the lowest layer
     preview: Path
     poster: Path
     keys: list[tuple[float, float, float, float]]
+    layers: list[str] = field(default_factory=list)      # as in :class:`EffectCue`
 
 
 class EffectUnavailable(RuntimeError):

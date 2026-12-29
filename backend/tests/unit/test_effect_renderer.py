@@ -6,6 +6,7 @@ import json
 import math
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -276,22 +277,58 @@ def test_laughing_heads_fly_to_the_emptier_side_and_off_the_mouth(clip: Path, tm
     assert alpha[155:170, 246:266].max() < 40
 
 
-@needs_ffmpeg
-def test_the_eyes_or_the_stars_can_be_left_out(clip: Path, tmp_path: Path) -> None:
-    def shown(name: str, tweak: EffectTweak) -> Any:
-        return _alpha(_render(FakeAnalyzer(), clip, "sparkle-eyes", tmp_path / name, tweak).overlay, 1.2) > 128
+def _layer(result: Any, layer: str) -> Path:
+    path: Path = result.overlay
+    return path.with_name(f"{path.stem.partition('-')[0]}-{layer}.mov")
 
-    eyes = np.s_[125:145, 235:275]                       # between and around the marks of the eyes
-    whole, stars = shown("whole", EffectTweak()), shown("stars", EffectTweak(without=["eyes"]))
-    assert whole[eyes].any() and not stars[eyes].any() and stars[:240].any()
-    assert not shown("eyes", EffectTweak(without=["stars"]))[:90].any()
-    behind = shown("behind", EffectTweak(without=["eyes"], behind=True))
-    person = np.s_[92:240, 194:317]                      # the words are lower down
-    assert stars[person].any() and not behind[person].any()
+
+@needs_ffmpeg
+def test_every_layer_shows_only_its_own_part(clip: Path, tmp_path: Path) -> None:
+    result = _render(FakeAnalyzer(), clip, "sparkle-eyes", tmp_path)
+    assert result.layers == ["eyes", "stars", "words"] and result.overlay == _layer(result, "eyes")
+    eyes, stars, words = (_alpha(_layer(result, x), 1.2) > 128 for x in result.layers)
+    face = np.s_[125:145, 235:275]                       # between and around the marks of the eyes
+    assert eyes[face].any() and not stars[face].any() and stars[:90].any() and not eyes[:90].any()
+    assert words[240:].any() and not words[:240].any() and not eyes[240:].any()
+    behind = _render(FakeAnalyzer(), clip, "sparkle-eyes", tmp_path / "behind", EffectTweak(behind=True))
+    hidden = _alpha(_layer(behind, "stars"), 1.2) > 128
+    person = np.s_[92:, 194:317]
+    assert stars[person].any() and not hidden[person].any()
     free = np.ones_like(stars)
     free[88:, 188:323] = False
-    assert (behind & free)[:240].sum() == pytest.approx((stars & free)[:240].sum(), rel=.02)
-    assert (behind[240:] == whole[240:]).mean() > .999   # the caption is as it was
+    assert (hidden & free).sum() == pytest.approx((stars & free).sum(), rel=.02)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("template", [t.id for t in TEMPLATES.values() if t.parts])
+def test_the_layers_together_look_like_the_effect_in_one_piece(
+        template: str, clip: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def frame(paths: list[Path], at: float) -> Any:
+        picture = Image.new("RGBA", (640, 360), (90, 120, 60, 255))
+        for path in paths:
+            raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(at), "-i", str(path), "-frames:v", "1",
+                                           "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            picture.alpha_composite(Image.frombytes("RGBA", (640, 360), raw))
+        return np.asarray(picture)[..., :3].astype(int)
+
+    apart = _render(FakeAnalyzer(), clip, template, tmp_path / "apart")
+    assert apart.layers == [*TEMPLATES[template].parts, "words"]
+    monkeypatch.setitem(TEMPLATES, template, replace(TEMPLATES[template], parts={}))
+    whole = _render(FakeAnalyzer(), clip, template, tmp_path / "whole")
+    for at in (.5, .9, 1.3):
+        off = np.abs(frame([_layer(apart, x) for x in apart.layers], at) - frame([whole.overlay], at))
+        assert off.mean() < 1.5, (template, at)          # what the codec makes of soft edges
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("template", [t.id for t in TEMPLATES.values() if t.of])
+def test_a_single_is_exactly_that_layer_of_the_effect(template: str, clip: Path, tmp_path: Path) -> None:
+    single = TEMPLATES[template]
+    whole = _render(FakeAnalyzer(), clip, single.of, tmp_path / "whole")
+    alone = _render(FakeAnalyzer(), clip, template, tmp_path / "alone")
+    assert alone.layers == [] and alone.overlay.name == "k.mov"
+    for at in (.5, 1.0):
+        assert (_alpha(alone.overlay, at) == _alpha(_layer(whole, single.part), at)).all()
 
 
 @needs_ffmpeg

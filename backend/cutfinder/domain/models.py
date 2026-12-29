@@ -7,6 +7,7 @@ immutable, hashable (where useful), and serialisable to JSON.
 from __future__ import annotations
 
 import datetime as _dt
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
@@ -427,7 +428,7 @@ class EffectDef(BaseModel, frozen=True):
 class EffectTweak(BaseModel, frozen=True):
     """What the user wanted different about one effect on the timeline."""
 
-    without: list[str] = []          # ids of the template's parts that are not drawn
+    without: list[str] = []          # ids of the layers that do not go on the timeline; they are drawn all the same
     behind: bool = False             # its loose drawings are hidden by the people
     colour: str = ""                 # "#RRGGBB" instead of the effect's own, where the template allows it
     seed: str = ""                   # key it was first drawn with, so that what is random stays the same
@@ -448,13 +449,21 @@ class EffectCue(BaseModel, frozen=True):
     dur_s: float
     text: str = ""
     score: float = 0.0
-    overlay: str = ""                # rendered transparent video
+    overlay: str = ""                # rendered transparent video, the lowest one when there are layers
+    layers: list[str] = []           # ids of its layers from the lowest up, each a video of its own; [] = just one video
     # (seconds from at_s, scale, x, y): picture zoom / shake, x and y in percent
     # of the picture height, y up. Empty = the picture itself does not move.
     keys: list[tuple[float, float, float, float]] = []
     sfx: list[EffectSfx] = []
     version: int = 1                 # of the template it was drawn with; an older one is drawn again
     tweak: EffectTweak = EffectTweak()
+
+    @property
+    def files(self) -> dict[str, str]:
+        """Layer id → video, from the lowest up; the id is "" when there is just one."""
+        if not self.layers:
+            return {"": self.overlay}
+        return {layer: str(Path(self.overlay).with_name(f"{self.key}-{layer}.mov")) for layer in self.layers}
 
 
 class FcpTarget(BaseModel, frozen=True):

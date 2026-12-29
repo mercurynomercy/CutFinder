@@ -101,8 +101,17 @@ struct EffectsView: View {
                     Text("粗剪会从这里挑选特效。关掉的特效不会再被选用，也不会发送到 Final Cut Pro；重新打开后，已有粗剪里的会恢复。")
                         .font(Theme.body).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14, alignment: .top)], spacing: 14) {
-                        ForEach(m.effects) { EffectCard(effect: $0) }
+                    grid(m.effects.filter { $0.single != true })
+                    let singles = m.effects.filter { $0.single == true }
+                    if !singles.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("单件").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                            Text("上面特效里的一样东西，不带花字。粗剪不会用；在对话里点名才会加，比如「1:30 加个星星」。")
+                                .font(Theme.body).foregroundStyle(Theme.text2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.top, 12)
+                        grid(singles)
                     }
                 }
                 .padding(20)
@@ -112,6 +121,12 @@ struct EffectsView: View {
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+private func grid(_ effects: [EffectItem]) -> some View {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14, alignment: .top)], spacing: 14) {
+        ForEach(effects) { EffectCard(effect: $0) }
     }
 }
 
