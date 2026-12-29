@@ -13,7 +13,7 @@ import pytest
 
 from cutfinder.cutplan.director import CutDirector
 from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, RoughCutRequest
-from cutfinder.ports.cutplan import AgentStep
+from cutfinder.ports.cutplan import AgentStep, ToolCall
 
 DAY = "2026-04-25"
 ROLLS = {1: "a", 2: "a", 3: "a", 4: "a", 5: "a", 11: "b", 12: "b"}
@@ -221,3 +221,16 @@ def test_narration_the_text_does_not_say_to_delete_is_put_back(action: str) -> N
 def test_a_day_is_never_emptied() -> None:
     plan, _ = _review([_a(1), _a(2)], {"issue": "没内容", "action": "全删", "drop": [1, 2]}, [_a(1), _a(2)])
     assert _spans(plan) == [(1, 0, 10), (2, 0, 10)]
+
+
+def test_a_redo_whose_plan_has_no_shots_is_asked_for_directly() -> None:
+    """An ``emit_plan`` that arrived empty counted as the redone day, so the redo failed."""
+    class _EmptyPlan(_LLM):
+        def run(self, messages: Any, tools: Any) -> AgentStep:
+            return AgentStep(content="", tool_calls=[ToolCall(id="1", name="emit_plan", arguments={})])
+
+    llm = _EmptyPlan([_a(1), _a(2)], {"issue": "#2 重复", "action": "删掉 #2", "drop": [2]}, [_a(1)])
+    plan = CutDirector(llm, _Retriever(), mode="agent", critic_enabled=True).generate(
+        RoughCutRequest(), [], "剪一条",
+    ).plan
+    assert plan is not None and _spans(plan) == [(1, 0, 10)]

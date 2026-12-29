@@ -1105,8 +1105,11 @@ class CutDirector:
             if pending is not None:
                 return None, "", vision_used, findings, pending
 
-            if emitted is not None:
+            if emitted:
                 return emitted, note, vision_used, findings, None
+            if emitted is not None:          # e.g. the arguments could not be read
+                self._fell_back(day, self._t("fail_no_shots"), step_cb)
+                return None, "", vision_used, findings, None
 
             # Past the halfway point without a plan → push the model to commit
             # (local tool-callers otherwise keep exploring until the round cap).
