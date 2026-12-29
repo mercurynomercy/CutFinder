@@ -333,6 +333,14 @@ def effect_key(overlay: str) -> str:
     return Path(overlay).stem.partition("-")[0]
 
 
+def play_at(clip: ET.Element, info: MediaInfo, rate: Fraction) -> None:
+    """Let *clip* run at its own speed in a sequence of another frame *rate*."""
+    if info.rate is not None and info.rate != rate:
+        conform = ET.SubElement(clip, "conform-rate", scaleEnabled="0")
+        if info.rate in _SRC_FRAME_RATES:
+            conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+
+
 def connect_effect(
     resources: Resources, host: ET.Element, effect: EffectClip, at: Fraction, end: Fraction, rate: Fraction,
     media: Mapping[str, MediaInfo], sounds: Mapping[str, AudioInfo], lane: int = 2, sound_lane: int = -1,
@@ -358,10 +366,7 @@ def connect_effect(
             "tcFormat": "DF" if info.drop_frame else "NDF",
         })
         ET.SubElement(overlay, "note").text = NOTE + Path(path).stem
-        if info.rate != rate:
-            conform = ET.SubElement(overlay, "conform-rate", scaleEnabled="0")
-            if info.rate in _SRC_FRAME_RATES:
-                conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+        play_at(overlay, info, rate)
         attach(host, overlay)
     note = NOTE + effect_key(effect.overlay)
     for number, (path, delay, gain) in enumerate(effect.sounds):

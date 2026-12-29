@@ -29,6 +29,7 @@ from .fcpxml import (
     effect_key,
     fcp_time,
     fitted_height,
+    play_at,
 )
 
 _VERSION = re.compile(r" · (?:助手|Assist) v(\d+)$")
@@ -94,6 +95,43 @@ def add_sound(timeline: Timeline, at: Fraction, sound_id: str, name: str, path: 
     return PlacedSound(sound_id, element, clip, begin, dur)
 
 
+def picture_clip(timeline: Timeline, sound_id: str, name: str, path: Path, info: MediaInfo, gain_db: float) -> ET.Element:
+    """A clip of the user's library with its picture and sound, not on the timeline yet."""
+    resources, frame = Resources(_resources(timeline)), timeline.frame
+    ref = resources.asset_id(str(path), info)
+    fmt = next(a.get("format", "") for a in resources.element.iterfind("asset") if a.get("id") == ref)
+    assert info.rate is not None
+    element = ET.Element("asset-clip", {
+        "ref": ref, "name": clean_name(name), "format": fmt, "start": fcp_time(info.start),
+        "duration": fcp_time(max(info.frames / info.rate // frame, 1) * frame),
+        "tcFormat": "DF" if info.drop_frame else "NDF", "audioRole": "effects"})
+    ET.SubElement(element, "note").text = SOUND_NOTE + sound_id
+    play_at(element, info, 1 / frame)
+    ET.SubElement(element, "adjust-volume")
+    set_gain(element, gain_db)
+    return element
+
+
+def add_reaction(timeline: Timeline, at: Fraction, element: ET.Element, sound_id: str) -> PlacedSound | None:
+    """Cover the whole picture with *element* (of :func:`picture_clip`) from timeline second *at*; what is said goes on."""
+    anchor = _anchor(timeline, at)
+    if anchor is None:
+        return None
+    clip, offset = anchor
+    begin = clip.start + offset
+    dur = min(timeline.length(element), (timeline.end - begin) // timeline.frame * timeline.frame)
+    if dur <= 0:
+        return None
+    element.set("duration", fcp_time(dur))
+    element.set("offset", fcp_time(clip.local + offset))
+    element.set("lane", str(max(1, _lanes(timeline, begin, begin + dur)[1]) + 1))
+    volume = element.find("adjust-volume")
+    assert volume is not None
+    element.insert(list(element).index(volume), ET.Element("adjust-conform", type="fill"))
+    attach(clip.element, element)
+    return PlacedSound(sound_id, element, clip, begin, dur, True)
+
+
 def move_sound(timeline: Timeline, sound: PlacedSound, at: Fraction) -> PlacedSound:
     """Let *sound* start at timeline second *at* instead, with whatever the user did to it."""
     anchor = _anchor(timeline, at)
@@ -103,7 +141,8 @@ def move_sound(timeline: Timeline, sound: PlacedSound, at: Fraction) -> PlacedSo
     begin = clip.start + offset
     sound.clip.element.remove(sound.element)
     sound.element.set("offset", fcp_time(clip.local + offset))
-    sound.element.set("lane", str(_lanes(timeline, begin, begin + sound.dur)[0] - 1))
+    lowest, highest = _lanes(timeline, begin, begin + sound.dur)
+    sound.element.set("lane", str(max(1, highest) + 1 if sound.pictured else lowest - 1))
     attach(clip.element, sound.element)
     return replace(sound, clip=clip, start=begin)
 

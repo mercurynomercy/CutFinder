@@ -140,7 +140,7 @@ _SOUNDS_ZH = """用户要在一条 Final Cut Pro 时间线上改音效。把要�
 - volume：大声写正数，小声写负数，单位分贝；“一点”是 4，“很多”是 10；没说填 0
 - shift：晚几秒写正数，早几秒写负数；“一点”是 0.2；没说填 0
 
-时间线上已有的音效：
+时间线上已有的（字卡和反应画面也算音效）：
 {placed}
 
 音效库：
@@ -162,7 +162,7 @@ don't convert them; null when there is none. There are four ops: "add" a sound, 
 - volume: in dB, more than 0 for louder, less than 0 for quieter; "a bit" is 4, "a lot" is 10; else 0
 - shift: seconds, more than 0 for later, less than 0 for earlier; "a bit" is 0.2; else 0
 
-Sounds now on the timeline:
+Now on the timeline (cards and reactions count as sounds):
 {placed}
 
 Sound library:

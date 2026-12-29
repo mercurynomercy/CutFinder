@@ -11,9 +11,22 @@ from pathlib import Path
 
 import pytest
 
-from cutfinder.cutplan.fcp_cut import AUDITION, NOTHING, RAMP, STORYLINE, CannotCut, Delete, Move, Outcome, Split, cut
-from cutfinder.cutplan.fcp_edit import as_new_project, lost
+from cutfinder.cutplan.fcp_cut import (
+    AUDITION,
+    NOTHING,
+    RAMP,
+    STORYLINE,
+    CannotCut,
+    Delete,
+    Insert,
+    Move,
+    Outcome,
+    Split,
+    cut,
+)
+from cutfinder.cutplan.fcp_edit import add_reaction, as_new_project, lost, picture_clip
 from cutfinder.cutplan.fcp_timeline import EffectRecord, Timeline, seconds
+from cutfinder.cutplan.fcpxml import MediaInfo
 from tests.unit.fcp_sample import A0, HIT, KEY1, RECORD, XML, F, layered, record_of, sample, t
 from tests.unit.test_fcp_edit import _DTD
 
@@ -27,7 +40,7 @@ def _with(*items: str, at: str = "  <marker start") -> Timeline:
     return sample(XML.replace(at, "".join(items) + at, 1))
 
 
-def _cut(timeline: Timeline, *edits: Delete | Move | Split) -> Outcome:
+def _cut(timeline: Timeline, *edits: Delete | Move | Split | Insert) -> Outcome:
     return cut(timeline, edits, record_of)
 
 
@@ -207,6 +220,12 @@ def test_the_result_is_dtd_valid(tmp_path: Path) -> None:
     xml = XML.replace("<timeMap/>", '<timeMap><timept time="0s" value="0s" interp="linear"/></timeMap>').replace(
         "  <marker start", MUSIC + "  <marker start", 1)
     out = _cut(sample(xml), _d(130, 160), _d(350, 380), _d(640, 650, True), Move(860 * F, 900 * F, 20 * F), Split(720 * F))
+    def clip(timeline: Timeline) -> ET.Element:
+        info = MediaInfo(1280, 720, Fraction(25), 50, audio_channels=2, audio_rate=48000, color_space="1-1-1 (Rec. 709)")
+        return picture_clip(timeline, "0123456789ab", "卡", tmp_path / "picture.mov", info, -3)
+
+    out = _cut(out.timeline, Insert(300 * F, clip))
+    assert add_reaction(out.timeline, 200 * F, clip(out.timeline), "0123456789ab") is not None
     root = as_new_project(out.timeline, "事件", "新")
     (tmp_path / "out.fcpxml").write_text("<!DOCTYPE fcpxml>\n" + ET.tostring(root, encoding="unicode"))
     (tmp_path / "dtd").symlink_to(_DTD)
@@ -248,3 +267,46 @@ def test_a_copy_of_an_effect_elsewhere_is_left_alone() -> None:
         host.append(twin)
     out = cut(timeline, [_d(100, 110)], _layered_record)
     assert [len(e.layers) for e in out.timeline.effects(_layered_record)] == [3]
+
+
+def _card(frames: int) -> Insert:
+    return Insert(Fraction(0), lambda timeline: ET.Element(
+        "asset-clip", {"ref": "r1", "name": "卡", "start": "0s", "duration": t(frames * F)}))
+
+
+def test_something_put_in_moves_the_rest_back() -> None:
+    timeline = sample()
+    before = _connected(timeline)
+    out = _cut(timeline, replace(_card(40), at=300 * F))
+    assert _spine(out.timeline)[:3] == [("a", 0, 300), ("卡", 300, 40), ("b", 340, 300)]
+    assert out.timeline.end == 1040 * F == seconds(out.timeline.sequence.get("duration"))
+    after = _connected(out.timeline)
+    assert after["我的标题"] == before["我的标题"] and after["盖住"] == (before["盖住"][0] + 40, 90)
+    assert [round(out.new_time(n * F) / F) for n in (299, 300, 500)] == [299, 340, 540]
+    assert not out.effects and not out.gone and not out.shortened
+
+
+def test_put_in_at_the_ends_and_in_place_of_something() -> None:
+    assert _spine(_cut(sample(), replace(_card(40), at=Fraction(0))).timeline)[0] == ("卡", 0, 40)
+    assert _spine(_cut(sample(), replace(_card(40), at=1000 * F)).timeline)[-1] == ("卡", 1000, 40)
+    out = _cut(sample(), _d(300, 600), replace(_card(40), at=300 * F))
+    assert _spine(out.timeline)[:2] == [("a", 0, 300), ("卡", 300, 40)] and out.timeline.end == 740 * F
+
+
+def test_what_runs_across_something_put_in() -> None:
+    out = _cut(sample(), replace(_card(40), at=100 * F))              # in the middle of the effect and the title
+    assert _spine(out.timeline)[:3] == [("a", 0, 100), ("卡", 100, 40), ("a", 140, 200)]
+    assert [e.key for e in out.effects] == [KEY1] and _connected(out.timeline)["我的标题"] == (90, 10)
+
+
+def test_music_plays_on_under_something_put_in() -> None:
+    whole = _with(MUSIC)
+    asset = whole.root.find("resources/asset[@id='r7']")
+    assert asset is not None
+    asset.set("duration", t(2000 * F))
+    out = _cut(whole, replace(_card(40), at=300 * F))
+    assert _connected(out.timeline)["歌"] == (40, 940) and not out.music
+    keys = [round(seconds(k.get("time")) / F) for k in out.timeline.sequence.iter("keyframe") if k.get("value") in ("-6dB", "-20dB")]
+    assert keys == [100, 440]                    # quieter for the same words as before
+    short = _cut(_with(MUSIC), replace(_card(40), at=300 * F))         # there is no more of it
+    assert _connected(short.timeline)["歌"] == (40, 900) and short.music

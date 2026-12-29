@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..cutplan.assist_parse import fine_clock
 from ..cutplan.cut_requests import from_model
-from ..cutplan.fcp_cut import Attached, Outcome, cut
+from ..cutplan.fcp_cut import Attached, Insert, Outcome, cut
 from ..cutplan.fcp_timeline import Clip, EffectRecord, PlacedEffect, Timeline, read_project
 from ..domain.models import CutSide, TimelineEdit
 from ..ports.assist import FootageLines
@@ -23,17 +23,22 @@ class CutList:
     """Describes cuts of one timeline, without changing it."""
 
     def __init__(self, timeline: Timeline, footage: FootageLines, record_of: Callable[[Path, str], EffectRecord],
-                 say: Callable[..., str]) -> None:
+                 say: Callable[..., str], card: Callable[[TimelineEdit], Insert],
+                 picture_of: Callable[[TimelineEdit], Path | None]) -> None:
         self._timeline = timeline
         self._footage = footage
         self._record_of = record_of
         self._say = say
+        self._card = card
+        self._picture_of = picture_of
 
     def _clock(self, at: float) -> str:
         return fine_clock(at + float(self._timeline.tc_start))
 
     def label(self, edit: TimelineEdit) -> str:
         at = {"start": self._clock(edit.start_s), "end": self._clock(edit.end_s), "dur": f"{edit.end_s - edit.start_s:.1f}"}
+        if edit.op == "insert":
+            return self._say("cut_insert", name=edit.name, **at)
         if edit.op != "move":
             return self._say(f"cut_{edit.op}{'_gap' if edit.leave_gap else ''}", **at)
         end = float(self._timeline.end)
@@ -45,10 +50,11 @@ class CutList:
         """The *edits* with what is said there, and a warning where a sentence is cut in two."""
         out = []
         for edit in edits:
-            joins = {"delete": [edit.start_s, edit.end_s], "move": [edit.start_s, edit.end_s, edit.to_s or 0]}.get(edit.op, [])
+            joins = {"delete": [edit.start_s, edit.end_s], "move": [edit.start_s, edit.end_s, edit.to_s or 0],
+                     "insert": [edit.start_s]}.get(edit.op, [])
             halves = [(at, text) for at in joins if (text := self._cut_sentence(Fraction(at)))]
             out.append(edit.model_copy(update={
-                "label": self.label(edit), "words": self._words(edit) if edit.op != "split" else "",
+                "label": self.label(edit), "words": self._words(edit) if edit.op in ("delete", "move") else "",
                 "warning": "\n".join(self._say("cut_half", at=self._clock(at), text=text) for at, text in halves),
                 "sides": self._sides(edit)}))
         return out
@@ -78,8 +84,15 @@ class CutList:
     def _sides(self, edit: TimelineEdit) -> list[CutSide]:
         if edit.op == "split" or edit.leave_gap:
             return []
-        left, right = (edit.start_s, edit.end_s) if edit.op == "delete" else (edit.to_s or 0, edit.start_s)
+        left, right = (edit.to_s or 0, edit.start_s) if edit.op == "move" else (edit.start_s, edit.end_s)
         before = next((c for c in self._timeline.clips if c.start < Fraction(left) <= c.end), None)
+        if edit.op == "insert":
+            card = self._picture_of(edit)
+            if before is None or before.path is None or not before.path.is_file() or card is None:
+                return []
+            end = _source(before, Fraction(left))
+            return [CutSide(path=str(before.path), start_s=max(end - _SIDE_S, _source(before, before.start)), end_s=end),
+                    CutSide(path=str(card), start_s=0, end_s=edit.end_s - edit.start_s)]
         after = next((c for c in self._timeline.clips if c.start <= Fraction(right) < c.end), None)
         if before is None or after is None or before.path is None or after.path is None:
             return []
@@ -94,7 +107,7 @@ class CutList:
         root = copy.deepcopy(self._timeline.root)
         original = [p for p in self._timeline.root.iter("project")].index(self._timeline.project)
         trial = read_project(root, [p for p in root.iter("project")][original])
-        outcome = cut(trial, [from_model(e) for e in edits], self._record_of)
+        outcome = cut(trial, [from_model(e, self._card) for e in edits], self._record_of)
         rows = [self._say("cut_plan", n=len(edits), before=fine_clock(float(self._timeline.end)),
                           after=fine_clock(float(outcome.timeline.end)))]
         if outcome.effects:

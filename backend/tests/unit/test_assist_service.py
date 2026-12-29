@@ -836,9 +836,12 @@ def test_a_sound_is_recognised_when_the_model_takes_it_for_something_else(noisy:
     noisy.model.asked = Instruction("")
     assert "没有改动" in noisy.ask("音乐小声一点", SoundRequest("adjust", volume_db=-4))
     hand = noisy.service._sounds
+    bare = open_project(noisy.fcp.root, "事件", "项目")
+    noisy.model.asked = Instruction("remove", start_s=3.5)
+    assert "去掉了：0:03–0:04 音效“偷袭”" in noisy.ask("0:03.5 的偷袭去掉", SoundRequest("remove", start_s=3.5))
     for said in ("0:03 加个花字：偷袭", "0:03 加个爆炸头", "0:03 加个偷袭特效", "0:03 加个大头"):
-        assert not hand.is_meant(said, {"爆炸头"}, None), said
-    assert hand.is_meant("0:03 来个爆炸音效吧", set(), None) and not hand.is_meant("0:03 加个爆炸", {"爆炸"}, None)
+        assert not hand.is_meant(said, {"爆炸头"}, None, bare), said
+    assert hand.is_meant("0:03 来个爆炸音效吧", set(), None, bare) and not hand.is_meant("0:03 加个爆炸", {"爆炸"}, None, bare)
 
 
 @pytest.mark.parametrize(("answer", "yes"), [
@@ -847,3 +850,99 @@ def test_a_sound_is_recognised_when_the_model_takes_it_for_something_else(noisy:
 def test_ways_to_say_put_it_back(answer: str, yes: bool) -> None:
     from cutfinder.pipeline.assist_service import _PUT_BACK
     assert bool(_PUT_BACK.fullmatch(answer)) is yes
+
+
+@pytest.fixture
+def pictured(noisy: SimpleNamespace) -> SimpleNamespace:
+    """... with a reaction and two cards. Every picture is 3 seconds long."""
+    for name, kind in (("爽", "reaction"), ("五小时后", "card"), ("第二天", "card")):
+        made = noisy.tmp / f"made-{name}"
+        made.mkdir()
+        for file in ("sound.wav", "picture.mov"):
+            (made / file).write_bytes(b"x")
+        noisy.ids[name] = noisy.sounds.add(made, name=name, kind=kind, duration_s=3).id
+    return noisy
+
+
+def _clip(world: SimpleNamespace, project: str, name: str) -> Any:
+    timeline = open_project(world.fcp.root, "事件", project)
+    assert timeline is not None
+    return next((s for s in timeline.sounds() if s.id == world.ids[name]), None)
+
+
+def test_a_reaction_covers_the_picture_when_named(pictured: SimpleNamespace) -> None:
+    yes = pictured.ids["爽"]
+    assert "反应画面“爽”" in pictured.ask("0:05 加个爽", SoundRequest("add", yes, 5.0))
+    there = _clip(pictured, "项目 · 助手 v2", "爽")
+    assert there.pictured and there.dur == 89 * F and there.element.find("adjust-conform").get("type") == "fill"
+    assert int(there.element.get("lane")) > 1 and there.element.get("srcEnable") is None
+    assert "只留声音" in pictured.ask("不要画面，只留声音", SoundRequest("adjust"))
+    there = _clip(pictured, "项目 · 助手 v3", "爽")
+    assert not there.pictured and there.element.get("lane").startswith("-") and round(there.start / F) == 150
+    pictured.ask("0:08 加个爽，只要声音", SoundRequest("add", yes, 8.0))
+    timeline = open_project(pictured.fcp.root, "事件", "项目 · 助手 v4")
+    assert timeline is not None and [s.pictured for s in timeline.sounds()] == [False, False]
+
+
+def test_a_picture_is_never_brought_along_unasked(pictured: SimpleNamespace) -> None:
+    for name in ("鸭子叫", "偷袭", "爆炸"):
+        pictured.sounds.change(pictured.ids[name], enabled=False)
+    assert "音效“" in pictured.ask("0:05 加个合适的音效", SoundRequest("add", start_s=5.0))
+    timeline = open_project(pictured.fcp.root, "事件", "项目 · 助手 v2")
+    assert timeline is not None and not timeline.sounds()[0].pictured
+    assert "反应画面“爽”" in pictured.ask("0:09 加个反应画面", SoundRequest("add", start_s=9.0))
+
+
+def test_a_reaction_on_a_cut_comes_back_with_its_picture(pictured: SimpleNamespace) -> None:
+    pictured.ask("0:05 加个爽", SoundRequest("add", pictured.ids["爽"], 5.0))
+    question = _answer(pictured, _asks(pictured, "删掉 0:06 到 0:07", CutRequest("delete", 6.0, 7.0)), "应用")
+    assert "反应画面“爽”" in question.question and _clip(pictured, "项目 · 助手 v3", "爽") is None
+    _answer(pictured, question, "加回来")
+    assert _clip(pictured, "项目 · 助手 v4", "爽").pictured
+
+
+def test_a_card_is_confirmed_first_and_goes_between_two_shots(pictured: SimpleNamespace) -> None:
+    later = pictured.ids["五小时后"]
+    pictured.model.asked = Instruction("add", start_s=9.0, effect="caption-pop", text="五小时后")
+    question = pictured.ask("0:09 插个五小时后的字卡", SoundRequest("add", later, 9.0))
+    (edit,) = question.edits
+    assert (edit.op, edit.start_s) == ("insert", pytest.approx(300 * float(F))) and "五小时后" in edit.label    # the nearest cut
+    assert len(edit.sides) == 2 and not pictured.fcp.sent
+    reply = _answer(pictured, question, "应用")
+    card = _clip(pictured, "项目 · 助手 v2", "五小时后")
+    assert card.is_card and round(card.start / F) == 300 and "字卡“五小时后”" in str(getattr(reply, "question", reply))
+    assert pictured.sounds.get(later).used
+
+
+@pytest.mark.parametrize(("text", "frame"), [
+    ("第 2 段前面插个五小时后", 300), ("第二段和第三段之间插个五小时后", 600), ("Put the card before clip 2", 300),
+    ("片头插个五小时后", 0), ("最后插个五小时后", 1000), ("0:04 就在这里切开插个五小时后", 120)])
+def test_where_a_card_goes(pictured: SimpleNamespace, text: str, frame: int) -> None:
+    question = pictured.ask(text, SoundRequest("add", pictured.ids["五小时后"], 4.0 if "0:04" in text else None))
+    assert question.edits[0].start_s == pytest.approx(frame * float(F), abs=.02)
+
+
+def test_a_listed_card_can_still_be_changed(pictured: SimpleNamespace) -> None:
+    listed = pictured.ask("0:09 插个五小时后", SoundRequest("add", pictured.ids["五小时后"], 9.0))
+    pictured.model.sound_requests = []                    # the place is read without the model
+    moved = _answer(pictured, listed, "放到第 3 段前面")
+    assert moved.edits[0].name == "五小时后" and moved.edits[0].start_s == pytest.approx(600 * float(F))
+    assert "没看懂" in _answer(pictured, moved, "嗯这个嘛").question
+    pictured.model.sound_requests = [SoundRequest("remove")]
+    assert _answer(pictured, moved, "字卡不要了吧") == "好，没有改动。"
+    other = _answer(pictured, moved, "换一个")
+    assert other.edits[0].name == "第二天" and other.edits[0].start_s == pytest.approx(600 * float(F)) and not pictured.fcp.sent
+
+
+def test_a_card_is_swapped_and_removed(pictured: SimpleNamespace) -> None:
+    _answer(pictured, pictured.ask("0:09 插个五小时后", SoundRequest("add", pictured.ids["五小时后"], 9.0)), "应用")
+    _answer(pictured, pictured.say("换一个"), "应用")
+    assert _clip(pictured, "项目 · 助手 v3", "五小时后") is None
+    card = _clip(pictured, "项目 · 助手 v3", "第二天")
+    assert card.is_card and round(card.start / F) == 300
+    assert "前面插一个" in pictured.ask("字卡晚一点", SoundRequest("adjust", existing=[0], shift_s=.2))
+    assert "分开说" in pictured.ask("去掉字卡，0:02 加鸭子叫", SoundRequest("remove", existing=[0]),
+                                SoundRequest("add", pictured.ids["鸭子叫"], 2.0))
+    _answer(pictured, pictured.ask("去掉字卡"), "应用")            # clear enough without the model
+    timeline = open_project(pictured.fcp.root, "事件", "项目 · 助手 v4")
+    assert timeline is not None and not timeline.sounds() and round(timeline.end / F) == 1000

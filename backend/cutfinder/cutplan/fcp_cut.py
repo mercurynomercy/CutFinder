@@ -9,6 +9,8 @@ given at once. Whatever is attached to the storyline follows it:
 - a CutFinder effect that a cut runs into goes completely, with its sounds and zoom;
   so does a sound of the user's library, however long it is
 - a transition at a cut goes
+
+Something put in between moves everything after it back; music plays on under it.
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ _MARKERS = {"marker", "chapter-marker", "analysis-marker"}
 _FADED = {"adjust-volume", "adjust-blend", "audio-channel-source", "audio-role-source", "sync-source", "mc-source"}
 _MOVED_S = 10                        # how far a layer can be from the rest of its effect and still belong to it
 _MUSIC_S = 10                        # sound that runs longer than this is music, even without the role
+
+_NOWHERE = Fraction(-10 ** 9)
 
 # Why something cannot be cut.
 AUDITION, RAMP, STORYLINE, NOTHING = "audition", "ramp", "storyline", "nothing"
@@ -63,7 +67,15 @@ class Split:
     at: Fraction
 
 
-Edit = Delete | Move | Split
+@dataclass(frozen=True)
+class Insert:
+    """Something new in the storyline; it gets as long as the clip that *make* returns for a timeline."""
+
+    at: Fraction
+    make: Callable[[Timeline], ET.Element]
+
+
+Edit = Delete | Move | Split | Insert
 
 
 @dataclass(frozen=True)
@@ -103,6 +115,15 @@ class _Piece:
 
 
 @dataclass(eq=False)
+class _New:
+    """Something to put in the storyline."""
+
+    element: ET.Element
+    at: Fraction
+    dur: Fraction
+
+
+@dataclass(eq=False)
 class _Item:
     element: ET.Element
     start: Fraction
@@ -129,9 +150,15 @@ def cut(timeline: Timeline, edits: Sequence[Edit], record_of: Callable[[Path, st
     moves = [Move(on_frame(e.start), on_frame(e.end), on_frame(e.to)) for e in edits if isinstance(e, Move)]
     moves = [m for m in moves if m.start < m.end and not m.start <= m.to <= m.end]
     splits = {on_frame(e.at) for e in edits if isinstance(e, Split)}
+    inserts = []
+    for e in edits:
+        if isinstance(e, Insert):
+            element = e.make(timeline)
+            inserts.append(_New(element, on_frame(e.at), timeline.length(element)))
     joins = {at for d in deletes for at in (d.start, d.end)} | {at for m in moves for at in (m.start, m.end, m.to)}
+    joins |= {new.at for new in inserts}
     points = sorted(joins | {at for at in splits if all(at != c.start for c in timeline.clips)} - {Fraction(0), end})
-    if not points or any(d.start == 0 and d.end == end and not d.leave_gap for d in deletes):
+    if not (points or inserts) or any(d.start == 0 and d.end == end and not d.leave_gap for d in deletes):
         raise CannotCut(NOTHING, points[0] if points else Fraction(0))
     _check(timeline, points, joins, deletes)
 
@@ -145,7 +172,7 @@ def cut(timeline: Timeline, edits: Sequence[Edit], record_of: Callable[[Path, st
         if not remove_effect(timeline, effect) and all(e.key != effect.key for e in out.effects):
             out.kept_zooms.append(effect)
         out.effects.append(effect)
-    ours = timeline.sounds()
+    ours = [s for s in timeline.sounds() if not s.is_card]
     for sound in ours:
         if _hit(sound.start, sound.end, joins, deletes):
             sound.clip.element.remove(sound.element)
@@ -169,13 +196,13 @@ def cut(timeline: Timeline, edits: Sequence[Edit], record_of: Callable[[Path, st
     for clip in timeline.clips:
         pieces += _bladed(clip, [p for p in points if clip.start < p < clip.end], leads.get(id(clip.element), []))
 
-    order = _reordered(pieces, deletes, moves, end)
+    order = _reordered(pieces, deletes, moves, inserts, end)
     at = Fraction(0)
     for piece in order:
         piece.now = at
         at += piece.dur
     for item in items:
-        _put_back(item, timeline, order, joins, deletes, out)
+        _put_back(item, timeline, order, joins, deletes, inserts, out)
 
     tc = timeline.tc_start
     for child in list(spine):
@@ -296,7 +323,8 @@ def _split_sound(left: ET.Element, right: ET.Element, at: Fraction) -> None:
             element.set("srcEnable", "video")
 
 
-def _reordered(pieces: list[_Piece], deletes: list[Delete], moves: list[Move], end: Fraction) -> list[_Piece]:
+def _reordered(pieces: list[_Piece], deletes: list[Delete], moves: list[Move], inserts: list[_New],
+               end: Fraction) -> list[_Piece]:
     order: list[_Piece] = []
     for piece in pieces:
         gone = next((d for d in deletes if d.start <= piece.was < d.end), None)
@@ -305,6 +333,10 @@ def _reordered(pieces: list[_Piece], deletes: list[Delete], moves: list[Move], e
         elif gone.leave_gap and gone.start == piece.was:
             gap = ET.Element("gap", name="Gap", offset="0s", start="3600s", duration=_time(gone.end - gone.start))
             order.append(_Piece(gap, gone.start, gone.end - gone.start, Fraction(3600)))
+    for new in inserts:
+        index = next((i for i, p in enumerate(order) if p.was >= new.at), len(order))
+        # It was nowhere before, so that nothing looks for its place there.
+        order.insert(index, _Piece(new.element, _NOWHERE, new.dur, seconds(new.element.get("start"))))
     for move in moves:
         block = [p for p in order if move.start <= p.was < move.end]
         rest = [p for p in order if p not in block]
@@ -316,29 +348,38 @@ def _reordered(pieces: list[_Piece], deletes: list[Delete], moves: list[Move], e
 
 
 def _put_back(item: _Item, timeline: Timeline, order: list[_Piece], joins: set[Fraction], deletes: list[Delete],
-              out: Outcome) -> None:
+              inserts: list[_New], out: Outcome) -> None:
     ripples = [d for d in deletes if not d.leave_gap]
 
     def removed(until: Fraction) -> Fraction:
         return sum((min(d.end, until) - d.start for d in ripples if d.start < until), Fraction(0))
 
+    def added(until: Fraction, *, there: bool = True) -> Fraction:
+        """What is new before *until*, and *there* itself."""
+        return sum((new.dur for new in inserts if new.at < until or there and new.at == until), Fraction(0))
+
     element = item.element
     was = Attached(element.tag, element.get("name") or "", item.start)
     if item.music:
-        start = item.start - removed(item.start)
-        dur = item.end - removed(item.end) - start
+        first = timeline.first(element)
+        start = item.start - removed(item.start) + added(item.start)
+        shorter = item.dur - removed(item.end) + removed(item.start)
+        dur = wanted = item.end - removed(item.end) + added(item.end, there=False) - start
+        if wanted > shorter:         # as far as there is more of it
+            asset = timeline.asset(element)
+            whole = seconds(asset.get("start")) + seconds(asset.get("duration")) - first if asset is not None else shorter
+            dur = min(wanted, max(whole // timeline.frame * timeline.frame, shorter))
         host = next((p for p in order if p.now <= start < p.now + p.dur), None)
         if dur < timeline.frame or host is None:
             out.gone.append(was)
             return
-        if dur != item.dur:
-            out.music = True
-            first = timeline.first(element)
+        out.music = out.music or shorter < item.dur or dur < wanted
+        if dur != item.dur or inserts:
             # Volume changes were made for what is said at that moment.
             for animation in element.iterfind("adjust-volume/param/keyframeAnimation"):
                 for key, following in reversed([*pairwise([*animation, None])]):
                     old = item.start + seconds(key.get("time")) - first
-                    key.set("time", _time(first + old - removed(old) - start))
+                    key.set("time", _time(first + old - removed(old) + added(old) - start))
                     if following is not None and following.get("time") == key.get("time"):
                         animation.remove(key)
         anchor = host.local + start - host.now
@@ -351,7 +392,7 @@ def _put_back(item: _Item, timeline: Timeline, order: list[_Piece], joins: set[F
         if inside is not None and not inside.leave_gap:
             begin = inside.end
         # Something moved away or in between: it stays with the picture it began on.
-        moved = joins - {at for d in deletes for at in (d.start, d.end)}
+        moved = joins - {at for d in deletes for at in (d.start, d.end)} | {new.at for new in inserts}
         finish = min([finish, *(at for at in moved if begin < at < finish)])
         dur = finish - begin - (removed(finish) - removed(begin))
         if dur < timeline.frame:
