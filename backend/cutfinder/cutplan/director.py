@@ -774,15 +774,13 @@ class CutDirector:
             # failed redo: keep the original day's plan, since `day_shots` is
             # None either way.
             day_dicts = self._normalize_day(day_shots, day, groups[day], request)
-            if not day_dicts:
+            kept = day_dicts and keep_unmentioned(
+                reviewed, day_dicts, scope_of(revisions, len(reviewed)), {b.clip_id: b.roll for b in groups[day]},
+            )
+            if not kept:
                 progress(self._t("critic_redo_failed", day=day), "critic_done", day, ok=False)
                 continue  # redo failed → keep the original day
-            merged[day] = self._normalize_day(
-                keep_unmentioned(
-                    reviewed, day_dicts, scope_of(revisions, len(reviewed)), {b.clip_id: b.roll for b in groups[day]},
-                ),
-                day, groups[day], request,
-            )
+            merged[day] = self._normalize_day(kept, day, groups[day], request)
             old = _set_note(notes, day, _still_open(notes.get(day), day_note), revised=True)
             if old is not None:
                 # The superseded note stays in the trace as history, not in the plan.
@@ -1107,8 +1105,11 @@ class CutDirector:
             if pending is not None:
                 return None, "", vision_used, findings, pending
 
-            if emitted is not None:
+            if emitted:
                 return emitted, note, vision_used, findings, None
+            if emitted is not None:          # e.g. the arguments could not be read
+                self._fell_back(day, self._t("fail_no_shots"), step_cb)
+                return None, "", vision_used, findings, None
 
             # Past the halfway point without a plan → push the model to commit
             # (local tool-callers otherwise keep exploring until the round cap).

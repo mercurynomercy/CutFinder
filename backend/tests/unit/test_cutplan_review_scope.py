@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
+
 from cutfinder.cutplan.director import CutDirector
 from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, RoughCutRequest
-from cutfinder.ports.cutplan import AgentStep
+from cutfinder.ports.cutplan import AgentStep, ToolCall
 
 DAY = "2026-04-25"
 ROLLS = {1: "a", 2: "a", 3: "a", 4: "a", 5: "a", 11: "b", 12: "b"}
@@ -159,3 +161,76 @@ def test_the_review_sees_clip_names_and_times() -> None:
     assert "#2 B-0011 4.5–8s b-roll 4s （与 #1 是同一条素材里相连的一段）" in digest
     assert "#3 A-0001 0–10s a-roll 10s" in digest and digest.count("相连的一段）") == 1
     assert "不算重复" in digest
+
+
+def test_a_dropped_shot_goes_even_when_the_redo_returns_it() -> None:
+    plan, _ = _review(
+        [_a(1), _a(2, 20), _a(2, 60, 30)],
+        {"issue": "#3 重复", "action": "删掉 #3，剪短 #2", "change": [2], "drop": [3]},
+        [_a(1), _a(2, 15), _a(2, 60, 30)],
+    )
+    assert _spans(plan) == [(1, 0, 10), (2, 0, 15)]
+
+
+def test_a_dropped_shot_does_not_come_back_trimmed_or_inside_its_neighbour() -> None:
+    first = [_a(1), _a(2, 20), _a(2, 60, 30)]
+    drop = {"issue": "#3 重复", "action": "删掉 #3，把 #2 后移", "change": [2], "drop": [3]}
+    trimmed, _ = _review(first, drop, [_a(1), _a(2, 20), _a(2, 40, 30)])
+    joined, _ = _review(first, drop, [_a(1), _a(2, 60)])
+    assert _spans(trimmed) == _spans(joined) == [(1, 0, 10), (2, 0, 20)]
+
+
+def test_a_dropped_shot_can_be_replaced_from_the_same_clip() -> None:
+    plan, _ = _review(
+        [_a(1), _a(2, 20)], {"issue": "#2 没内容", "action": "删掉 #2，换这条里后面那句", "drop": [2]},
+        [_a(1), _a(2, 50, 30)],
+    )
+    assert _spans(plan) == [(1, 0, 10), (2, 30, 50)]
+
+
+def test_covers_go_with_the_dropped_shot_they_lie_over() -> None:
+    first = [_a(1), _a(2), _b(11, 2), _a(3)]
+    drop = {"issue": "#2 重复", "action": "删掉 #2", "drop": [2]}
+    plan, _ = _review(first, drop, first)
+    assert [c for c, _, _ in _spans(plan)] == [1, 3]
+    moved, _ = _review(first, drop, [_a(1), _b(11, 2), _a(3)])
+    assert [c for c, _, _ in _spans(moved)] == [1, 11, 3]
+
+
+def test_of_two_equal_shots_the_one_to_keep_stays() -> None:
+    plan, _ = _review(
+        [_b(11), _a(1), _b(11)], {"issue": "#1 和 #3 一样", "action": "删掉 #3，#1 可调整", "change": [1], "drop": [3]},
+        [_a(1), _b(11)],
+    )
+    assert sorted(c for c, _, _ in _spans(plan)) == [1, 11]
+
+
+@pytest.mark.parametrize("action", ["删掉 #2", "整条删掉 #2，让 #1 直接接 #3", "把 #2 整条删除", "删掉 #2 和 #4", "Delete #2"])
+def test_narration_the_text_says_to_delete_goes_when_the_redo_left_it_out(action: str) -> None:
+    """The review does not always repeat the row in its ``drop`` field."""
+    plan, _ = _review([_a(1), _a(2), _a(3)], {"issue": "重复", "action": action, "change": [2]}, [_a(1), _a(3)])
+    assert _spans(plan) == [(1, 0, 10), (3, 0, 10)]
+
+
+@pytest.mark.parametrize("action", ["剪短 #2", "不要删掉 #2，只剪短", "删掉 #2 的后半句", "删掉 #1 里和 #2 重复的话"])
+def test_narration_the_text_does_not_say_to_delete_is_put_back(action: str) -> None:
+    plan, _ = _review([_a(1), _a(2), _a(3)], {"issue": "太长", "action": action, "change": [2]}, [_a(1), _a(3)])
+    assert _spans(plan) == [(1, 0, 10), (2, 0, 10), (3, 0, 10)]
+
+
+def test_a_day_is_never_emptied() -> None:
+    plan, _ = _review([_a(1), _a(2)], {"issue": "没内容", "action": "全删", "drop": [1, 2]}, [_a(1), _a(2)])
+    assert _spans(plan) == [(1, 0, 10), (2, 0, 10)]
+
+
+def test_a_redo_whose_plan_has_no_shots_is_asked_for_directly() -> None:
+    """An ``emit_plan`` that arrived empty counted as the redone day, so the redo failed."""
+    class _EmptyPlan(_LLM):
+        def run(self, messages: Any, tools: Any) -> AgentStep:
+            return AgentStep(content="", tool_calls=[ToolCall(id="1", name="emit_plan", arguments={})])
+
+    llm = _EmptyPlan([_a(1), _a(2)], {"issue": "#2 重复", "action": "删掉 #2", "drop": [2]}, [_a(1)])
+    plan = CutDirector(llm, _Retriever(), mode="agent", critic_enabled=True).generate(
+        RoughCutRequest(), [], "剪一条",
+    ).plan
+    assert plan is not None and _spans(plan) == [(1, 0, 10)]
