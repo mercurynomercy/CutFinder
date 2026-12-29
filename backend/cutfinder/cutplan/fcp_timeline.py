@@ -100,6 +100,12 @@ class PlacedSound:
     clip: Clip                       # what it hangs on
     start: Fraction
     dur: Fraction
+    pictured: bool = False           # it has a picture that is seen
+
+    @property
+    def is_card(self) -> bool:
+        """It is part of the storyline, between two shots."""
+        return self.element is self.clip.element
 
     @property
     def end(self) -> Fraction:
@@ -260,9 +266,9 @@ class Timeline:
         return _FCP_SOUNDS in path and (record.sounds is None or Path(path).stem in record.sounds)
 
     def sounds(self) -> list[PlacedSound]:
-        """Every sound of the user's library on the timeline, in order."""
-        found = [PlacedSound(match[1], element, clip, start, dur) for clip in self.clips
-                 for element, _, start, dur in self.connected(clip)
+        """Every sound of the user's library on the timeline, in order, with the cards in the storyline."""
+        found = [PlacedSound(match[1], element, clip, start, dur, self.shows_picture(element)) for clip in self.clips
+                 for element, _, start, dur in [(clip.element, 0, clip.start, clip.dur), *self.connected(clip)]
                  if (match := _SOUND_ID.search(element.findtext("note") or ""))]
         return sorted(found, key=lambda s: s.start)
 

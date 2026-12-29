@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from fractions import Fraction
 
 from ..domain.models import TimelineEdit
 from ..ports.assist import CutRequest
 from .assist_parse import fine_clock
-from .fcp_cut import Delete, Edit, Move, Split
+from .fcp_cut import Delete, Edit, Insert, Move, Split
 from .fcp_timeline import Clip, Timeline
 
 # A time this close to an existing cut means that cut; otherwise a sliver of the clip would stay behind.
@@ -102,13 +102,16 @@ def resolve(timeline: Timeline, requests: Iterable[CutRequest]) -> list[Edit]:
 def as_model(edit: Edit) -> TimelineEdit:
     if isinstance(edit, Split):
         return TimelineEdit(op="split", start_s=float(edit.at), end_s=float(edit.at))
+    assert not isinstance(edit, Insert)      # cards are put on the list by the assistant's hand for sounds
     if isinstance(edit, Move):
         return TimelineEdit(op="move", start_s=float(edit.start), end_s=float(edit.end), to_s=float(edit.to))
     return TimelineEdit(op="delete", start_s=float(edit.start), end_s=float(edit.end), leave_gap=edit.leave_gap)
 
 
-def from_model(edit: TimelineEdit) -> Edit:
-    """The cut itself; :func:`cut` puts the times back on the frames."""
+def from_model(edit: TimelineEdit, card: Callable[[TimelineEdit], Insert]) -> Edit:
+    """The cut itself; :func:`cut` puts the times back on the frames. *card* makes what an insert puts in."""
+    if edit.op == "insert":
+        return card(edit)
     start, end = Fraction(edit.start_s), Fraction(edit.end_s)
     if edit.op == "split":
         return Split(start)

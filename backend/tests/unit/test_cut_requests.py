@@ -48,6 +48,6 @@ def test_times_as_final_cut_shows_them() -> None:
 
 def test_keeps_the_frame_through_the_store() -> None:
     for edit in (Delete(7 * F, 991 * F, True), Move(3 * F, 5 * F, 900 * F), Split(77 * F)):
-        back = from_model(as_model(edit))
+        back = from_model(as_model(edit), lambda edit: pytest.fail("no card"))
         assert type(back) is type(edit) and all(
             abs(getattr(back, n) - getattr(edit, n)) < Fraction(1, 10**6) for n in edit.__dataclass_fields__)

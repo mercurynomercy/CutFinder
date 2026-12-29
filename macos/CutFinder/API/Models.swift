@@ -292,7 +292,7 @@ nonisolated struct TimelineEdit: Codable, Hashable, Sendable {
         var start_s: Double
         var end_s: Double
     }
-    var op: String              // delete | split | move
+    var op: String              // delete | split | move | insert
     var label: String
     var words: String           // what is said or shown there
     var warning: String

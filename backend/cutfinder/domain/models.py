@@ -514,11 +514,14 @@ class CutSide(BaseModel, frozen=True):
 class TimelineEdit(BaseModel, frozen=True):
     """One cut the assistant proposes or has made. Times are timeline seconds before any of the cuts."""
 
-    op: Literal["delete", "split", "move"]
+    op: Literal["delete", "split", "move", "insert"]
     start_s: float
-    end_s: float                     # a split's own start
+    end_s: float                     # a split's own start; how long an insert is after its start
     to_s: float | None = None        # where a move goes
     leave_gap: bool = False
+    sound: str = ""                  # library id of the card to insert
+    name: str = ""                   # and what it is called
+    gain_db: float = 0.0
     label: str = ""                  # what it does, in the user's language
     words: str = ""                  # what is said or shown in it
     warning: str = ""

@@ -53,7 +53,7 @@ from ..ports.effects import EffectUnavailable
 from ..ports.fcp import FcpError, FinalCut
 from ..sounds.library import SoundLibrary
 from .assist_cuts import CutList
-from .assist_sounds import MARK, Question, SoundHand
+from .assist_sounds import MARK, Cards, Question, SoundHand
 from .effects_service import EffectsService, effect_label
 
 logger = logging.getLogger(__name__)
@@ -284,22 +284,33 @@ class AssistService:
         blank = self._blank(work)
         carried = _PICTURED.search(text)
         text = _PICTURED.sub("", text).strip()
-        if is_another(text) and not pictures:
-            return self._another(work, session_id, placed, blank, tmp)
+        card_listed = before is not None and any(e.op == "insert" for e in before.edits)
+        if is_another(text) and not pictures and not card_listed:
+            try:
+                return self._another(work, session_id, placed, blank, tmp)
+            except Cards as cards:
+                raise self._propose(work, text, cards.edits, modified, cards.note) from cards
 
         library = self._effects.library.load()
         rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
         told = f"{text}\n{self._say('assist_with_picture')}" if pictures or carried else text
         described = [row + self._parts_note(e) for row, e in zip(rows, placed)]
-        asked = self._model.understand(told, described, library, self._sounds.names()) if text else Instruction("add")
+        # What is said while a card is on the list is about that card.
+        if card_listed or before is None and not pictures and self._sounds.is_pictured(text):
+            asked = Instruction("sound")
+        else:
+            asked = self._model.understand(told, described, library, self._sounds.names()) if text else Instruction("add")
         if asked.op == "cut" or (before is not None and not asked.op):
             raise self._read_cuts(work, text, modified, before)
         edits = self._store.get_edits(session_id)
-        unsure = asked.op in ("add", "replace", "") or asked.op == "adjust" and not asked.effect and not asked.existing
+        unsure = asked.op in ("add", "replace", "") or not asked.effect and not asked.existing
         if asked.op == "sound" or unsure and not pictures and not carried and before is None and (
-                self._sounds.is_meant(text, {effect_label(e.name, "") for e in library}, edits[-1] if edits else None)):
+                self._sounds.is_meant(text, {effect_label(e.name, "") for e in library}, edits[-1] if edits else None,
+                                      timeline)):
             try:
-                return self._sounds.carry_out(work, text, edits, blank)
+                return self._sounds.carry_out(work, text, edits, blank, before.edits if card_listed and before is not None else [])
+            except Cards as cards:
+                raise self._propose(work, text, cards.edits, modified, cards.note) from cards
             except Question as question:
                 raise self._ask(str(question), text) from question
         span = self._range(timeline, text, asked)
@@ -384,9 +395,12 @@ class AssistService:
             raise
         return self._propose(work, text, [as_model(e) for e in edits], modified)
 
+    def _cut_list(self, timeline: Timeline) -> CutList:
+        return CutList(timeline, self._footage, self._effects.record_of, self._say, self._sounds.card, self._sounds.picture_of)
+
     def _propose(self, work: _Work, text: str, edits: list[TimelineEdit], modified: str, note: str = "") -> _Reply:
         """The list of cuts for the user to confirm."""
-        cuts = CutList(work.timeline, self._footage, self._effects.record_of, self._say)
+        cuts = self._cut_list(work.timeline)
         try:
             summary = cuts.summary(edits, self._label)
         except CannotCut as why:
@@ -402,9 +416,9 @@ class AssistService:
 
     def _cut(self, work: _Work, edits: list[TimelineEdit]) -> AssistEdit:
         tc_start = work.timeline.tc_start
-        cuts = CutList(work.timeline, self._footage, self._effects.record_of, self._say)
+        cuts = self._cut_list(work.timeline)
         try:
-            outcome = cut(work.timeline, [from_model(e) for e in edits], self._effects.record_of)
+            outcome = cut(work.timeline, [from_model(e, self._sounds.card) for e in edits], self._effects.record_of)
         except CannotCut as why:
             raise self._cannot(work.timeline, why) from why
         work.timeline = outcome.timeline
@@ -421,6 +435,7 @@ class AssistService:
                                    "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur)})
         work.again.reverse()
         self._sounds.cut_out(work, outcome.sounds, outcome.new_time)
+        self._sounds.put_in(work, edits)
         work.removed.sort(key=lambda e: e.start_s)
         work.warnings += [self._say("assist_zoom_kept", name=self._label(e)) for e in outcome.kept_zooms]
         rows = [f"{n}. {e.label}" for n, e in enumerate(edits, start=1)]
@@ -609,11 +624,11 @@ class AssistService:
     def _another(self, work: _Work, session_id: int, placed: list[PlacedEffect], blank: AssistEdit, tmp: Path) -> AssistEdit:
         edits = self._store.get_edits(session_id)
         last = next((e for e in reversed(edits) if e.added or e.changed), None)
-        if last is None or last.start_s is None or last.end_s is None:
-            raise _Stop(self._say("assist_no_last"))
-        shown = (last.added or last.changed)[-1]
-        if shown.effect.startswith(MARK):
+        shown = (last.added or last.changed)[-1] if last is not None else None
+        if last is not None and shown is not None and shown.effect.startswith(MARK):
             return self._sounds.another(work, last, shown, blank)
+        if last is None or shown is None or last.start_s is None or last.end_s is None:
+            raise _Stop(self._say("assist_no_last"))
         old = [e for e in placed if e.key == shown.key]
         stacked = self._stacked(old, placed)
         if not old:
