@@ -228,6 +228,10 @@ def _build_router(ctx: Any) -> Any:
     @router.post("/sessions/{session_id}/unused/reasons")
     async def write_reasons(session_id: int) -> dict[str, Any]:
         """Have the missing reasons written; the session runs until that is done."""
+        return await _run(session_id, "write_reasons")
+
+    async def _run(session_id: int, action: str) -> dict[str, Any]:
+        """Queue something about the rough cut that is not a message."""
         store = _store()
         session = store.get_session(session_id)
         if session is None or store.get_latest_plan(session_id) is None:
@@ -237,7 +241,7 @@ def _build_router(ctx: Any) -> Any:
         if ctx.worker_queue is None:
             raise HTTPException(status_code=503, detail="Worker queue not available")
         store.set_session_status(session_id, "running")
-        job_id = await ctx.worker_queue.enqueue_cutplan(session_id, "", action="write_reasons")
+        job_id = await ctx.worker_queue.enqueue_cutplan(session_id, "", action=action)
         return {"job_id": job_id, "session_id": session_id}
 
     @router.put("/sessions/{session_id}/added/{clip_id}")
@@ -248,6 +252,14 @@ def _build_router(ctx: Any) -> Any:
     @router.delete("/sessions/{session_id}/added/{clip_id}")
     def take_out_again(session_id: int, clip_id: int) -> dict[str, Any]:
         return _set_added(session_id, clip_id, False)
+
+    @router.post("/sessions/{session_id}/added/insert")
+    async def insert_added(session_id: int) -> dict[str, Any]:
+        """List where the clips added back go in the session's Final Cut Pro project, for the user to confirm."""
+        target = _store().get_target(session_id)
+        if target is None or not target.project:
+            raise HTTPException(status_code=409, detail="No Final Cut Pro project chosen")
+        return await _run(session_id, "insert_added")
 
     def _set_added(session_id: int, clip_id: int, on: bool) -> dict[str, Any]:
         try:

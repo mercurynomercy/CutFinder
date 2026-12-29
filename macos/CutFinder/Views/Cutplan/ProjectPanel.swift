@@ -216,7 +216,11 @@ extension AppState {
     }
 
     func writeReasons() async {
-        do { try await cut.writeReasons(api) } catch { report(error, String(localized: "没有开始写理由")) }
+        do { try await cut.run(api) { try await self.api.writeReasons($0) } } catch { report(error, String(localized: "没有开始写理由")) }
+    }
+
+    func insertAdded() async {
+        do { try await cut.run(api) { try await self.api.insertAdded($0) } } catch { report(error, String(localized: "没有开始插入")) }
     }
 
     func setAddedBack(_ clip: UnusedClip, _ on: Bool) async {

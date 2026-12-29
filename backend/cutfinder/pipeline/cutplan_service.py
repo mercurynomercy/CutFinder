@@ -26,7 +26,7 @@ from ..cutplan.request_parse import parse_request_fields
 from ..cutplan.unused import original
 from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
-from .assist_service import AssistService, Reply
+from .assist_service import INSERT_ADDED, AssistService, Reply
 from .cut_export import CutExporter, ExportError
 from .effects_service import EffectsService
 from .unused_service import UnusedService
@@ -319,6 +319,11 @@ class CutPlanService:
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return CutDirectorResult("", None)
+
+    def insert_added(self, session_id: int) -> CutDirectorResult:
+        """Offer to put what was added back into the Final Cut Pro project as it is now."""
+        assert self._assist is not None
+        return self._assist_turn(self._assist, session_id, INSERT_ADDED)
 
     def _write_reasons(self, session_id: int, *, later: bool = False) -> None:
         """This takes minutes; a message that comes in meanwhile goes first, and the rest can be asked for later."""

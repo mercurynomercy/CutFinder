@@ -38,7 +38,7 @@ class CutList:
     def label(self, edit: TimelineEdit) -> str:
         at = {"start": self._clock(edit.start_s), "end": self._clock(edit.end_s), "dur": f"{edit.end_s - edit.start_s:.1f}"}
         if edit.op == "insert":
-            return self._say("cut_insert", name=edit.name, **at)
+            return self._say("cut_insert_footage" if edit.path else "cut_insert", name=edit.name, **at)
         if edit.op != "move":
             return self._say(f"cut_{edit.op}{'_gap' if edit.leave_gap else ''}", **at)
         end = float(self._timeline.end)
@@ -54,7 +54,7 @@ class CutList:
                      "insert": [edit.start_s]}.get(edit.op, [])
             halves = [(at, text) for at in joins if (text := self._cut_sentence(Fraction(at)))]
             out.append(edit.model_copy(update={
-                "label": self.label(edit), "words": self._words(edit) if edit.op in ("delete", "move") else "",
+                "label": self.label(edit), "words": self._words(edit) if edit.op in ("delete", "move") else edit.words,
                 "warning": "\n".join(self._say("cut_half", at=self._clock(at), text=text) for at, text in halves),
                 "sides": self._sides(edit)}))
         return out
@@ -87,12 +87,13 @@ class CutList:
         left, right = (edit.to_s or 0, edit.start_s) if edit.op == "move" else (edit.start_s, edit.end_s)
         before = next((c for c in self._timeline.clips if c.start < Fraction(left) <= c.end), None)
         if edit.op == "insert":
-            card = self._picture_of(edit)
+            card = Path(edit.path) if edit.path else self._picture_of(edit)
             if before is None or before.path is None or not before.path.is_file() or card is None:
                 return []
             end = _source(before, Fraction(left))
             return [CutSide(path=str(before.path), start_s=max(end - _SIDE_S, _source(before, before.start)), end_s=end),
-                    CutSide(path=str(card), start_s=0, end_s=edit.end_s - edit.start_s)]
+                    CutSide(path=str(card), start_s=edit.from_s, end_s=edit.from_s + (
+                        min(edit.end_s - edit.start_s, _SIDE_S) if edit.path else edit.end_s - edit.start_s))]
         after = next((c for c in self._timeline.clips if c.start <= Fraction(right) < c.end), None)
         if before is None or after is None or before.path is None or after.path is None:
             return []

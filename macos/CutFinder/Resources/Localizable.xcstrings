@@ -6632,6 +6632,46 @@
           }
         }
       }
+    },
+    "插进当前项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert into the Current Project"
+          }
+        }
+      }
+    },
+    "做成新项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make a New Project"
+          }
+        }
+      }
+    },
+    "没有开始插入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserting did not start"
+          }
+        }
+      }
+    },
+    "插进当前项目：保留你在“%@”里做过的改动，先列出位置给你确认，再存成新版本。做成新项目：按初剪重新生成，不带这些改动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert keeps the changes you made in “%@”: you confirm the places first, then it is saved as a new version. A new project is made from the rough cut again, without those changes."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

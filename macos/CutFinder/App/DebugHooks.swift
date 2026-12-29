@@ -8,7 +8,7 @@ import AppKit
 ///   snapshot:/path.png | snapshot-settings:/path.png | tab:1..8 | select:<clipID> | deselect
 ///   search:<text> | roll:a|b|photo|all | settings | cutsettings | memory:on|off | snapshot-sheet:/path.png
 ///   winsize:<w>x<h> (main window content size, e.g. 1440x900) | cutsession:<id>
-///   cutday:<yyyy-mm-dd> | cutadd:<clip name>
+///   cutday:<yyyy-mm-dd> | cutadd:<clip name> | cutinsert
 ///   cuttrace:<turn> | cutphase:<turn>/<phase id> | cutsessions:on|off
 ///   subvideo:<path> | subout:<dir> | subexport
 ///   covervideo:<path> | covertitle:<main> | coversubtitle:<sub> | covercount:<n> | covergen | coverexport:<dir>
@@ -56,6 +56,7 @@ enum DebugHooks {
         case "cutadd": if let c = app.cut.unused.flatMap(\.clips).first(where: { $0.name == arg }) {
             Task { await app.setAddedBack(c, !c.added) }
         }
+        case "cutinsert": Task { await app.insertAdded() }
         case "cutphase": app.cut.phaseToggles[arg] = true
         case "cutsessions": app.cut.showSessions = arg == "on"
         case "subvideo": app.subtitles.videoPath = arg

@@ -225,11 +225,11 @@ def clean_name(text: str) -> str:
     return "".join(c for c in one_line if c.isprintable()).translate(str.maketrans("/:", "--"))
 
 
-def _frame_range(shot: Shot, media: MediaInfo, seq_frame: Fraction) -> tuple[int, int]:
+def frame_range(in_s: float, out_s: float, media: MediaInfo, seq_frame: Fraction) -> tuple[int, int]:
     """(first source frame, length in sequence frames), inside the media."""
     assert media.rate is not None
-    first = min(max(round(shot.in_s * media.rate), 0), media.frames - 1)
-    last = min(max(round(shot.out_s * media.rate), first), media.frames)
+    first = min(max(round(in_s * media.rate), 0), media.frames - 1)
+    last = min(max(round(out_s * media.rate), first), media.frames)
     length = max(1, round((last - first) / media.rate / seq_frame))
     end = media.frames / media.rate
     if (end - first / media.rate) < seq_frame:  # not one whole frame left: back up
@@ -485,7 +485,7 @@ def build_fcpxml(
         if info.rate is None:
             span = shot.out_s - shot.in_s
             return 0, max(1, round((span if span > 0 else _STILL_DEFAULT_S) * seq_rate))
-        return _frame_range(shot, info, seq_frame)
+        return frame_range(shot.in_s, shot.out_s, info, seq_frame)
 
     def add_clip(parent: ET.Element, shot: Shot, at: Fraction, length: int,
                  lane: str | None = None) -> tuple[ET.Element, Fraction]:

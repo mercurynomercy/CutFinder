@@ -159,11 +159,12 @@ final class CutplanModel {
         await loadUnused(api)
     }
 
-    func writeReasons(_ api: APIClient) async throws {
+    /// Runs something on the engine that is not a message, and follows it.
+    func run(_ api: APIClient, _ start: (Int) async throws -> Void) async throws {
         guard let id = activeID, !busy else { return }
         pollToken += 1
         busy = true
-        do { try await api.writeReasons(id) } catch {
+        do { try await start(id) } catch {
             busy = false
             throw error
         }

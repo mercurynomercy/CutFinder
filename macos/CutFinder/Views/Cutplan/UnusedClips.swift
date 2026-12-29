@@ -16,7 +16,7 @@ struct UnusedClips: View {
                 Text(source).font(Theme.caption).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
                 if day.missing > 0 {
                     Button("补写理由（所有日期）") { Task { await app.writeReasons() } }
-                        .buttonStyle(.ghost).disabled(app.cut.busy)
+                        .buttonStyle(.ghost).disabled(app.cut.busy || app.cut.pending != nil)
                         .help("让模型对照台词逐条写。不改初剪，也不动 Final Cut Pro 项目")
                 }
             }
