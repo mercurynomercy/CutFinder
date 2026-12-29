@@ -51,7 +51,9 @@ from ..ports.assist import AssistModel, FootageLines, Instruction, Look, Picture
 from ..ports.cutplan import CutSessionStore
 from ..ports.effects import EffectUnavailable
 from ..ports.fcp import FcpError, FinalCut
+from ..sounds.library import SoundLibrary
 from .assist_cuts import CutList
+from .assist_sounds import MARK, Question, SoundHand
 from .effects_service import EffectsService, effect_label
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,9 @@ _PICTURED = re.compile(r"\s*\[picture:([\w-]+)\]")
 _ABOUT_WORDS = re.compile(r"字|文案|标题|caption|text|word|letter|title", re.I)
 _KEEP = re.compile(r"[只留]|整个|全部|\b(only|just|keep|whole)\b", re.I)
 _COMMAND = re.compile(r"加|换|去掉|删|移除|add|replace|remove|delete", re.I)
+
+_PUT_BACK = re.compile(r"(?:好的?|嗯|行|都|请|帮我|把?[它他她]们?|[，, ])*(?:重新加|加回|加上|再加|放回)[上来去回一次下都吧了。！ ]*"
+                       r"|(?:yes|please|[, ])*(?:add|put) (?:it|them|that|those) (?:again|back)(?: in)?[.! ]*", re.I)
 
 ASK, ASK_VERSION, ASK_CUTS, ASK_READD, ASK_CHANGE = "assist_ask", "assist_version", "assist_cuts", "assist_readd", "assist_change"
 
@@ -120,18 +125,19 @@ class _Work:
     clips: list[EffectClip] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)     # said before what was changed
-    again: list[dict[str, object]] = field(default_factory=list)  # effects a cut took out, for adding them again
+    again: list[dict[str, object]] = field(default_factory=list)  # effects and sounds a cut took out, for adding them again
 
 
 class AssistService:
     def __init__(self, store: CutSessionStore, fcp: FinalCut, effects: EffectsService, model: AssistModel,
-                 footage: FootageLines, *, ui_language: str = "zh") -> None:
+                 footage: FootageLines, sounds: SoundLibrary, *, ui_language: str = "zh") -> None:
         self._store = store
         self._fcp = fcp
         self._effects = effects
         self._model = model
         self._footage = footage
         self._lang = ui_language
+        self._sounds = SoundHand(sounds, model, footage, self._say)
 
     def _say(self, key: str, **kw: object) -> str:
         return message(key, self._lang, **kw)
@@ -150,7 +156,7 @@ class AssistService:
             return Reply("list" if left else "nothing", answer, pending, left)
         if pending.kind == ASK_READD:
             choice = parse_choice(answer, 0)
-            if self._say("cut_readd") in answer or (choice and choice[0] == "apply"):
+            if _PUT_BACK.fullmatch(answer.strip()) or (choice and choice[0] == "apply"):
                 return Reply("readd", answer, pending)
             return Reply("nothing", answer, pending) if choice else answer
         if pending.kind == ASK_VERSION:
@@ -226,6 +232,7 @@ class AssistService:
         on_step(self._say("fcp_sending"))
         arrived_root = self._fcp.send(document, library, tmp)
         self._effects.mark_exported(work.clips)
+        self._sounds.used({e.key for e in work.added if e.effect.startswith(MARK)})
         arrived, sent = open_project(arrived_root, target.event, name), open_project(document, target.event, name)
         missing = lost(sent, arrived) if arrived is not None and sent is not None else []
         if missing:
@@ -284,9 +291,17 @@ class AssistService:
         rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
         told = f"{text}\n{self._say('assist_with_picture')}" if pictures or carried else text
         described = [row + self._parts_note(e) for row, e in zip(rows, placed)]
-        asked = self._model.understand(told, described, library) if text else Instruction("add")
+        asked = self._model.understand(told, described, library, self._sounds.names()) if text else Instruction("add")
         if asked.op == "cut" or (before is not None and not asked.op):
             raise self._read_cuts(work, text, modified, before)
+        edits = self._store.get_edits(session_id)
+        unsure = asked.op in ("add", "replace", "") or asked.op == "adjust" and not asked.effect and not asked.existing
+        if asked.op == "sound" or unsure and not pictures and not carried and before is None and (
+                self._sounds.is_meant(text, {effect_label(e.name, "") for e in library}, edits[-1] if edits else None)):
+            try:
+                return self._sounds.carry_out(work, text, edits, blank)
+            except Question as question:
+                raise self._ask(str(question), text) from question
         span = self._range(timeline, text, asked)
         if not asked.op:
             raise _Stop(self._say("assist_help"))
@@ -313,7 +328,8 @@ class AssistService:
             if not chosen:
                 raise _Stop(self._say("assist_none_there", start=self._clock(timeline, span[0]), end=self._clock(timeline, span[1])))
         elif asked.op == "adjust" and len({e.key for e in chosen}) != 1:       # "make it…": the one worked on last
-            recent = next((e for edit in reversed(self._store.get_edits(session_id)) for e in edit.changed + edit.added), None)
+            recent = next((e for edit in reversed(self._store.get_edits(session_id)) for e in edit.changed + edit.added
+                           if not e.effect.startswith(MARK)), None)
             chosen = [e for e in chosen or placed if recent is not None and e.key == recent.key] or chosen
         if not chosen:
             raise self._ask(self._say("assist_ask_range"), text)
@@ -403,8 +419,9 @@ class AssistService:
                 work.again.append({"effect": effect.record.effect, "text": effect.record.text, "label": self._label(effect),
                                    "tweak": {**effect.record.tweak.model_dump(), "without": without},
                                    "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur)})
-        work.removed.sort(key=lambda e: e.start_s)
         work.again.reverse()
+        self._sounds.cut_out(work, outcome.sounds, outcome.new_time)
+        work.removed.sort(key=lambda e: e.start_s)
         work.warnings += [self._say("assist_zoom_kept", name=self._label(e)) for e in outcome.kept_zooms]
         rows = [f"{n}. {e.label}" for n, e in enumerate(edits, start=1)]
         work.notes += [self._say("cut_done", list="\n".join(rows)), *cuts.side_effects(outcome)]
@@ -436,10 +453,10 @@ class AssistService:
             return True
 
         for old in pending.resume_state["effects"]:
-            if not again(old):
+            if "sound" in old and not self._sounds.put_back(work, old) or "sound" not in old and not again(old):
                 failed.append(old)
         if back:                             # there may be room next to one of the same stack that came back after it
-            failed = [old for old in failed if not again(old)]
+            failed = [old for old in failed if "sound" in old or not again(old)]
         names = [str(old["label"]) for old in failed]
         if not work.added:
             raise _Stop(self._say("cut_readd_none", list="、".join(names)))
@@ -595,6 +612,8 @@ class AssistService:
         if last is None or last.start_s is None or last.end_s is None:
             raise _Stop(self._say("assist_no_last"))
         shown = (last.added or last.changed)[-1]
+        if shown.effect.startswith(MARK):
+            return self._sounds.another(work, last, shown, blank)
         old = [e for e in placed if e.key == shown.key]
         stacked = self._stacked(old, placed)
         if not old:

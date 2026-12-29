@@ -331,6 +331,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
             ),
             CatalogFootageLines(repository, _make_transcriber(None, segment=False),
                                 SileroSpeechDetector(threshold=prefs.vad_threshold)),
+            sounds.library,
             ui_language=prefs.ui_language,
         ),
     )

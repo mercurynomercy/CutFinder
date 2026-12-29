@@ -21,6 +21,9 @@ from ..domain.models import EffectTweak
 
 # What CutFinder writes on its overlays and sounds; Final Cut Pro shows it as the clip's notes.
 NOTE = "CutFinder 特效 "
+# ... and on the sounds of the user's own library.
+SOUND_NOTE = "CutFinder 音效 "
+_SOUND_ID = re.compile(re.escape(SOUND_NOTE) + r"([0-9a-f]{12})\b")
 _NOTE_KEY = re.compile(re.escape(NOTE) + r"([0-9a-f]{16})(?:-([a-z]+))?\b")
 # Effects from before the note existed are found by where CutFinder keeps its overlays.
 _OVERLAY = re.compile(r"/effects/[^/]+/overlays/([0-9a-f]{16})(?:-([a-z]+))?\.mov$")
@@ -86,6 +89,26 @@ class PlacedEffect:
     @property
     def end(self) -> Fraction:
         return self.start + self.dur
+
+
+@dataclass(frozen=True, eq=False)
+class PlacedSound:
+    """A sound of the user's library found on the timeline."""
+
+    id: str
+    element: ET.Element
+    clip: Clip                       # what it hangs on
+    start: Fraction
+    dur: Fraction
+
+    @property
+    def end(self) -> Fraction:
+        return self.start + self.dur
+
+    @property
+    def gain_db(self) -> float:
+        volume = self.element.find("adjust-volume")
+        return float((volume.get("amount") or "0").removesuffix("dB")) if volume is not None else 0.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -235,6 +258,13 @@ class Timeline:
             return noted[1] == key
         path = str(media_path(self.asset(element)))
         return _FCP_SOUNDS in path and (record.sounds is None or Path(path).stem in record.sounds)
+
+    def sounds(self) -> list[PlacedSound]:
+        """Every sound of the user's library on the timeline, in order."""
+        found = [PlacedSound(match[1], element, clip, start, dur) for clip in self.clips
+                 for element, _, start, dur in self.connected(clip)
+                 if (match := _SOUND_ID.search(element.findtext("note") or ""))]
+        return sorted(found, key=lambda s: s.start)
 
     # ── where an effect may go ───────────────────────────────────
 

@@ -206,7 +206,8 @@ def parse_audio_probe(data: Mapping[str, Any]) -> AudioInfo:
 # ── MediaInfo + CutPlan → XML ────────────────────────────────────
 
 
-def _time(value: Fraction) -> str:
+def fcp_time(value: Fraction) -> str:
+    """Seconds the way FCPXML writes them."""
     if value == 0:
         return "0s"
     if value.denominator == 1:
@@ -275,7 +276,7 @@ class Resources:
             if rate is None:
                 attrs["name"] = "FFVideoFormatRateUndefined"
             else:
-                attrs["frameDuration"] = _time(1 / rate)
+                attrs["frameDuration"] = fcp_time(1 / rate)
             if color:
                 attrs["colorSpace"] = color
             ET.SubElement(self.element, "format", attrs)
@@ -287,8 +288,8 @@ class Resources:
             self._assets[path] = self._new_id()
             attrs = {
                 "id": self._assets[path], "name": clean_name(Path(path).stem),
-                "start": _time(info.start),
-                "duration": _time(info.frames / info.rate) if info.rate else "0s",
+                "start": fcp_time(info.start),
+                "duration": fcp_time(info.frames / info.rate) if info.rate else "0s",
                 "hasVideo": "1", "format": fmt, "videoSources": "1",
             }
             if info.audio_channels:
@@ -303,7 +304,7 @@ class Resources:
             self._assets[path] = self._new_id()
             asset = ET.SubElement(self.element, "asset", {
                 "id": self._assets[path], "name": clean_name(Path(path).stem), "start": "0s",
-                "duration": _time(info.duration), "hasAudio": "1", "audioSources": "1",
+                "duration": fcp_time(info.duration), "hasAudio": "1", "audioSources": "1",
                 "audioChannels": str(info.channels), "audioRate": str(info.rate),
             })
             ET.SubElement(asset, "media-rep", kind="original-media", src=Path(path).as_uri())
@@ -352,8 +353,8 @@ def connect_effect(
         ref = resources.asset_id(path, media[path])
         fmt = next(a.get("format", "") for a in resources.element.iterfind("asset") if a.get("id") == ref)
         overlay = ET.Element("asset-clip", {
-            "ref": ref, "name": clean_name(name or Path(path).stem), "lane": str(lane + number), "offset": _time(at),
-            "format": fmt, "start": _time(info.start), "duration": _time(count * frame),
+            "ref": ref, "name": clean_name(name or Path(path).stem), "lane": str(lane + number), "offset": fcp_time(at),
+            "format": fmt, "start": fcp_time(info.start), "duration": fcp_time(count * frame),
             "tcFormat": "DF" if info.drop_frame else "NDF",
         })
         ET.SubElement(overlay, "note").text = NOTE + Path(path).stem
@@ -371,8 +372,8 @@ def connect_effect(
             continue
         clip = ET.Element("asset-clip", {
             "ref": resources.sound_id(path, sound), "name": clean_name(Path(path).stem), "lane": str(sound_lane - number),
-            "offset": _time(sound_at), "start": "0s",
-            "duration": _time(sound_frames * frame), "audioRole": "effects",
+            "offset": fcp_time(sound_at), "start": "0s",
+            "duration": fcp_time(sound_frames * frame), "audioRole": "effects",
         })
         ET.SubElement(clip, "note").text = note
         ET.SubElement(clip, "adjust-volume", amount=f"{gain:g}dB")
@@ -411,7 +412,7 @@ def add_zoom(host: ET.Element, moves: Sequence[tuple[Fraction, float, float, flo
         for time, scale, x, y in moves:
             value = f"{x * fitted:.4f} {y * fitted:.4f}" if name == "position" else f"{scale:g} {scale:g}"
             # In the clip's own (source) time, like its markers.
-            ET.SubElement(animation, "keyframe", time=_time(time), value=value, interp="linear", curve="linear")
+            ET.SubElement(animation, "keyframe", time=fcp_time(time), value=value, interp="linear", curve="linear")
         animation[:] = sorted(animation, key=lambda k: seconds(k.get("time")))
 
 
@@ -466,17 +467,17 @@ def build_fcpxml(
         """Append one shot to *parent* at *at* (parent time) → (element, source start)."""
         path = shot.clip_path or ""
         info = media[path]
-        attrs = {"ref": resources.asset_id(path, info), "name": clean_name(Path(path).stem), "offset": _time(at)}
+        attrs = {"ref": resources.asset_id(path, info), "name": clean_name(Path(path).stem), "offset": fcp_time(at)}
         if lane:
             attrs["lane"] = lane
         if info.rate is None:
-            attrs |= {"start": "0s", "duration": _time(length * seq_frame)}
+            attrs |= {"start": "0s", "duration": fcp_time(length * seq_frame)}
             return ET.SubElement(parent, "video", attrs), Fraction(0)
         start = info.start + frames(shot)[0] / info.rate
         # Without its own ``format`` the clip inherits the sequence's, and
         # FCP then rejects e.g. tcFormat="DF" inside a 50p project.
         attrs |= {"format": resources.formats[(info.width, info.height, info.rate, info.color_space)],
-                  "start": _time(start), "duration": _time(length * seq_frame),
+                  "start": fcp_time(start), "duration": fcp_time(length * seq_frame),
                   "tcFormat": "DF" if info.drop_frame else "NDF"}
         element = ET.SubElement(parent, "asset-clip", attrs)
         if info.rate != seq_rate:
@@ -531,8 +532,8 @@ def build_fcpxml(
             chapter = shot.chapter
             # Marker time is in the clip's own (source) timeline.
             rate = media[shot.clip_path or ""].rate
-            ET.SubElement(element, "chapter-marker", start=_time(start),
-                          duration=_time(1 / rate if rate else seq_frame), value=clean_name(shot.chapter))
+            ET.SubElement(element, "chapter-marker", start=fcp_time(start),
+                          duration=fcp_time(1 / rate if rate else seq_frame), value=clean_name(shot.chapter))
         offset += length * seq_frame
 
     moves: dict[int, list[tuple[Fraction, float, float, float]]] = {}  # shot index → keyframes
@@ -548,7 +549,7 @@ def build_fcpxml(
         info = media[plan.shots[index].clip_path or ""]
         add_zoom(storyline[index][0], keyframes, fitted_height((info.width, info.height), (seq_width, seq_height)))
 
-    sequence.set("duration", _time(offset))
+    sequence.set("duration", fcp_time(offset))
     ET.indent(root)
     body = ET.tostring(root, encoding="unicode")
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n{body}\n'
