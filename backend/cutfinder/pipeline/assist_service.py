@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 from ..adapters.ffmpeg_probe import FfmpegProbe
 from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
@@ -25,6 +26,7 @@ from ..cutplan.cut_requests import Unclear, as_model, clip_rows, from_model, res
 from ..cutplan.fcp_cut import CannotCut, cut
 from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, drop_layers, lost, next_version, redraw_effect, remove_effect
 from ..cutplan.fcp_timeline import (
+    TAKEN,
     Piece,
     PlacedEffect,
     ProjectInfo,
@@ -70,7 +72,11 @@ ASK, ASK_VERSION, ASK_CUTS, ASK_READD, ASK_CHANGE = "assist_ask", "assist_versio
 
 
 class _Stop(Exception):
-    """Nothing was changed; the text tells the user why."""
+    """Nothing was changed; the text tells the user why. *why* is the bare reason, for when other things were done."""
+
+    def __init__(self, text: str, why: str = "") -> None:
+        super().__init__(text)
+        self.why = why
 
 
 class _Reply(Exception):
@@ -297,8 +303,7 @@ class AssistService:
             if span is None:
                 raise self._ask("\n".join([*work.notes, self._say("assist_ask_range")]), text)
             start, end = span
-            wanted = self._wanted(library, asked.effect)
-            self._add(work, start, end, wanted, set(), asked.text, asked.count, tmp, EffectTweak(colour=asked.colour))
+            self._put(work, start, end, self._wanted(library, asked), set(), asked.text, asked.count, tmp, EffectTweak(colour=asked.colour))
             return blank.model_copy(update={"start_s": float(start), "end_s": float(end)})
 
         chosen = [placed[i] for i in asked.existing]
@@ -323,22 +328,26 @@ class AssistService:
         if len({e.key for e in chosen}) > 1:
             listed = "\n".join(f"- {rows[placed.index(e)]}" for e in chosen)
             raise self._ask(self._say("assist_ask_which", n=len(chosen), list=listed), text)
-        old, wanted = chosen[0], self._wanted(library, asked.effect)
-        if asked.op == "adjust" or (asked.effect and asked.effect == old.record.effect):
+        old = chosen[0]
+        if asked.op == "adjust" or (asked.effect and asked.effect == old.record.effect and not asked.also):
             # A picture of the project itself shows the effect that is there: never swap one for itself.
             return self._adjust(work, asked, text, [e for e in placed if e.key == old.key], blank, tmp)
+        wanted = self._wanted(library, asked)
         start = max(old.start - Fraction(_AROUND_S), Fraction(0))
         end = min(max(e.end for e in chosen) + Fraction(_AROUND_S), timeline.end)
         self._remove(work, chosen, placed)
-        self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp, EffectTweak(colour=asked.colour))
+        self._put(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp,
+                  EffectTweak(colour=asked.colour), self._stacked(chosen, placed))
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": [old.record.effect]})
 
-    def _wanted(self, library: list[EffectDef], effect_id: str) -> EffectDef | None:
-        """The effect asked for by name. A single part is only ever used that way, so its switch counts here."""
-        effect = next((e for e in library if e.id == effect_id), None)
-        if effect is not None and TEMPLATES[effect.template].of and effect.id in self._effects.library.disabled():
-            raise _Stop(self._say("assist_switched_off", name=effect.name))
-        return effect
+    def _wanted(self, library: list[EffectDef], asked: Instruction) -> list[EffectDef]:
+        """The effects asked for by name. A single part is only ever used that way, so its switch counts here."""
+        known, off = {e.id: e for e in library}, self._effects.library.disabled()
+        out = [known[i] for i in dict.fromkeys([asked.effect, *asked.also]) if i in known]
+        for effect in out:
+            if TEMPLATES[effect.template].of and effect.id in off:
+                raise _Stop(self._say("assist_switched_off", name=effect.name))
+        return out
 
     @staticmethod
     def _blank(work: _Work) -> AssistEdit:
@@ -404,20 +413,37 @@ class AssistService:
     def _add_again(self, work: _Work, pending: PendingClarification, tmp: Path) -> AssistEdit:
         """Put back the effects a cut took out, near where they were."""
         library = {e.id: e for e in self._effects.library.load()}
-        failed = []
-        for old in pending.resume_state["effects"]:
-            at = Fraction(old["start_s"])
-            start = max(at - Fraction(_AROUND_S), Fraction(0))
-            end = min(at + Fraction(old["dur_s"]) + Fraction(_AROUND_S), work.timeline.end)
+        back: list[tuple[dict[str, Any], EditedEffect]] = []       # what is there again, and as what
+        failed: list[dict[str, Any]] = []
+
+        def again(old: dict[str, Any]) -> bool:
+            at, dur = Fraction(old["start_s"]), Fraction(old["dur_s"])
+            beside = next((new for other, new in back if at < Fraction(other["start_s"]) + Fraction(other["dur_s"])
+                           and at + dur > Fraction(other["start_s"])), None)
+            silent = not old["text"]
             try:
-                self._add(work, start, end, library[old["effect"]], set(), old["text"], 1, tmp,
-                          EffectTweak(**old.get("tweak", {})))
+                effect, tweak = library[old["effect"]], EffectTweak(**old.get("tweak", {}))
+                if beside is not None:
+                    self._add_beside(work, beside, effect, old["text"], tmp, tweak, silent=silent)
+                else:
+                    self._add(work, max(at - Fraction(_AROUND_S), Fraction(0)),
+                              min(at + dur + Fraction(_AROUND_S), work.timeline.end), effect, set(), old["text"], 1, tmp,
+                              tweak, silent=silent)
             except (_Stop, KeyError) as why:
                 logger.info("%s was not added again: %s", old["effect"], why)
-                failed.append(old["label"])
+                return False
+            back.append((old, work.added[-1]))
+            return True
+
+        for old in pending.resume_state["effects"]:
+            if not again(old):
+                failed.append(old)
+        if back:                             # there may be room next to one of the same stack that came back after it
+            failed = [old for old in failed if not again(old)]
+        names = [str(old["label"]) for old in failed]
         if not work.added:
-            raise _Stop(self._say("cut_readd_none", list="、".join(failed)))
-        work.warnings += [self._say("cut_readd_failed", name=name) for name in failed]
+            raise _Stop(self._say("cut_readd_none", list="、".join(names)))
+        work.warnings += [self._say("cut_readd_failed", name=name) for name in names]
         last = work.added[-1]
         begin = last.start_s - float(work.timeline.tc_start)
         return self._blank(work).model_copy(update={"start_s": begin, "end_s": begin + last.dur_s})
@@ -570,6 +596,7 @@ class AssistService:
             raise _Stop(self._say("assist_no_last"))
         shown = (last.added or last.changed)[-1]
         old = [e for e in placed if e.key == shown.key]
+        stacked = self._stacked(old, placed)
         if not old:
             raise _Stop(self._say("assist_last_gone", project=work.target.project))
         self._remove(work, old, placed)
@@ -581,7 +608,7 @@ class AssistService:
         else:
             start, end = min(Fraction(last.start_s), start), max(Fraction(last.end_s), end)
         end = min(end, work.timeline.end)
-        self._add(work, start, end, None, set(rejected), "", 1, tmp)
+        self._add(work, start, end, None, set(rejected), "", 1, tmp, stacked=stacked)
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": rejected})
 
     def _range(self, timeline: Timeline, text: str, asked: Instruction) -> tuple[Fraction, Fraction] | None:
@@ -627,17 +654,100 @@ class AssistService:
 
     # ── putting in ───────────────────────────────────────────────
 
+    @staticmethod
+    def _stacked(chosen: list[PlacedEffect], placed: list[PlacedEffect]) -> bool:
+        """Whether other effects are there at the same time as the *chosen* one."""
+        keys = {e.key for e in chosen}
+        return any(p.key not in keys and p.start < c.end and p.end > c.start for c in chosen for p in placed)
+
+    def _put(self, work: _Work, start: Fraction, end: Fraction, wanted: list[EffectDef], avoid: set[str], caption: str,
+             count: int, tmp: Path, tweak: EffectTweak, stacked: bool = False) -> None:
+        """Add what was named, several on top of each other, or whatever suits the place when nothing was."""
+        if len(wanted) < 2:
+            self._add(work, start, end, wanted[0] if wanted else None, avoid, caption, count, tmp, tweak, stacked=stacked)
+            return
+        # One caption for all of them: that of the effect which is nothing without it, and that one goes on top.
+        wanted = sorted(wanted, key=lambda e: TEMPLATES[e.template].needs_caption)
+        speaker = next((e for e in wanted if TEMPLATES[e.template].needs_caption),
+                       next((e for e in wanted if TEMPLATES[e.template].captioned), None))
+        failed = []
+        coloured = [e for e in wanted if TEMPLATES[e.template].recolour] or wanted
+        for effect in wanted:
+            look = tweak if effect in coloured else EffectTweak()
+            text, silent = caption if effect is speaker else "", effect is not speaker
+            try:
+                if work.added:
+                    self._add_beside(work, work.added[0], effect, text, tmp, look, silent=silent)
+                else:
+                    self._add(work, start, end, effect, avoid, text, 1, tmp, look, silent=silent)
+            except _Stop as why:
+                failed.append(self._say("assist_left_out", name=effect_label(effect.name, ""),
+                                        why=why.why or self._say("why_not_here")))
+        if not work.added:
+            raise _Stop(self._say("assist_none_added", list="\n".join(failed)))
+        work.warnings += failed
+
+    def _add_beside(self, work: _Work, there: EditedEffect, effect: EffectDef, caption: str, tmp: Path,
+                    tweak: EffectTweak = EffectTweak(), silent: bool = False) -> None:
+        """Put *effect* where the one *there* is: starting with it, or ending with it near the end of a clip."""
+        begin = Fraction(there.start_s) - work.timeline.tc_start
+        finish, room = begin + Fraction(there.dur_s), Fraction(TEMPLATES[effect.template].dur_s) + Fraction(1, 10)
+        try:
+            self._add(work, begin, begin + room, effect, set(), caption, 1, tmp, tweak, silent=silent)
+        except _Stop as why:
+            try:
+                self._add(work, max(finish - room, Fraction(0)), finish, effect, set(), caption, 1, tmp, tweak, silent=silent)
+            except _Stop as also:
+                # That it was tried and does not work there says more than that there was no room.
+                raise (also if also.why.startswith(self._say("why_not_here")) else why) from None
+
+    def _clash(self, there: PlacedEffect, wanted: EffectDef | None, caption: str, library: list[EffectDef]) -> str:
+        """Why *wanted*, or any effect at all, can't be shown together with the one *there*; ``""`` when it can."""
+        known = next((TEMPLATES[e.template] for e in library if e.id == there.record.effect), None)
+        if known is None:
+            return self._say("why_taken")
+        new = TEMPLATES[wanted.template] if wanted else None
+        if wanted and new and (wanted.id == there.record.effect or new.of == known.id or known.of == new.id):
+            return self._say("why_same", name=there.record.name)
+        if known.alone or (wanted and new and new.alone):
+            return self._say("why_alone", name=there.record.name if known.alone or not wanted else effect_label(wanted.name, ""))
+        if new and self._has_words(there) and (new.needs_caption or caption and new.captioned):
+            return self._say("why_words", name=there.record.name)
+        return ""
+
+    @staticmethod
+    def _has_words(effect: PlacedEffect) -> bool:
+        return bool(effect.record.text) and any(layer in ("", WORDS) for layer, _ in effect.layers)
+
     def _add(self, work: _Work, start: Fraction, end: Fraction, wanted: EffectDef | None, avoid: set[str],
-             caption: str, count: int, tmp: Path, tweak: EffectTweak = EffectTweak()) -> None:
+             caption: str, count: int, tmp: Path, tweak: EffectTweak = EffectTweak(), *, stacked: bool = False,
+             silent: bool = False, clear: bool = False) -> None:
+        """Put *count* effects between two moments, or raise :class:`_Stop`.
+
+        One that was named, or that takes the place of one in a stack (*stacked*), may go on top of what is there,
+        unless it has to be *clear* of it. *silent* leaves its caption out.
+        """
+        if wanted and not (stacked or clear) and end - start > _MIN_RANGE_S:       # a range, not a moment: rather beside it
+            try:
+                self._add(work, start, end, wanted, avoid, caption, count, tmp, tweak, silent=silent, clear=True)
+                return
+            except _Stop:
+                pass
         timeline = work.timeline
         span = {"start": self._clock(timeline, start), "end": self._clock(timeline, end)}
         library = self._effects.library.load()
         off = self._effects.unwanted(library)
         choice = [wanted] if wanted else [e for e in library if e.id not in off | avoid]
+        if stacked and not wanted:
+            there = {e.record.effect for e in timeline.effects(self._effects.record_of) if e.start < end and e.end > start}
+            choice = [e for e in choice if e.id not in there and not TEMPLATES[e.template].alone]
         for number in range(count):
             effects = timeline.effects(self._effects.record_of)
-            pieces, problems = timeline.pieces(start, end, effects)
-            long_enough = [p for p in pieces if p.dur >= Fraction(_SHORTEST_S)]
+            clashes = {e.key: self._clash(e, wanted, caption, library) if (wanted or stacked) and not clear else self._say("why_taken")
+                       for e in effects}
+            pieces, problems = timeline.pieces(start, end, effects, [e for e in effects if clashes[e.key]])
+            shortest = TEMPLATES[wanted.template].dur_s if wanted else _SHORTEST_S
+            long_enough = [p for p in pieces if p.dur >= Fraction(shortest)]
             usable = [p for p in long_enough if p.clip.path is not None and p.clip.path.is_file()]
             if not usable:
                 if number:
@@ -645,18 +755,22 @@ class AssistService:
                     return
                 offline = sorted({p.clip.path.name for p in long_enough if p.clip.path is not None})
                 why = [self._say("why_offline", names="、".join(offline))] if offline else [
-                    self._say(f"why_{p}") for p in sorted(problems)] or [self._say("why_short")]
-                raise _Stop(self._say("assist_no_place", why="；".join(why), **span))
+                    *(self._say(f"why_{p}") for p in sorted(problems - {TAKEN})),
+                    *dict.fromkeys(clashes[e.key] for e in effects if TAKEN in problems and clashes[e.key]
+                                   and e.start < end and e.end > start)] or [self._say("why_short")]
+                raise _Stop(self._say("assist_no_place", why="；".join(why), **span), "；".join(why))
             if not number:
                 work.on_step(self._say("assist_looking", **span))
             allowed = {id(p): [e for e in choice if self._suits(timeline, p, e, effects)] for p in usable}
-            if not self._add_one(work, usable, allowed, wanted, caption, tmp, effects, tweak):
+            if not self._add_one(work, usable, allowed, wanted, caption, tmp, effects, tweak, silent):
                 if number:
                     work.warnings.append(self._say("assist_fewer", n=number))
                     return
                 if wanted is None:
                     raise _Stop(self._say("assist_none_left", **span))
-                raise _Stop(self._say("assist_no_fit", name=effect_label(wanted.name, ""), needs=self._needs(wanted), **span))
+                needs = self._needs(wanted)
+                raise _Stop(self._say("assist_no_fit", name=effect_label(wanted.name, ""), needs=needs, **span),
+                            f"{self._say('why_not_here')}。{needs}".rstrip("。. ") if needs else "")
 
     def _suits(self, timeline: Timeline, piece: Piece, effect: EffectDef, effects: list[PlacedEffect]) -> bool:
         template = TEMPLATES[effect.template]
@@ -674,7 +788,7 @@ class AssistService:
         return self._say("assist_needs", needs="、".join(self._say(f"need_{n}") for n in needs)) if needs else ""
 
     def _add_one(self, work: _Work, pieces: list[Piece], allowed: dict[int, list[EffectDef]], wanted: EffectDef | None,
-                 caption: str, tmp: Path, effects: list[PlacedEffect], tweak: EffectTweak) -> bool:
+                 caption: str, tmp: Path, effects: list[PlacedEffect], tweak: EffectTweak, silent: bool) -> bool:
         """Put the best effect that can be made on one of *pieces*; ``False`` when none can."""
         choice = [e for e in {e.id: e for es in allowed.values() for e in es}.values()]
         if not choice:
@@ -693,6 +807,10 @@ class AssistService:
             first = spot.piece.source_s
             beat = _beat(spot, quote, template.anchor)
             at_s = min(max(beat, first), first + float(spot.piece.dur) - template.dur_s)
+            at = float(spot.piece.start) + at_s - first
+            if silent or not (caption or template.needs_caption) and any(
+                    self._has_words(e) and e.start < at + template.dur_s and e.end > at for e in effects):
+                text = ""                # one line of words at a time
             try:
                 if tweak.colour and not template.recolour:
                     tweak = tweak.model_copy(update={"colour": ""})

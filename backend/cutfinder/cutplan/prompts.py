@@ -557,11 +557,11 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "assist_making": ("正在制作特效：{name}…", "Making the effect: {name}…"),
     "assist_help": (
         "现在我能加、换、去掉特效，也能按时间或第几段来删、剪短、切开、挪动画面；按内容找地方剪、换素材、改字幕和调色还不行，项目没有改动。\n"
-        "可以这样说：“1:30–1:46 加个特效”“换一个”“去掉 2:10 特效的花字”“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”“把第 5 段挪到最前面”。"
+        "可以这样说：“1:30–1:46 加个特效”“换一个”“1:30 加星星和乌云”“去掉 2:10 特效的花字”“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”“把第 5 段挪到最前面”。"
         "想从头再剪，就说“重新生成粗剪”加上你的要求。",
         "For now I can add, replace and remove effects, leave out parts of them, and delete, shorten, split or move footage by time or clip number. "
         "I can't yet find what to cut by content, swap footage, or change captions and colour. Nothing was changed.\n"
-        "Try “add an effect at 1:30–1:46”, “another one”, “remove the caption of the effect at 2:10”, “delete 2:10 to 2:15”, “take 2 seconds off the end of clip 3” or "
+        "Try “add an effect at 1:30–1:46”, “another one”, “add stars and rain at 1:30”, “remove the caption of the effect at 2:10”, “delete 2:10 to 2:15”, “take 2 seconds off the end of clip 3” or "
         "“move clip 5 to the beginning”. "
         "To start over, say “regenerate the rough cut” and what you want."),
     "remembered": ("记住了：{text}\n可以在“记忆”里查看、修改或删除。", "Remembered: {text}\nSee, change or delete it under Memory."),
@@ -583,8 +583,8 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "Pictures can only be used to find an effect for a Final Cut Pro project; a rough cut does not use them, so nothing was "
         "done. Choose a project on the right, or send the message without the picture."),
     "assist_ask_range": ("想改哪一段？请告诉我时间，比如 1:30–1:46。", "Which part? Tell me the time, for example 1:30–1:46."),
-    "assist_ask_which": ("这里有 {n} 个特效：\n{list}\n要改哪一个？告诉我它的时间就行。",
-                         "There are {n} effects here:\n{list}\nWhich one do you mean? Its time is enough."),
+    "assist_ask_which": ("这里有 {n} 个特效：\n{list}\n要改哪一个？告诉我它的时间或名字就行。",
+                         "There are {n} effects here:\n{list}\nWhich one do you mean? Its time or name is enough."),
     "assist_ask_version": ("“{newer}”在上次修改之后又改过。这次要在哪个版本上改？",
                            "“{newer}” was changed after the assistant's last version. Which version should I work on?"),
     "assist_gone": ("事件“{event}”里找不到项目“{project}”。请在右边重新选择项目。",
@@ -607,6 +607,8 @@ _MESSAGES: dict[str, tuple[str, str]] = {
                          "Name one, or choose another part."),
     "assist_added": ("加了：{list}", "Added: {list}"),
     "assist_removed": ("去掉了：{list}", "Removed: {list}"),
+    "assist_left_out": ("没加上“{name}”：{why}。", "“{name}” was not added: {why}."),
+    "assist_none_added": ("都没加上，项目没有改动。\n{list}", "None of them was added; nothing was changed.\n{list}"),
     "assist_fewer": ("只放得下 {n} 个。", "Only {n} fitted."),
     "assist_done": ("新版本：“{project}”（事件“{event}”），双击它打开。原来的“{old}”没有动。",
                     "New version: “{project}” in the event “{event}”. Double-click it to open. “{old}” is unchanged."),
@@ -691,6 +693,12 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "why_no_video": ("这里是照片、空隙或停用的片段", "it is a still, a gap or a disabled clip"),
     "why_hidden": ("主画面被上面的片段盖住了", "another clip covers the main picture"),
     "why_taken": ("已经有特效了，想换就说“换掉它”", "it already has an effect; say “replace it” to swap it"),
+    "why_same": ("那里已经有“{name}”了", "“{name}” is already there"),
+    "why_alone": ("“{name}”会移动画面或把人放大，和别的特效叠在一起会对不准脸",
+                  "“{name}” moves the picture or enlarges the person, so another effect at the same time would miss the face"),
+    "why_words": ("“{name}”已经有花字，两行字会叠在一起；可以先去掉它的花字",
+                  "“{name}” already has a caption and the words would overlap; take that caption out first"),
+    "why_not_here": ("这里做不出来", "it does not work here"),
     "why_transition": ("这里是转场", "there is a transition"),
     "why_short": ("露出来的画面太短", "too little of the picture is visible"),
     "why_offline": ("素材文件不在：{names}", "the footage is offline: {names}"),

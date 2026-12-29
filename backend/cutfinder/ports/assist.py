@@ -18,6 +18,7 @@ class Instruction:
     end_s: float | None = None
     existing: list[int] = field(default_factory=list)  # which of the effects listed to the model are meant
     effect: str = ""                 # library id of the effect to use, when one was named
+    also: list[str] = field(default_factory=list)      # more of them, wanted at the same place
     text: str = ""                   # the caption the user wants
     count: int = 1
     colour: str = ""                 # "#RRGGBB" the caption should have

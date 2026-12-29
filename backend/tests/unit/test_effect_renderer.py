@@ -117,6 +117,7 @@ def test_every_template_renders(template: str, clip: Path, tmp_path: Path) -> No
     assert info["pix_fmt"].startswith("yuva444")
     assert int(info["nb_read_frames"]) == round(TEMPLATES[template].dur_s * 10)
     assert result.preview.is_file() and result.poster.is_file()
+    assert not result.keys or TEMPLATES[template].alone  # nothing else fits on a picture that moves
     if result.keys:      # the picture starts and ends where it was
         assert result.keys[0] == (0.0, 1.0, 0.0, 0.0) and result.keys[-1][1:] == (1.0, 0.0, 0.0)
     assert clip.read_bytes() == before

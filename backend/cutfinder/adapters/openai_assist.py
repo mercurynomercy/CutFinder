@@ -30,6 +30,7 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或
 - existing：指的是下面哪几个已有特效（编号列表）；没有特指就填 []
 - effect：点名要用的新特效的 id；只说加花字、加一行字，没提“特效”，就是 "caption-pop"；“加个特效，花字写……”不算点名；没点名就填 ""。
   注明“……的单件”的只是那个特效里的一样东西，只要这一样时才选它，说整个特效就选整个
+- also：同一处还一起要的其他新特效的 id；“加星星和乌云”就是 effect 写第一个，这里写其余的；只要一个就填 []
 - text：指定的花字；没指定就填 ""
 - colour：说到花字或特效的颜色时，写成 "#RRGGBB"（粉色 "#FF8AC4"、红色 "#FF3E3E"、白色 "#FFFFFF"、黄色 "#FFE228"、蓝色 "#46BEFF"…）；没说就填 ""
 - leave_out：adjust 时要去掉的部分，照抄已有特效后面【】里的名字；说“只要 X”就写其他的部分，但没提到花字就不要写花字；没有就填 []
@@ -43,7 +44,7 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或
 特效库：
 {effects}
 
-只输出 JSON：{{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","colour":"","leave_out":[],"behind":false,"other":[],"count":1}}
+只输出 JSON：{{"op":"add","start":90,"end":106,"existing":[],"effect":"","also":[],"text":"","colour":"","leave_out":[],"behind":false,"other":[],"count":1}}
 
 用户说：{text}"""
 
@@ -62,6 +63,8 @@ JSON object, a single one even when it names several places.
 - existing: the numbers of the effects below that are meant; [] when none in particular
 - effect: the id of the new effect asked for by name; just a caption or some words, without asking for an effect, is "caption-pop"; "an effect with the caption …" names none; else "".
   One marked “……的单件” is a single part of that effect: only for when just that part is asked for
+- also: ids of the other new effects wanted at the same place; for "add stars and rain" effect is the first and the rest
+  goes here; [] when it is only one
 - text: the caption asked for, else ""
 - colour: when a colour is asked for, as "#RRGGBB" (pink "#FF8AC4", red "#FF3E3E", white "#FFFFFF", yellow "#FFE228", blue "#46BEFF"…); else ""
 - leave_out: for adjust, the parts that should go, copied from the names in 【】 after the effect; "only X" means all the
@@ -76,7 +79,7 @@ Effects now on the timeline:
 Effect library:
 {effects}
 
-Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","text":"","colour":"","leave_out":[],"behind":false,"other":[],"count":1}}
+Output JSON only: {{"op":"add","start":90,"end":106,"existing":[],"effect":"","also":[],"text":"","colour":"","leave_out":[],"behind":false,"other":[],"count":1}}
 
 The user says: {text}"""
 
@@ -224,12 +227,14 @@ class LLMAssistModel:
             raise RuntimeError("the model's reading of the instruction was not usable JSON")
         known = {e.id for e in effects}
         existing = data.get("existing")
-        op, effect = str(data.get("op") or ""), str(data.get("effect") or "")
+        op, also = str(data.get("op") or ""), data.get("also")
+        named = [e for e in dict.fromkeys([str(data.get("effect") or ""), *(map(str, also) if isinstance(also, list) else [])])
+                 if e in known]
         return Instruction(
             op=op if op in ("add", "replace", "remove", "adjust", "cut") else "",
             start_s=_seconds(data.get("start")), end_s=_seconds(data.get("end")),
             existing=[n - 1 for n in map(_int, existing) if 1 <= n <= len(placed)] if isinstance(existing, list) else [],
-            effect=effect if effect in known else "",
+            effect=named[0] if named else "", also=named[1:],
             text=clean_text(data.get("text"), _USER_TEXT), count=min(max(1, _int(data.get("count"))), 5),
             colour=str(data.get("colour") or "").upper() if _HEX.fullmatch(str(data.get("colour") or "")) else "",
             leave_out=_words(data.get("leave_out")), behind=data.get("behind") is True, other=_words(data.get("other")),

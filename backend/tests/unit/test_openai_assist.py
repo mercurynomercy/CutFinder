@@ -45,7 +45,7 @@ def _read(reply: Any, language: str = "zh") -> tuple[Instruction, FakeLLM]:
 def test_understand_keeps_only_what_is_valid() -> None:
     asked, llm = _read({"op": "replace", "start": 90, "end": None, "existing": [1, 7, "x"], "effect": "fire-eyes",
                         "text": "气 炸\n🔥", "count": 99})
-    assert asked == Instruction("replace", 90.0, None, [0], "fire-eyes", "气 炸", 5)
+    assert asked == Instruction("replace", 90.0, None, [0], "fire-eyes", text="气 炸", count=5)
     prompt = llm.messages[0]["content"]
     assert "1. 1:30 大头" in prompt and "punch-in" in prompt and prompt.endswith("把大头换掉")
     assert _read({"op": "grade", "effect": "nope", "count": None}, "en")[0] == Instruction("")
@@ -58,6 +58,8 @@ def test_understand_reads_what_to_change_about_an_effect() -> None:
     assert asked == Instruction("adjust", existing=[0], leave_out=["大眼", "3"], behind=True, other=["大一点"])
     assert _read({"op": "add", "text": "今天的天气真的特别好呀适合出门", "colour": "#ff8ac4"})[0] == Instruction(
         "add", text="今天的天气真的特别好呀适合出门", colour="#FF8AC4")       # the user's own words are not cut short
+    several = _read({"op": "add", "effect": "nope", "also": ["fire-eyes", "punch-in", "fire-eyes", 3]})[0]
+    assert (several.effect, several.also) == ("fire-eyes", ["punch-in"])
     assert _read({"op": "adjust", "colour": "pink"})[0] == Instruction("adjust")
     assert _read({"op": "adjust", "leave_out": "大眼", "behind": "no", "other": None})[0] == Instruction("adjust")
 
