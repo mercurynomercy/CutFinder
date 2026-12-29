@@ -53,6 +53,12 @@ def test_understand_keeps_only_what_is_valid() -> None:
         _read("抱歉，我不明白")
 
 
+def test_understand_reads_what_to_change_about_an_effect() -> None:
+    asked, _ = _read({"op": "adjust", "existing": [1], "leave_out": ["大眼", 3, ""], "behind": True, "other": ["大一点"]})
+    assert asked == Instruction("adjust", existing=[0], leave_out=["大眼", "3"], behind=True, other=["大一点"])
+    assert _read({"op": "adjust", "leave_out": "大眼", "behind": "no", "other": None})[0] == Instruction("adjust")
+
+
 def test_suggest_drops_unknown_effects_and_lines(tmp_path: Path) -> None:
     Image.new("RGB", (8, 8)).save(tmp_path / "f.jpg")
     llm = FakeLLM({"items": [{"i": 1, "effect": "nope"}, {"i": 9, "effect": "punch-in"},

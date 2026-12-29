@@ -13,9 +13,9 @@ import pytest
 from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
 from cutfinder.cutplan.fcp_timeline import NOTE, open_project
-from cutfinder.domain.models import FcpTarget, PendingClarification, Segment
+from cutfinder.domain.models import EffectTweak, FcpTarget, PendingClarification, Segment
 from cutfinder.effects.library import EffectLibrary, write_json
-from cutfinder.pipeline.assist_service import ASK_CUTS, ASK_READD, ASK_VERSION, AssistService
+from cutfinder.pipeline.assist_service import ASK_CHANGE, ASK_CUTS, ASK_READD, ASK_VERSION, AssistService
 from cutfinder.pipeline.effects_service import EffectsService
 from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, Suggestion
 from cutfinder.ports.effects import EffectUnavailable, Rendered, RenderJob
@@ -257,7 +257,7 @@ def test_another_one_needs_a_last_one(world: SimpleNamespace) -> None:
 def test_removes_what_is_meant(world: SimpleNamespace) -> None:
     world.model.asked = Instruction("remove")
     reply = world.say("去掉 0:03 的特效")
-    assert world.model.placed == ["0:03 突然推镜+花字 太硬了"]
+    assert world.model.placed == ["0:03 突然推镜+花字 太硬了【花字】"]
     assert "去掉了：0:03" in reply and _ours(world, "项目 · 助手 v2") == []
     assert "没有 CutFinder 加的特效" in world.say("去掉 0:15 的特效") and len(world.fcp.sent) == 1
 
@@ -429,3 +429,90 @@ def test_what_cannot_be_cut_is_explained(world: SimpleNamespace) -> None:
     assert "什么也不会变" in _asks(world, "全删掉", CutRequest("delete", 0, 99))
     question = _asks(world, "剪一下")
     assert question.kind == "assist_ask" and "想剪哪里" in question.question and not world.fcp.sent
+
+
+# ── changing an effect that is there ─────────────────────────────
+
+
+@pytest.fixture
+def sparkle(world: SimpleNamespace) -> SimpleNamespace:
+    """The effect on the timeline is big eyes with stars."""
+    write_json(world.tmp / "lib/2026-01-01/effects/a/applied.json", {"items": [{
+        "cache_key": KEY1, "effect": "sparkle-eyes", "at_s": RECORD.at_s, "duration_s": RECORD.dur_s, "text": "要打扮好看", "keys": []}]})
+    return world
+
+
+def test_a_picture_never_swaps_an_effect_for_itself(sparkle: SimpleNamespace) -> None:
+    """“我只想要背后的星星但是不用大眼” with a screenshot brought the same effect back with other words."""
+    sparkle.model.asked = Instruction("replace", start_s=3, existing=[0])
+    sparkle.model.shown = PictureMatch("眼睛贴纸，周围有星光", "sparkle-eyes")
+    sparkle.model.ideas = [Suggestion(0, "sparkle-eyes", "", "今天超好看")]
+    reply = sparkle.say("0:03 特效我只想要背后的星星但是不用大眼", Path("p.jpg"))
+    assert not sparkle.fcp.sent and not sparkle.renderer.jobs and isinstance(reply, PendingClarification)
+
+
+def test_only_a_part_of_an_effect_goes(sparkle: SimpleNamespace) -> None:
+    sparkle.model.asked = Instruction("adjust", start_s=3, existing=[0], leave_out=["大眼", "花字"], behind=True)
+    before = open_project(sparkle.fcp.root, "事件", "项目").effects(sparkle.effects.record_of)[0]
+    reply = sparkle.say("0:03 特效我只想要背后的星星但是不用大眼", Path("p.jpg"))
+    assert sparkle.model.placed == ["0:03 闪亮大眼 要打扮好看【大眼、星星、花字】"]
+    (job,) = sparkle.renderer.jobs
+    assert (job.template, job.text, job.at_s) == ("sparkle-eyes", "要打扮好看", RECORD.at_s)   # the caption was not mentioned
+    assert job.tweak == EffectTweak(without=["eyes"], behind=True, seed=KEY1)
+    assert "改了：0:03" in reply and "去掉大眼，把星星放到人物后面" in reply and "去掉了" not in reply and "图里是" not in reply
+    after = open_project(sparkle.fcp.root, "事件", "项目 · 助手 v2").effects(sparkle.effects.record_of)
+    assert [(e.key, e.start, e.dur, e.overlay.get("lane"), len(e.sounds)) for e in after] == [
+        (job.key, before.start, before.dur, before.overlay.get("lane"), len(before.sounds))]
+    edit = sparkle.store.get_edits(sparkle.sid)[0]
+    assert not edit.added and not edit.removed and edit.changed[0].key == job.key
+    # What was changed before stays that way.
+    sparkle.model.asked = Instruction("adjust", text="真好看")
+    sparkle.say("花字改成真好看")
+    assert sparkle.renderer.jobs[-1].tweak == job.tweak and sparkle.renderer.jobs[-1].text == "真好看"
+    sparkle.model.asked = Instruction("adjust", start_s=3, leave_out=["花字"])
+    sparkle.say("0:03 不要花字")
+    assert sparkle.model.placed == ["0:03 闪亮大眼 真好看【星星、花字】"] and sparkle.renderer.jobs[-1].text == ""
+
+
+@pytest.mark.parametrize(("asked", "why"), [
+    (Instruction("adjust", start_s=3, other=["大一点"]), "大一点"), (Instruction("adjust", start_s=3, leave_out=["睫毛"]), "去掉睫毛"),
+    (Instruction("adjust", start_s=3, leave_out=["大眼"], other=["晚半秒"]), "晚半秒"),
+    (Instruction("adjust", start_s=3, leave_out=["大眼", "星星", "花字"]), "什么也不剩"), (Instruction("adjust", start_s=3), "没看出要改"),
+])
+def test_what_cannot_be_changed_is_said_and_nothing_is_made(sparkle: SimpleNamespace, asked: Instruction, why: str) -> None:
+    sparkle.model.asked = asked
+    reply = sparkle.say("0:03 的特效改一下字")
+    assert reply.kind == ASK_CHANGE and why in reply.question and "项目没有改动" in reply.question
+    assert reply.options == ["去掉大眼", "去掉星星", "去掉花字", "把星星放到人物后面", "换成别的特效", "整个去掉", "取消"]
+    assert not sparkle.fcp.sent and not sparkle.renderer.jobs and not sparkle.store.get_edits(sparkle.sid)
+    assert sparkle.service.answered(sparkle.sid, reply, "去掉大眼") == "0:03 去掉大眼"
+    assert sparkle.service.answered(sparkle.sid, reply, "0:07 加个特效") == "0:07 加个特效"
+    assert sparkle.say(sparkle.service.answered(sparkle.sid, reply, "取消")) == "好，没有改动。"
+
+
+def test_other_effects_can_lose_or_change_their_caption(world: SimpleNamespace) -> None:
+    world.model.asked = Instruction("adjust", start_s=3, text="贵死了")
+    world.say("0:03 的字改成贵死了")
+    timeline = open_project(world.fcp.root, "事件", "项目 · 助手 v2")
+    assert timeline is not None and world.renderer.jobs[-1].text == "贵死了"
+    assert timeline.clips[0].element.find("adjust-transform") is not None         # the zoom stays
+    world.model.asked = Instruction("adjust", start_s=3, behind=True)
+    assert "把它放到人物后面" in world.say("0:03 的放到人后面").question and len(world.fcp.sent) == 1
+
+
+def test_a_changed_effect_comes_back_changed_after_a_cut(sparkle: SimpleNamespace) -> None:
+    sparkle.model.asked = Instruction("adjust", start_s=3, leave_out=["大眼"], behind=True)
+    sparkle.say("0:03 不要大眼，星星放人后面")
+    assert sparkle.store.get_edits(sparkle.sid)[0].changed
+    question = _asks(sparkle, "删掉 0:04 到 0:05", CutRequest("delete", 4, 5))
+    ask = _answer(sparkle, question, "应用")
+    assert ask.resume_state["effects"][0]["tweak"]["without"] == ["eyes"]
+
+
+@pytest.mark.parametrize(("said", "left"), [("0:03 的大眼去掉", ["eyes"]), ("0:03 整个去掉", None), ("去掉 0:03 的大眼特效", None),
+                                            ("去掉 0:03 闪亮大眼", None)])
+def test_removing_a_part_never_removes_the_whole_effect(sparkle: SimpleNamespace, said: str, left: list[str] | None) -> None:
+    sparkle.model.asked = Instruction("remove", start_s=3)
+    sparkle.say(said)
+    assert [j.tweak.without for j in sparkle.renderer.jobs] == ([left] if left else [])
+    assert bool(sparkle.store.get_edits(sparkle.sid)[0].removed) == (left is None)

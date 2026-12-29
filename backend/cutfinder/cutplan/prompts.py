@@ -557,11 +557,11 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "assist_making": ("正在制作特效：{name}…", "Making the effect: {name}…"),
     "assist_help": (
         "现在我能加、换、去掉特效，也能按时间或第几段来删、剪短、切开、挪动画面；按内容找地方剪、换素材、改字幕和调色还不行，项目没有改动。\n"
-        "可以这样说：“1:30–1:46 加个特效”“换一个”“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”“把第 5 段挪到最前面”。"
+        "可以这样说：“1:30–1:46 加个特效”“换一个”“去掉 2:10 特效的花字”“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”“把第 5 段挪到最前面”。"
         "想从头再剪，就说“重新生成粗剪”加上你的要求。",
-        "For now I can add, replace and remove effects, and delete, shorten, split or move footage by time or clip number. "
+        "For now I can add, replace and remove effects, leave out parts of them, and delete, shorten, split or move footage by time or clip number. "
         "I can't yet find what to cut by content, swap footage, or change captions and colour. Nothing was changed.\n"
-        "Try “add an effect at 1:30–1:46”, “another one”, “delete 2:10 to 2:15”, “take 2 seconds off the end of clip 3” or "
+        "Try “add an effect at 1:30–1:46”, “another one”, “remove the caption of the effect at 2:10”, “delete 2:10 to 2:15”, “take 2 seconds off the end of clip 3” or "
         "“move clip 5 to the beginning”. "
         "To start over, say “regenerate the rough cut” and what you want."),
     "remembered": ("记住了：{text}\n可以在“记忆”里查看、修改或删除。", "Remembered: {text}\nSee, change or delete it under Memory."),
@@ -611,6 +611,27 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "assist_done": ("新版本：“{project}”（事件“{event}”），双击它打开。原来的“{old}”没有动。",
                     "New version: “{project}” in the event “{event}”. Double-click it to open. “{old}” is unchanged."),
     "assist_zoom_kept": ("“{name}”的推镜你改过，所以留着没动。", "You changed the zoom of “{name}”, so it stayed."),
+    # changing an effect
+    "assist_changed": ("改了：{list}\n没提到的都没动。", "Changed: {list}\nEverything else about it is as it was."),
+    "part_caption": ("花字", "caption"),
+    "change_leave_out": ("去掉{name}", "remove {name}"),
+    "change_words": ("花字改成“{text}”", "change the caption to “{text}”"),
+    "change_behind": ("把{name}放到人物后面", "put {name} behind the person"),
+    "change_it": ("它", "it"),
+    "change_nothing_left": ("去掉以后什么也不剩", "nothing would be left of it"),
+    "change_cannot": ("“{name}”现在还做不到：{what}。项目没有改动，也没有生成新版本。",
+                      "I can't do this to “{name}” yet: {what}. Nothing was changed and no new version was made."),
+    "change_what": ("没看出要改“{name}”的哪里，项目没有改动。", "I'm not sure what to change about “{name}”, so nothing was changed."),
+    "change_options": ("它能这样改：", "What I can do:"),
+    "change_options_words": ("它能这样改（想换花字就直接说“花字改成……”）：", "What I can do (to reword the caption, say “change the caption to …”):"),
+    "change_swap": ("换成别的特效", "Swap it for another effect"),
+    "change_remove": ("整个去掉", "Remove the whole effect"),
+    "change_unknown": ("“{name}”的制作记录找不到了，没法只改一部分，项目没有改动。可以把它去掉再加一个。",
+                       "The record of how “{name}” was made is gone, so a part of it can't be changed. Nothing was changed; you can remove it and add a new one."),
+    "change_no_footage": ("“{name}”下面的素材用不了（文件不在，或者是变速、复合片段），没法重画，项目没有改动。",
+                          "The footage under “{name}” can't be used (it is offline, retimed or a compound clip), so it can't be drawn again. Nothing was changed."),
+    "change_not_here": ("“{name}”在这段画面上做不到：{what}（画面里认不出人，或者字太长）。项目没有改动。",
+                        "This does not work for “{name}” in this shot: {what} (no person could be made out, or the words are too long). Nothing was changed."),
     # cutting
     "cut_checking": ("正在核对剪口处的台词…", "Checking what is said at the cuts…"),
     "cut_ask_where": ("想剪哪里？告诉我时间或第几段，比如“删掉 2:10 到 2:15”“第 3 段结尾剪掉 2 秒”。",

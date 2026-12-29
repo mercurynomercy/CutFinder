@@ -244,6 +244,7 @@ class _Scene:
                  work: Path, scene_frames: list[Path]) -> None:
         self.scene_frames = scene_frames         # the other footage, for the effect that shows some
         self.job, self.frames, self.rate, self.analyzer, self.work = job, frames, rate, analyzer, work
+        self.seed = job.tweak.seed or job.key
         self.n = len(frames)
         with Image.open(frames[0]) as im:
             self.w, self.h = im.size
@@ -333,6 +334,17 @@ class _Scene:
             for more in kept[1:]:
                 self._everyone = ImageChops.lighter(self._everyone, more)
         return self._everyone
+
+    def draws(self, part: str) -> bool:
+        return part not in self.job.tweak.without
+
+    def behind_people(self, layer: Image.Image, i: int) -> Image.Image:
+        """*layer* with the people of frame *i* in front of it."""
+        mask = self.everyone(i)
+        if mask is None:
+            raise EffectUnavailable("nobody to put it behind")
+        layer.putalpha(ImageChops.subtract(layer.getchannel("A"), mask))
+        return layer
 
     def caption(self, colour: Colour, size: float = 150, outer: Colour | None = _WHITE) -> Image.Image | None:
         if not self.job.text:
@@ -473,7 +485,7 @@ def _bar(s: _Scene) -> tuple[Keys, Draw]:
 def _haha(s: _Scene) -> tuple[Keys, Draw]:
     u = s.u
     words = text_image(str(s.job.params["text"]), 104 * u, s.colour, outer=None)
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     row_h, step = 128 * u, words.width + 110 * u
     rows = [(row_h * (j + .5), rng.uniform(0, step), rng.uniform(250, 350) * u) for j in range(int(s.h * .84 / row_h))]
 
@@ -515,7 +527,7 @@ def _punch(s: _Scene) -> tuple[Keys, Draw]:
 
 
 def _shake(s: _Scene) -> tuple[Keys, Draw]:
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     step, count, amplitude = max(1, s.f(.04)), 12, 55 * s.u
     keys: Keys = [(0, 1.0, 0.0, 0.0)]
     for j in range(count):
@@ -706,7 +718,7 @@ def _fire(s: _Scene) -> tuple[Keys, Draw]:
         draught = (side * (.5 + 4 * near), 2.6 * ys * near - .3 - 2.4 * (1 - near))        # a jet that fans out, then rises
     moved = gaussian_filter1d(np.gradient(marks[:, 0]), s.f(.06)) * float(s.rate) / fw
     heats = burn(source, draught, [float(-.6 * v) for v in moved], float(s.rate),
-                 int.from_bytes(s.job.key.encode()[:6], "big"), cells, 2.0 if on_top else 1.3)
+                 int.from_bytes(s.seed.encode()[:6], "big"), cells, 2.0 if on_top else 1.3)
     stops = [(0.0, _tint(s.colour, -.6)[:3], 0.0), (.08, _tint(s.colour, -.4)[:3], .2), (.2, _tint(s.colour, -.12)[:3], .75),
              (.42, _tint(s.colour, .1, .045)[:3], .95), (.68, _tint(s.colour, .3, .09)[:3], 1.0),
              (1.0, _tint(s.colour, .78, .12)[:3], 1.0)]
@@ -768,7 +780,7 @@ def _kettle(s: _Scene) -> tuple[Keys, Draw]:
         pen.pieslice((.02 * x, .3 * y, .98 * x, 1.6 * y), 180, 360, fill=s.colour, outline=ink, width=line)
 
     pot, lid, puff = _sprite(w, h, body), _sprite(.44 * w, .3 * h, cover), _puff(.8 * fw)
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     # (seconds, where it starts and heads for, in kettle sizes from the kettle's centre)
     steam = [(.4 + j * .055, *((-.44, -.25, -.7, -.5) if j % 3 else (.0, -.3, .3, -.8)), rng.uniform(-.2, .2))
              for j in range(int((TEMPLATES[s.job.template].dur_s - .5) / .055))]
@@ -824,7 +836,7 @@ def _cloud(s: _Scene) -> tuple[Keys, Draw]:
     fw, fh = float(np.median(faces[:, 2])), float(np.median(faces[:, 3]))
     highest = float(np.percentile(faces[:, 1], 5))        # the head may bob up
     w, foot, shift = cloud_room((float(np.median(faces[:, 0])), highest, fw, fh), s.neighbours(), .015 * s.h)
-    h, rng = .46 * w, random.Random(s.job.key)
+    h, rng = .46 * w, random.Random(s.seed)
     size = (1.3 * w, 1.35 * h)
     # Rows of puffs in cloud widths: a flat, dark base, big heads above it.
     lumps = [(x + rng.uniform(-.015, .015), y, z, r, rng.uniform(0, 6.3)) for x, y, z, r in (
@@ -838,7 +850,7 @@ def _cloud(s: _Scene) -> tuple[Keys, Draw]:
                       rng.uniform(0, 6.3)))
     ramp = [(0.0, _tint(s.colour, -.78)[:3]), (.3, _tint(s.colour, -.5)[:3]), (.55, _tint(s.colour, -.08)[:3]),
             (.8, _tint(s.colour, .3)[:3]), (1.0, _tint(s.colour, .68)[:3])]
-    flash = bolt(.5 * w, .02 * w, s.job.key, (178, 190, 255))
+    flash = bolt(.5 * w, .02 * w, s.seed, (178, 190, 255))
 
     def drop(scale: float) -> Image.Image:
         """A streak that thickens towards its round end, with a highlight."""
@@ -969,7 +981,7 @@ def _swirl(s: _Scene) -> tuple[Keys, Draw]:
     subject = max(middle, key=lambda p: p[0].area)[0]
     w, h = max(2, s.w // 2), max(2, s.h // 2)     # painted at half size
     ys, xs = np.mgrid[0:h, 0:w].astype("float32") / h
-    wide, rng = w / h, random.Random(s.job.key)
+    wide, rng = w / h, random.Random(s.seed)
     # Whirls to both sides of the person, turning alternately.
     whirls = [(wide * x, y, r, way) for x, y, r, way in (
         (.14, .28, .42, 1), (.86, .24, .46, -1), (.5, .06, .3, 1), (.07, .84, .34, -1), (.93, .8, .36, 1))]
@@ -1073,7 +1085,7 @@ def _giant(s: _Scene) -> tuple[Keys, Draw]:
     hits = [WORD_FIRST_S + j * spread for j in range(len(pieces))]
     if len(pieces) == 1:
         hits.append(WORD_LAST_S)                  # the second blow lands on the same letter
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     turns = [rng.choice((-1, 1)) * rng.uniform(3, 8) for _ in pieces]
     shards = [(rng.uniform(0, 2 * math.pi), rng.uniform(.62, .95), rng.uniform(.05, .11)) for _ in range(16)]
 
@@ -1144,7 +1156,7 @@ def _thinking(s: _Scene) -> tuple[Keys, Draw]:
         tilts = gaussian_filter1d(tilts, .16 * float(s.rate))
     except EffectUnavailable:                                       # seen from the side
         tilts = np.zeros(s.n)
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     rx, ry, rz = .86 * fw, .52 * fh, .8 * fw
     # Puffs spread evenly over an egg around the head. Three bulges break its outline, so one sees it turn.
     count, turn_s = 64, 120.0                                       # cloud, words and strokes turn together: degrees a second
@@ -1156,7 +1168,7 @@ def _thinking(s: _Scene) -> tuple[Keys, Draw]:
     ramp = [(0.0, _tint(s.colour, -.45)[:3]), (.28, _tint(s.colour, -.08)[:3]), (.52, _tint(s.colour, .3)[:3]),
             (.76, _tint(s.colour, .6)[:3]), (1.0, _tint(s.colour, .9)[:3])]
     size = (2 * (rx + .65 * fw), 2 * (ry + .6 * fw))
-    bolts = [bolt(.5 * fw, .014 * fw, f"{s.job.key}{j}", (225, 214, 255)) for j in range(len(BOLTS_S))]
+    bolts = [bolt(.5 * fw, .014 * fw, f"{s.seed}{j}", (225, 214, 255)) for j in range(len(BOLTS_S))]
     blue, yellow = (120, 190, 255), (255, 228, 96)
     words = s.job.text.split() or [str(s.job.params["text"])]
     labels = [text_image(word, letter * fw, _WHITE if j % 2 else (*yellow, 255), stroke=_tint(s.colour, -.7),
@@ -1259,7 +1271,7 @@ def _burst(s: _Scene) -> tuple[Keys, Draw]:
     long = sum(.62 if c.isascii() else 1.08 for c in line)
     size = min(.62 * fw, 1.25 * full / long)      # an arc covers about 70 degrees of its circle
     strips = [_bent(line, colour, size, full) for colour in (s.colour, _tint(s.colour, 0, .47), _tint(s.colour, .1, .12))]
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     last = TEMPLATES[s.job.template].dur_s - .55
     # (starts at, side, tilt): they leave to the left and the right in turn.
     shots = [(at, -1 if j % 2 else 1, rng.uniform(20, 40)) for j, at in enumerate(np.arange(0, last, BURST_STEP_S))]
@@ -1383,7 +1395,7 @@ def _tears(s: _Scene) -> tuple[Keys, Draw]:
     w, h = 1.9 * fw, 2.3 * fh                    # one stream, running from the top middle down and outwards
     top = .014 * fw                              # where the water starts in the sprite
     edge, body, pale = _tint(s.colour, -.55), s.colour, _tint(s.colour, .55)
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     lanes = [(rng.uniform(-.8, .8), rng.random(), rng.uniform(.10, .26), rng.uniform(1.0, 1.5), j % 3 == 0) for j in range(15)]
     foam = [(rng.uniform(-1.1, 1.1), rng.uniform(.10, .2), rng.uniform(0, 6.3)) for _ in range(9)]
 
@@ -1445,7 +1457,7 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
     marks = s.marks(.1)
     gap = float(np.median(np.hypot(marks[:, 6] - marks[:, 4], marks[:, 7] - marks[:, 5])))
     fw, fh = float(np.median(marks[:, 2])), float(np.median(marks[:, 3]))
-    if gap < .3 * fw:
+    if gap < .3 * fw and s.draws("eyes"):
         raise EffectUnavailable("the face is turned away")
     # The person's own eyes, cut out and magnified: a sticker with a white edge, not a changed face.
     zoom, half_w, half_h = 2.15, .235 * gap, .17 * gap
@@ -1455,7 +1467,7 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
     edge = _sprite(*whole, lambda pen, k: pen.ellipse((0, 0, whole[0] * k - 1, whole[1] * k - 1), fill=_WHITE))
     hole = _sprite(*size, lambda pen, k: pen.ellipse((0, 0, size[0] * k - 1, size[1] * k - 1), fill=_WHITE)).getchannel("A")
 
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     stars = [(a + rng.uniform(-9, 9), rng.uniform(1.0, 1.35), rng.uniform(.13, .24), rng.random())
              for a in (-160, -130, -50, -20, 8, 172)]
 
@@ -1471,7 +1483,7 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
         tilt = -math.degrees(math.atan2(m[7] - m[5], m[6] - m[4]))
         grown = pop(i, 0, s.f(.3))
         turn = math.radians(-tilt)
-        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)):
+        for x, y, side in ((m[4], m[5], -1), (m[6], m[7], 1)) if s.draws("eyes") else ():
             # Upright eye first, so the oval follows the tilt of the head.
             c, d = math.cos(turn) / zoom, math.sin(turn) / zoom
             view = picture.convert("RGBA").transform(size, Image.Transform.AFFINE, (
@@ -1480,11 +1492,14 @@ def _sparkle(s: _Scene) -> tuple[Keys, Draw]:
             sticker = edge.copy()
             sticker.alpha_composite(view, (rim, rim))
             put(canvas, sticker, x + side * .06 * gap, y, grown * (1 + .03 * math.sin(t * 9)), tilt)
-        for a, far, big, start in stars:
+        sky = Image.new("RGBA", canvas.size) if s.job.tweak.behind else canvas
+        for a, far, big, start in stars if s.draws("stars") else ():
             shine = math.sin(((t * 1.1 + start) % 1) * math.pi) ** 2
             if t > .3:
-                put(canvas, twinkle, m[0] + math.cos(math.radians(a)) * far * .85 * fw,
+                put(sky, twinkle, m[0] + math.cos(math.radians(a)) * far * .85 * fw,
                     m[1] + math.sin(math.radians(a)) * far * .8 * fh, shine * big * 2.2, 14 * math.sin(t * 3 + a))
+        if sky is not canvas:
+            canvas.alpha_composite(s.behind_people(sky, i))
         if text:
             put(canvas, text, s.w / 2, y_text, pop(i, s.f(.4), s.f(.25)), 3)
 
@@ -1497,7 +1512,7 @@ def _aura(s: _Scene) -> tuple[Keys, Draw]:
         raise EffectUnavailable("nobody to cut out")
     subject = max(middle, key=lambda p: p[0].area)[0]
     w, h, half = max(2, s.w // 2), max(2, s.h // 2), .5 * s.u      # worked out at half size
-    noise = np.random.default_rng(int.from_bytes(s.job.key.encode()[:6], "big"))
+    noise = np.random.default_rng(int.from_bytes(s.seed.encode()[:6], "big"))
 
     def field(rough: float) -> Any:
         values = gaussian_filter(noise.standard_normal((h // 4 + 1, w // 4 + 1)), max(.6, rough * half / 4))
@@ -1506,8 +1521,8 @@ def _aura(s: _Scene) -> tuple[Keys, Draw]:
 
     coarse, fine = [field(34) for _ in range(6)], [field(9) for _ in range(6)]
     colour = np.array(s.colour[:3], dtype="float32")
-    rng = random.Random(s.job.key)
-    arcs = [bolt(rng.uniform(120, 230) * s.u, 5 * s.u, f"{s.job.key}{j}", s.colour[:3]) for j in range(8)]
+    rng = random.Random(s.seed)
+    arcs = [bolt(rng.uniform(120, 230) * s.u, 5 * s.u, f"{s.seed}{j}", s.colour[:3]) for j in range(8)]
     last: list[Image.Image] = []
     text, y_text = s.caption(_YELLOW), s.caption_y()
 
@@ -1534,7 +1549,7 @@ def _aura(s: _Scene) -> tuple[Keys, Draw]:
         glow = Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype("uint8")).resize((s.w, s.h), Image.Resampling.BICUBIC)
         canvas.alpha_composite(glow)
         ring = np.argwhere((away > 6 * half) & (away < 6 * half + 2))
-        beat = random.Random(f"{s.job.key}{step}")
+        beat = random.Random(f"{s.seed}{step}")
         if len(ring) and power == 1:
             gy, gx = np.gradient(gaussian_filter(away, 3))
             for _ in range(3):                    # discharges shooting off the body
@@ -1562,7 +1577,7 @@ def _thunder(s: _Scene) -> tuple[Keys, Draw]:
     ink = (24, 18, 22, 255)
 
     def wig(sheet: int) -> Image.Image:
-        rng = random.Random(f"{s.job.key}{sheet // 100}")
+        rng = random.Random(f"{s.seed}{sheet // 100}")
         shake = random.Random(sheet)
         dark, light = _tint(s.colour, -.4), _tint(s.colour, .28)
         # Layers of locks from the back to the front: angle step, reach, half width, colour.
@@ -1599,14 +1614,14 @@ def _thunder(s: _Scene) -> tuple[Keys, Draw]:
 
     wigs = [wig(j) for j in range(3)]
     top = float(np.median(faces[:, 1])) - 1.0 * fh
-    strike = bolt(max(1.2 * fh, top + .55 * fh), .085 * fw, s.job.key, (255, 236, 140), aimed=True)
-    slant = bolt(max(1.8 * fw, .42 * s.w), .085 * fw, s.job.key + "d", (255, 226, 110), aimed=True)
+    strike = bolt(max(1.2 * fh, top + .55 * fh), .085 * fw, s.seed, (255, 236, 140), aimed=True)
+    slant = bolt(max(1.8 * fw, .42 * s.w), .085 * fw, s.seed + "d", (255, 226, 110), aimed=True)
     length = slant.height - 2 * round(.085 * fw * 7)
     # They come in from the top corners, flatter when there is little room above the head.
     lean = math.degrees(math.acos(float(np.clip((float(np.median(faces[:, 1])) - .5 * fh) / length, .12, .8))))
-    side = bolt(1.1 * fw, .04 * fw, s.job.key + "s", (255, 236, 140))
+    side = bolt(1.1 * fw, .04 * fw, s.seed + "s", (255, 236, 140))
     puff = _faded(_puff(.55 * fw), .8)
-    rng = random.Random(s.job.key)
+    rng = random.Random(s.seed)
     rays = [(rng.uniform(0, 360), rng.uniform(2, 6), rng.uniform(.8, 1.25)) for _ in range(26)]
     text, y_text = s.caption(_YELLOW), s.caption_y()
 

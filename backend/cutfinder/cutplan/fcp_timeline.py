@@ -16,6 +16,8 @@ from fractions import Fraction
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from ..domain.models import EffectTweak
+
 # What CutFinder writes on its overlays and sounds; Final Cut Pro shows it as the clip's notes.
 NOTE = "CutFinder 特效 "
 _NOTE_KEY = re.compile(re.escape(NOTE) + r"([0-9a-f]{16})\b")
@@ -46,6 +48,7 @@ class EffectRecord:
     at_s: float = 0.0                # in the clip's source time
     dur_s: float = 0.0
     keys: tuple[tuple[float, float, float, float], ...] = ()
+    tweak: EffectTweak = EffectTweak()
     sounds: frozenset[str] | None = None  # names of the sounds it may play; None = unknown
 
 
