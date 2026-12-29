@@ -672,6 +672,9 @@ class CutSession(BaseModel):
     progress: str = ""
     day_index: int | None = None     # 1-based shooting-day index of the day being generated
     day_total: int | None = None     # total shooting days this turn covers
+    # Set while the cut is done and only the reasons for unused narration are being written.
+    reasons_done: int | None = None
+    reasons_total: int | None = None
     pending: PendingClarification | None = None
     created_at: str | None = None
     updated_at: str | None = None

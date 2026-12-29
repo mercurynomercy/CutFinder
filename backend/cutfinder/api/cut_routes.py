@@ -77,6 +77,8 @@ def _build_router(ctx: Any) -> Any:
             "progress": getattr(s, "progress", ""),
             "day_index": getattr(s, "day_index", None),
             "day_total": getattr(s, "day_total", None),
+            "reasons_done": getattr(s, "reasons_done", None),
+            "reasons_total": getattr(s, "reasons_total", None),
             "pending": (
                 {
                     "kind": pending.kind, "question": pending.question,

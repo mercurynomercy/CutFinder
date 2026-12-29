@@ -99,6 +99,7 @@ class SqliteCutSessionStore:
         # restart, which is fine — interrupted sessions are reset to idle anyway.
         self._progress: dict[int, str] = {}
         self._day_progress: dict[int, tuple[int, int]] = {}
+        self._reasons_progress: dict[int, tuple[int, int]] = {}
         # Last (turn, kind, day, text) appended per session, to drop exact repeats.
         self._last_event: dict[int, tuple[int, str, str, str, str]] = {}
         self.execute_schema()
@@ -163,10 +164,12 @@ class SqliteCutSessionStore:
             return None
         pending = PendingClarification(**json.loads(r[5])) if r[5] else None
         day_index, day_total = self._day_progress.get(session_id, (None, None))
+        reasons_done, reasons_total = self._reasons_progress.get(session_id, (None, None))
         return CutSession(
             id=r[0], title=r[1] or "", status=r[2], created_at=r[3], updated_at=r[4],
             progress=self._progress.get(session_id, ""),
             day_index=day_index, day_total=day_total,
+            reasons_done=reasons_done, reasons_total=reasons_total,
             pending=pending,
         )
 
@@ -178,10 +181,15 @@ class SqliteCutSessionStore:
         """Drop a session's live progress text (turn finished or errored)."""
         self._progress.pop(session_id, None)
         self._day_progress.pop(session_id, None)
+        self._reasons_progress.pop(session_id, None)
 
     def set_session_day_progress(self, session_id: int, day_index: int, day_total: int) -> None:
         """Set the live day index/total for a running turn (in-memory only)."""
         self._day_progress[session_id] = (day_index, day_total)
+
+    def set_session_reasons_progress(self, session_id: int, done: int, total: int) -> None:
+        """Set how many reasons for unused clips are written (in-memory only)."""
+        self._reasons_progress[session_id] = (done, total)
 
     def set_session_pending(self, session_id: int, pending: PendingClarification) -> None:
         c = self._conn.cursor()
@@ -212,6 +220,7 @@ class SqliteCutSessionStore:
         self._conn.commit()
         self._progress.pop(session_id, None)
         self._day_progress.pop(session_id, None)
+        self._reasons_progress.pop(session_id, None)
         self._last_event.pop(session_id, None)
 
     def set_session_title(self, session_id: int, title: str) -> None:

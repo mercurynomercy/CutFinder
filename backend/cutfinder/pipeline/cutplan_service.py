@@ -329,7 +329,8 @@ class CutPlanService:
         """This takes minutes; a message that comes in meanwhile goes first, and the rest can be asked for later."""
         if self._unused is not None:
             self._unused.write_reasons(
-                session_id, lambda text: self._store.set_session_progress(session_id, text), later=later,
+                session_id, lambda text: self._store.set_session_progress(session_id, text),
+                lambda done, total: self._store.set_session_reasons_progress(session_id, done, total), later=later,
                 stop=lambda: bool(self._queued(session_id)))
 
     def _save_plan(self, session_id: int, plan: CutPlan) -> None:

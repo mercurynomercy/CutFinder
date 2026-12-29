@@ -89,7 +89,7 @@ struct ProjectPanel: View {
                 }
             }
         }
-        .disabled(m.busy || m.sending)
+        .disabled((m.busy && m.reasons == nil) || m.sending)
     }
 
     private var events: [String] {
