@@ -88,7 +88,17 @@ def _day_note(args: dict[str, Any]) -> DayNote:
     """The note + todo the model sent with a day's shots (date filled in later)."""
     raw = args.get("todo")
     todo = [str(t).strip() for t in raw if str(t).strip()] if isinstance(raw, list) else []
-    return DayNote(date="", text=str(args.get("note") or "").strip(), todo=todo)
+    settled = args.get("resolved")
+    resolved = [n for n in map(_as_int, settled) if n is not None] if isinstance(settled, list) else []
+    return DayNote(date="", text=str(args.get("note") or "").strip(), todo=todo, resolved=resolved)
+
+
+def _still_open(old: DayNote | None, new: DayNote | str) -> DayNote | str:
+    """*new* with the reminders of *old* that the redo did not say it settled."""
+    if old is None or not isinstance(new, DayNote):
+        return new
+    left = [t for i, t in enumerate(old.todo, 1) if i not in new.resolved and t not in new.todo]
+    return new.model_copy(update={"todo": [*left, *new.todo]})
 
 
 def _set_note(
@@ -752,6 +762,11 @@ class CutDirector:
             crit_text = self._t(
                 "critic_feedback", user_text=user_text, day=day, remarks="\n".join(remarks), shots=_numbered(reviewed),
             )
+            open_todo = notes[day].todo if day in notes else []
+            if open_todo:
+                crit_text += self._t(
+                    "critic_reminders", todo="\n".join(f"{i}. {t}" for i, t in enumerate(open_todo, 1)),
+                )
             day_shots, day_note, vision_used, _pending = self._gen_one_day(
                 request, history, crit_text, day, groups[day], per_day, cache, vision_used,
             )
@@ -769,7 +784,7 @@ class CutDirector:
                 ),
                 day, groups[day], request,
             )
-            old = _set_note(notes, day, day_note, revised=True)
+            old = _set_note(notes, day, _still_open(notes.get(day), day_note), revised=True)
             if old is not None:
                 # The superseded note stays in the trace as history, not in the plan.
                 progress(old.text, "note_replaced", day, live=False, todo=list(old.todo))

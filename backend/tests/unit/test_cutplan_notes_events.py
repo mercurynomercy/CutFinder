@@ -106,7 +106,7 @@ def test_critic_redo_replaces_the_days_note_instead_of_appending() -> None:
 
     assert plan is not None
     assert plan.day_notes == [DayNote(
-        date="2026-04-25", text="新版：共 32 镜", todo=["补拍食物特写"], revised=True,
+        date="2026-04-25", text="新版：共 32 镜", todo=["旧的待办", "补拍食物特写"], revised=True,
     )]
     assert "旧版" not in plan.note
     # The superseded note is kept as history in the trace, not in the plan.
@@ -117,6 +117,43 @@ def test_critic_redo_replaces_the_days_note_instead_of_appending() -> None:
     issue = next(e for e in events if e.kind == "critic_issue")
     assert issue.day == "2026-04-25"
     assert issue.data == {"issue": "节奏拖沓", "action": "剪短", "rows": [1], "spans": [[0.0, 30.0]]}
+
+
+def _redone_todo(redo_todo: list[str], resolved: Any = None) -> tuple[list[str], str]:
+    """The reminders left after a redo of a day that had two, and what the redo was asked."""
+    redo = json.loads(_raw(1, 12, "新版", todo=redo_todo))
+    if resolved is not None:
+        redo["resolved"] = resolved
+    llm = _CriticLLM(
+        [_raw(1, 30, "旧版", todo=["#1 的许愿画面没用上", "缺海边空镜"])],
+        '{"revisions": [{"date": "2026-04-25", "issue": "x", "action": "y"}]}',
+        [json.dumps(redo, ensure_ascii=False)],
+    )
+    asked: list[str] = []
+    complete = llm.complete
+
+    def spy(messages: Any) -> str:
+        asked.append(str(messages[-1]["content"]))
+        return complete(messages)
+
+    llm.complete = spy  # type: ignore[method-assign]
+    director = CutDirector(llm, _retriever((1, "2026-04-25")), mode="staged", critic_enabled=True)
+    plan = director.generate(RoughCutRequest(), [], "剪一条").plan
+    assert plan is not None
+    assert "resolved" not in plan.model_dump()["day_notes"][0]
+    return plan.day_notes[0].todo, asked[-1]
+
+
+def test_a_redo_keeps_the_reminders_it_did_not_settle() -> None:
+    todo, asked = _redone_todo(["补拍特写"])
+    assert todo == ["#1 的许愿画面没用上", "缺海边空镜", "补拍特写"]
+    assert "1. #1 的许愿画面没用上\n2. 缺海边空镜" in asked and '"resolved"' in asked
+    assert _redone_todo(["缺海边空镜"], ["x", 9, None])[0] == ["#1 的许愿画面没用上", "缺海边空镜"]
+
+
+def test_a_reminder_the_redo_settled_goes() -> None:
+    assert _redone_todo([], [2])[0] == ["#1 的许愿画面没用上"]
+    assert _redone_todo([], ["1", 2])[0] == []
 
 
 def test_redone_day_with_empty_note_drops_the_stale_note() -> None:
