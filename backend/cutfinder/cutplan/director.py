@@ -731,7 +731,7 @@ class CutDirector:
         """
         progress(self._t("reviewing_cut"), "review")
         by_day: dict[str, list[dict[str, Any]]] = {}
-        for rev in self._critique(merged, request):
+        for rev in self._critique(merged, request, cache):
             day = str(rev.get("date") or "")
             # Only act on dates we still have footage (and a chapter) for.
             if day in merged and day in groups:
@@ -784,14 +784,14 @@ class CutDirector:
         return vision_used
 
     def _critique(
-        self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest,
+        self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest, cache: dict[int, ClipDetail],
     ) -> list[dict[str, Any]]:
         """Ask the text model to flag subjective issues by shooting date."""
         from ..adapters._jsonparse import parse_json_object
 
         messages = [
             {"role": "system", "content": self._critic_system_prompt(request)},
-            {"role": "user", "content": self._plan_digest(merged, request)},
+            {"role": "user", "content": self._plan_digest(merged, request, cache)},
         ]
         try:
             raw = self._llm.complete(messages)
@@ -807,18 +807,24 @@ class CutDirector:
         return [r for r in revisions if isinstance(r, dict) and r.get("date")]
 
     def _plan_digest(
-        self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest,
+        self, merged: dict[str, list[dict[str, Any]]], request: RoughCutRequest, cache: dict[int, ClipDetail],
     ) -> str:
-        """Compact per-date shot summary the critic reviews (no timecodes math)."""
+        """Compact per-date shot summary the critic reviews."""
         lines = [self._t("digest_header")]
         for day in sorted(merged):
             lines.append(self._t("digest_day", day=day))
             for i, s in enumerate(merged[day], 1):
-                dur = _as_float(s.get("out_s"), 0.0) - _as_float(s.get("in_s"), 0.0)
+                start, end = _as_float(s.get("in_s"), 0.0), _as_float(s.get("out_s"), 0.0)
                 roll = str(s.get("roll") or "")
                 content = str(s.get("content") or "").replace("\n", " ")
                 mark = self._t("digest_cover") if s.get("placement") == "cover" else ""
-                lines.append(f"  #{i} {roll}-roll {dur:.0f}s {mark}{content}")
+                before = _continued(merged[day], i - 1)
+                if before is not None:
+                    mark += self._t("digest_same_take", row=before + 1)
+                name = Path(self._label(_as_int(s.get("clip_id")), cache)).stem
+                lines.append(
+                    f"  #{i} {name} {round(start, 1):g}–{round(end, 1):g}s {roll}-roll {end - start:.0f}s {mark}{content}"
+                )
         suffix = {"talking": "_talking", "other": "_other"}.get(request.video_type or "", "")
         lines.append(self._t(f"digest_footer{suffix}"))
         return "\n".join(lines)
@@ -1546,6 +1552,15 @@ def _numbered(shots: list[dict[str, Any]]) -> str:
         f"#{i} " + json.dumps({k: s[k] for k in keys if s.get(k) not in (None, "")}, ensure_ascii=False)
         for i, s in enumerate(shots, 1)
     )
+
+
+def _continued(shots: list[dict[str, Any]], i: int) -> int | None:
+    """The shot that *shots[i]* carries straight on from: the same clip, up to where this one starts."""
+    start = _as_float(shots[i].get("in_s"), 0.0)
+    return next((
+        j for j, s in enumerate(shots)
+        if j != i and s.get("clip_id") == shots[i].get("clip_id") and abs(_as_float(s.get("out_s"), 0.0) - start) < 0.5
+    ), None)
 
 
 def _clip_label(detail: ClipDetail | None) -> str:

@@ -367,8 +367,12 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     ),
     # plan digest (critic review)
     "digest_header": (
-        "以下是已拼好的初剪分镜表（按拍摄日期分章）：",
-        "Here is the assembled rough-cut shot list (organized by shooting date):",
+        "以下是已拼好的初剪分镜表（按拍摄日期分章）。每行是：#行号 素材名 用到的起止秒数 类型 时长 内容。\n"
+        "素材名相同只说明出自同一条素材。同一条素材里相连的两段是一个连续镜头，不算重复，不要因此删掉其中一段。",
+        "Here is the assembled rough-cut shot list (organized by shooting date). Each line is: #row, clip name, "
+        "seconds used, type, length, content.\n"
+        "The same name only means the same clip. Two parts of a clip that follow on from each other are one continuous "
+        "shot, not a repeat: never drop one of them for that.",
     ),
     "digest_footer": (
         "\n请审阅主观质量（节奏松紧、叙事是否连贯、A-roll 主线与 B-roll 空镜配比、"
@@ -417,6 +421,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "Use an empty array if overall fine.",
     ),
     "digest_day": ("【{day}】", "[{day}]"),
+    "digest_same_take": ("（与 #{row} 是同一条素材里相连的一段）", "(carries straight on from #{row} in the same clip) "),
     "digest_cover": ("（盖在口播上，不计时长）", "(cover, adds no time) "),
     # per-day prompt building
     "day_budget": (
