@@ -54,6 +54,7 @@ from .prompts import (
     TYPE_PROMPTS_ZH,
     message,
 )
+from .review import keep_unmentioned, scope_of
 
 logger = logging.getLogger(__name__)
 
@@ -729,22 +730,25 @@ class CutDirector:
         footage, leaves the plan untouched. Returns the updated vision budget.
         """
         progress(self._t("reviewing_cut"), "review")
-        acted = False
+        by_day: dict[str, list[dict[str, Any]]] = {}
         for rev in self._critique(merged, request):
             day = str(rev.get("date") or "")
             # Only act on dates we still have footage (and a chapter) for.
-            if day not in merged or day not in groups:
-                continue
-            acted = True
-            issue = str(rev.get("issue") or "")
-            action = str(rev.get("action") or "")
-            progress(
-                self._t("critic_issue", day=day, issue=issue or "—", action=action or "—"),
-                "critic_issue", day, issue=issue, action=action,
-            )
+            if day in merged and day in groups:
+                by_day.setdefault(day, []).append(rev)
+        # All remarks on a day go into one redo: their rows count the same list.
+        for day, revisions in by_day.items():
+            remarks = []
+            for rev in revisions:
+                issue = str(rev.get("issue") or "")
+                action = str(rev.get("action") or "")
+                text = self._t("critic_issue", day=day, issue=issue or "—", action=action or "—")
+                progress(text, "critic_issue", day, issue=issue, action=action)
+                remarks.append(text)
             progress(self._t("redoing_per_critic", day=day), "critic_redo", day)
+            reviewed = merged[day]
             crit_text = self._t(
-                "critic_feedback", user_text=user_text, day=day, issue=issue, action=action,
+                "critic_feedback", user_text=user_text, day=day, remarks="\n".join(remarks), shots=_numbered(reviewed),
             )
             day_shots, day_note, vision_used, _pending = self._gen_one_day(
                 request, history, crit_text, day, groups[day], per_day, cache, vision_used,
@@ -757,19 +761,24 @@ class CutDirector:
             if not day_dicts:
                 progress(self._t("critic_redo_failed", day=day), "critic_done", day, ok=False)
                 continue  # redo failed → keep the original day
-            merged[day] = day_dicts
+            merged[day] = self._normalize_day(
+                keep_unmentioned(
+                    reviewed, day_dicts, scope_of(revisions, len(reviewed)), {b.clip_id: b.roll for b in groups[day]},
+                ),
+                day, groups[day], request,
+            )
             old = _set_note(notes, day, day_note, revised=True)
             if old is not None:
                 # The superseded note stays in the trace as history, not in the plan.
                 progress(old.text, "note_replaced", day, live=False, todo=list(old.todo))
             progress(
-                self._t("critic_redo_done", day=day, shots=len(day_dicts)),
-                "critic_done", day, ok=True, shots=len(day_dicts),
+                self._t("critic_redo_done", day=day, shots=len(merged[day])),
+                "critic_done", day, ok=True, shots=len(merged[day]),
             )
             partial(self._build_plan(
                 {"shots": self._flatten(merged)}, request, cache,
             ).model_copy(update={"day_notes": _current_notes(notes, merged)}))
-        if not acted:
+        if not by_day:
             progress(self._t("review_no_issues"), "review_ok")
         return vision_used
 
@@ -808,7 +817,7 @@ class CutDirector:
                 roll = str(s.get("roll") or "")
                 content = str(s.get("content") or "").replace("\n", " ")
                 mark = self._t("digest_cover") if s.get("placement") == "cover" else ""
-                lines.append(f"  {i}. {roll}-roll {dur:.0f}s {mark}{content}")
+                lines.append(f"  #{i} {roll}-roll {dur:.0f}s {mark}{content}")
         suffix = {"talking": "_talking", "other": "_other"}.get(request.video_type or "", "")
         lines.append(self._t(f"digest_footer{suffix}"))
         return "\n".join(lines)
@@ -1527,6 +1536,15 @@ def _sort_a_roll_by_capture(
             head.append(shot)
     blocks.sort(key=lambda kb: kb[0])
     return head + [s for _, block in blocks for s in block]
+
+
+def _numbered(shots: list[dict[str, Any]]) -> str:
+    """The day's shots as the review counted them, one JSON object per line."""
+    keys = ("clip_id", "roll", "in_s", "out_s", "placement", "cover_at_s", "content", "rationale")
+    return "\n".join(
+        f"#{i} " + json.dumps({k: s[k] for k in keys if s.get(k) not in (None, "")}, ensure_ascii=False)
+        for i, s in enumerate(shots, 1)
+    )
 
 
 def _clip_label(detail: ClipDetail | None) -> str:

@@ -352,8 +352,14 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     ),
     "redoing_per_critic": ("按审片意见重做 {day}…", "Redoing {day} per critic feedback…"),
     "critic_feedback": (
-        "{user_text}\n\n[审片意见] {day}：{issue} → {action}",
-        "{user_text}\n\n[Critic feedback] {day}: {issue} → {action}",
+        "{user_text}\n\n{day} 已经剪好，下面是现在的分镜表：\n{shots}\n\n{remarks}\n"
+        "只改审片意见提到的地方，其余镜头原样照抄：不删、不换素材、不改 in/out、不调顺序。"
+        "意见里的 #数字 是上面分镜表的行号，不是 clip_id。给出改好后的完整分镜表。",
+        "{user_text}\n\n{day} is already cut; this is its current shot list:\n{shots}\n\n"
+        "{remarks}\n"
+        "Change only what the feedback mentions and copy every other shot as it is: do not drop it, swap its clip, "
+        "change its in/out or move it. A #number in the feedback is a row of the list above, not a clip_id. "
+        "Return the complete revised shot list.",
     ),
     "no_speech_in_range": (
         "该日期范围内没有口播（有台词）的素材。请换个日期范围，或改剪 vlog。",
@@ -367,29 +373,47 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "digest_footer": (
         "\n请审阅主观质量（节奏松紧、叙事是否连贯、A-roll 主线与 B-roll 空镜配比、"
         "空镜是否缺位），只输出 JSON："
-        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议"}]}。'
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议", '
+        '"change": [要改的行号], "drop": [要删掉的行号], "add_speech": false}]}。'
+        "提到镜头时写 #行号；只有点名的镜头会被修改，要整条删掉的写进 drop；"
+        "确实缺一句口播、要从素材里补时 add_speech 才填 true。"
         "整体良好则 revisions 用空数组。",
         "\nReview subjective quality (rhythm, narrative flow, A-roll / B-roll balance, missing coverage).\n"
         "Output only JSON: "
-        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion"}]}.'
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion", '
+        '"change": [rows to change], "drop": [rows to remove], "add_speech": false}]}.'
+        " Name shots by #row; only the shots you name will be changed. Put a shot in drop only if it must go "
+        "completely, and set add_speech to true only if a missing line of narration must be added. "
         "Use an empty array if overall fine.",
     ),
     "digest_footer_talking": (
         "\n请审阅主观质量（口误/语气词/重复是否删净、开头钩子和结尾是否保留、话题是否连贯），只输出 JSON："
-        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议"}]}。'
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议", '
+        '"change": [要改的行号], "drop": [要删掉的行号], "add_speech": false}]}。'
+        "提到镜头时写 #行号；只有点名的镜头会被修改，要整条删掉的写进 drop；"
+        "确实缺一句口播、要从素材里补时 add_speech 才填 true。"
         "整体良好则 revisions 用空数组。",
         "\nReview subjective quality (leftover flubs / filler / repeats, opening hook and ending, topic flow).\n"
         "Output only JSON: "
-        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion"}]}.'
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion", '
+        '"change": [rows to change], "drop": [rows to remove], "add_speech": false}]}.'
+        " Name shots by #row; only the shots you name will be changed. Put a shot in drop only if it must go "
+        "completely, and set add_speech to true only if a missing line of narration must be added. "
         "Use an empty array if overall fine.",
     ),
     "digest_footer_other": (
         "\n请审阅主观质量（结构和节奏、开头是否点题、有无连续相似镜头、结尾是否收束），只输出 JSON："
-        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议"}]}。'
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "问题", "action": "可执行的修改建议", '
+        '"change": [要改的行号], "drop": [要删掉的行号], "add_speech": false}]}。'
+        "提到镜头时写 #行号；只有点名的镜头会被修改，要整条删掉的写进 drop；"
+        "确实缺一句口播、要从素材里补时 add_speech 才填 true。"
         "整体良好则 revisions 用空数组。",
         "\nReview subjective quality (structure and rhythm, opening, similar shots back to back, closing).\n"
         "Output only JSON: "
-        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion"}]}.'
+        '{"revisions": [{"date": "YYYY-MM-DD", "issue": "issue", "action": "suggestion", '
+        '"change": [rows to change], "drop": [rows to remove], "add_speech": false}]}.'
+        " Name shots by #row; only the shots you name will be changed. Put a shot in drop only if it must go "
+        "completely, and set add_speech to true only if a missing line of narration must be added. "
         "Use an empty array if overall fine.",
     ),
     "digest_day": ("【{day}】", "[{day}]"),
