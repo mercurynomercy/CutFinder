@@ -1000,3 +1000,31 @@ def test_one_place_can_sound_different(noisy: SimpleNamespace) -> None:
         (noisy.tmp / "Impacts & Crashes" / name).write_bytes(b"c")
     assert "用回自带的音效" in noisy.say("0:04 推镜恢复原来的声音")
     assert [s[1] for s in _effect_sounds(noisy, "项目 · 助手 v3")[0]] == [105, 90]
+
+
+def _cut_and_add_again(world: SimpleNamespace) -> None:
+    listed = _asks(world, "删掉 0:04 到 0:05", CutRequest("delete", 4, 5))
+    assert "加了：" in _answer(world, _answer(world, listed, "应用"), "重新加上")
+
+
+def test_an_effect_on_a_cut_comes_back_with_the_sound_of_that_place(noisy: SimpleNamespace) -> None:
+    noisy.say("0:04 推镜的声音换成偷袭")
+    noisy.sounds.change(noisy.ids["偷袭"], enabled=False)     # what is in a project plays on
+    _cut_and_add_again(noisy)
+    (played,) = _effect_sounds(noisy, "项目 · 助手 v4")
+    timeline = open_project(noisy.fcp.root, "事件", "项目 · 助手 v4")
+    assert timeline is not None and [s[0] for s in played] == ["sound.wav"]
+    (sound,) = timeline.effects(noisy.effects.record_of)[0].sounds
+    assert noisy.ids["偷袭"] in str(media_path(timeline.asset(sound)))
+    assert noisy.effects.library.sounds() == {} and not noisy.store.get_edits(noisy.sid)[-1].warnings
+
+
+def test_an_effect_on_a_cut_keeps_its_own_sounds_when_the_library_has_another(noisy: SimpleNamespace) -> None:
+    for name in ("Impact Knock.caf", "Impact Hit.caf"):
+        (noisy.tmp / "Impacts & Crashes").mkdir(exist_ok=True)
+        (noisy.tmp / "Impacts & Crashes" / name).write_bytes(b"c")
+    noisy.say("0:04 推镜恢复原来的声音")
+    noisy.effects.library.set_sound("punch-in", noisy.ids["偷袭"])
+    _cut_and_add_again(noisy)
+    (played,) = _effect_sounds(noisy, "项目 · 助手 v4")
+    assert len(played) == 2 and "sound.wav" not in [name for name, *_ in played]

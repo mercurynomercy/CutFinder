@@ -42,6 +42,7 @@ from ..cutplan.fcp_timeline import (
     ProjectInfo,
     Timeline,
     list_projects,
+    media_path,
     open_project,
 )
 from ..cutplan.fcpxml import AudioInfo, EffectClip, MediaInfo, parse_audio_probe, parse_probe
@@ -139,6 +140,7 @@ class _Work:
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)     # said before what was changed
     again: list[dict[str, object]] = field(default_factory=list)  # effects and sounds a cut took out, for adding them again
+    plays: str | None = None         # the sound of what is added, see EffectsService.own_sound
 
 
 class AssistService:
@@ -523,7 +525,8 @@ class AssistService:
                 without = [layer for layer in effect.record.layers if layer not in left] or effect.record.tweak.without
                 work.again.append({"effect": effect.record.effect, "text": effect.record.text, "label": self._label(effect),
                                    "tweak": {**effect.record.tweak.model_dump(), "without": without},
-                                   "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur)})
+                                   "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur),
+                                   "plays": self._plays(work.timeline, [e for e in outcome.effects if e.key == effect.key])})
         work.again.reverse()
         self._sounds.cut_out(work, outcome.sounds, outcome.new_time)
         self._sounds.put_in(work, edits)
@@ -532,6 +535,13 @@ class AssistService:
         rows = [f"{n}. {e.label}" for n, e in enumerate(edits, start=1)]
         work.notes += [self._say("cut_done", list="\n".join(rows)), *cuts.side_effects(outcome)]
         return self._blank(work).model_copy(update={"cuts": [e.model_copy(update={"sides": []}) for e in edits]})
+
+    def _plays(self, timeline: Timeline, pieces: list[PlacedEffect]) -> str | None:
+        """Which of the user's sounds an effect plays, "" for those it comes with; ``None`` when it is silent."""
+        files = [media_path(timeline.asset(e)) for piece in pieces for e in piece.sounds]
+        if not files:
+            return None
+        return next((s.id for f in files if f is not None and (s := self._sound_library.played_by(f)) is not None), "")
 
     def _add_again(self, work: _Work, pending: PendingClarification, tmp: Path) -> AssistEdit:
         """Put back the effects a cut took out, near where they were."""
@@ -543,7 +553,7 @@ class AssistService:
             at, dur = Fraction(old["start_s"]), Fraction(old["dur_s"])
             beside = next((new for other, new in back if at < Fraction(other["start_s"]) + Fraction(other["dur_s"])
                            and at + dur > Fraction(other["start_s"])), None)
-            silent = not old["text"]
+            silent, work.plays = not old["text"], old.get("plays")
             try:
                 effect, tweak = library[old["effect"]], EffectTweak(**old.get("tweak", {}))
                 if beside is not None:
@@ -989,7 +999,7 @@ class AssistService:
 
     def _write(self, work: _Work, piece: Piece, cue: EffectCue, effect: EffectDef, effects: list[PlacedEffect]) -> None:
         timeline = work.timeline
-        clip, silent = self._effects.effect_clip(cue, effect.name)
+        clip, silent = self._effects.effect_clip(cue, effect.name, plays=work.plays)
         if timeline.is_reframed(piece.clip, effects):
             clip = replace(clip, keys=())
         if silent:

@@ -445,16 +445,19 @@ class EffectsService:
             sounds=frozenset(Path(s.ref).stem for s in TEMPLATES[effect.template].sfx) if effect else None,
         )
 
-    def own_sound(self, effect_id: str) -> SoundDef | None:
-        """The user's sound that this effect plays, when there is one to be used."""
-        chosen = self._effects.sounds().get(effect_id)
+    def own_sound(self, effect_id: str, plays: str | None = None) -> SoundDef | None:
+        """The user's sound that this effect plays, when there is one to be used.
+
+        *plays* is the id of the one at a single place, also when it is switched off by now, or "" for none there.
+        """
+        chosen = self._effects.sounds().get(effect_id) if plays is None else plays
         if not chosen or self._own_sounds is None:
             return None
         try:
             sound = self._own_sounds.get(chosen)
         except KeyError:
             return None
-        return sound if sound.enabled else None
+        return sound if sound.enabled or plays else None
 
     def sounds_of(self, effect_id: str, own: SoundDef | None) -> tuple[list[tuple[str, float, float]], set[str]]:
         """What an effect plays with the user's sound *own*, or without; see :meth:`_sounds`."""
@@ -480,9 +483,12 @@ class EffectsService:
                 silent.add(Path(sound.ref).stem)
         return found, silent
 
-    def effect_clip(self, cue: EffectCue, name: str, shot: int = 0) -> tuple[EffectClip, set[str]]:
-        """*cue* as something to write into a project, and the names of the sounds this Mac lacks."""
-        own = self.own_sound(cue.effect)
+    def effect_clip(self, cue: EffectCue, name: str, shot: int = 0, plays: str | None = None) -> tuple[EffectClip, set[str]]:
+        """*cue* as something to write into a project, and the names of the sounds this Mac lacks.
+
+        For *plays*, see :meth:`own_sound`.
+        """
+        own = self.own_sound(cue.effect, plays)
         sounds, silent = self._sounds(cue.sfx, own)
         template = TEMPLATES[cue.template]
         videos = []
