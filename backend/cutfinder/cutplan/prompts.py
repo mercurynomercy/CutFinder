@@ -442,7 +442,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "必要时用 inspect_broll 现场看 B-roll 画面（尽量少用），"
         "**最后必须调用 emit_plan 工具**给出这一天的最终分镜表，不要用纯文字回答。"
         "emit_plan 的 note 写这一天的结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
-        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。"
+        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。"
         "如果这一天的素材存在你无法从目录信息判断的真正歧义（而不是你自己该做的创作判断），"
         "可以调用 ask_user 工具向用户提问，但请谨慎使用。",
         "The list above gives only summaries for A-roll. For clips marked [has transcript],\n"
@@ -451,7 +451,7 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "and **finally call emit_plan** to submit today's shot list. Do not reply in plain text. "
         "In emit_plan, note covers the day's structure and what was dropped; todo lists, one sentence "
         "each, only what the user must do or confirm (missing shots, unused footage, open questions) "
-        "and is omitted when there is nothing. "
+        "and is omitted when there is nothing. In both, name a clip as #clip_id, e.g. #12. "
         "If the day's footage presents a genuine ambiguity you can't resolve from the catalog "
         "(not a creative judgment call you should make yourself), you may call ask_user to ask — "
         "use it sparingly.",
@@ -463,14 +463,14 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '"in_s": 数字, "out_s": 数字, "content": "台词或画面", "rationale": "用途理由", '
         '"placement": "cover"或"standalone"（仅 B-roll）, "cover_at_s": 数字（仅 cover）}]}'
         "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
-        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。",
+        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。",
         'Output only JSON, format:\n'
         '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
         '"shots": [{"clip_id": int, "roll": "a" or "b",'
         '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason", '
         '"placement": "cover" or "standalone" (B-roll only), "cover_at_s": number (cover only)}]}'
         "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
-        "do or confirm (missing shots, unused footage, open questions); omit when there are none.",
+        "do or confirm (missing shots, unused footage, open questions); omit when there are none. In both, name a clip as #clip_id, e.g. #12.",
     ),
     "day_prompt_json_tail_talking": (
         "请只输出 JSON，格式：\n"
@@ -479,14 +479,14 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '"in_s": 数字, "out_s": 数字, "content": "台词", "rationale": "用途理由"}]}'
         '\n用户要求加 B-roll 时，它的 roll 填 "b"，并加 "placement"（cover/standalone）和 "cover_at_s"。'
         "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
-        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。",
+        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。",
         'Output only JSON, format:\n'
         '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
         '"shots": [{"clip_id": int, "roll": "a", "chapter": "topic title",'
         '"in_s": number, "out_s": number, "content": "text", "rationale": "reason"}]}'
         '\nIf the user asked for B-roll, give it roll "b" plus "placement" (cover/standalone) and "cover_at_s".'
         "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
-        "do or confirm (missing shots, unused footage, open questions); omit when there are none.",
+        "do or confirm (missing shots, unused footage, open questions); omit when there are none. In both, name a clip as #clip_id, e.g. #12.",
     ),
     # shot order (from the request), appended to every day prompt
     "order_strict": (

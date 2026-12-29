@@ -88,6 +88,13 @@ nonisolated struct APIClient: Sendable {
     func sendCut(_ id: Int) async throws -> SentCut {
         try await decode(send("POST", "cut/sessions/\(id)/send", timeout: 600))
     }
+    /// The narration the rough cut left out, by day.
+    func unusedClips(_ id: Int) async throws -> [UnusedDay] {
+        (try await get("cut/sessions/\(id)/unused") as UnusedResponse).days
+    }
+    func setAddedBack(_ id: Int, clip: Int, _ on: Bool) async throws -> CutPlan {
+        (try await decode(send(on ? "PUT" : "DELETE", "cut/sessions/\(id)/added/\(clip)")) as PlanResponse).plan
+    }
     /// Makes a short video of one of the cuts waiting to be confirmed.
     func previewCut(_ id: Int, _ number: Int) async throws -> URL {
         struct Made: Codable { var path: String }

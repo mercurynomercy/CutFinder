@@ -403,6 +403,32 @@ class CutPlan(BaseModel, frozen=True):
     video_type: str = ""             # "vlog" | "talking"; "" = older plan
     failed_days: list[FailedDay] = []
     day_notes: list[DayNote] = []    # one current note per shooting date; [] on older plans
+    added: list[int] = []            # clips the user put back from the list of unused narration
+    base: list[Shot] | None = None   # the shots without them; None when there are none
+
+
+class UnusedClip(BaseModel, frozen=True):
+    """A narration clip the rough cut left out."""
+
+    clip_id: int
+    name: str                        # "A-0003"
+    path: str = ""
+    time: str = ""                   # local "HH:MM"
+    duration_s: float = 0.0
+    text: str = ""                   # all that is said in it
+    reason: str = ""                 # what the day's note says about it
+    doubtful: bool = False           # the reason says nothing is said, but something is
+    used_in: list[int] = []          # earlier versions of the day that had it, counted from 1
+    group: str = "other"             # "look" (worth a look first) | "other" | "silent"
+    added: bool = False              # the user put it back
+
+
+class UnusedDay(BaseModel, frozen=True):
+    """One shooting date of the rough cut and the narration it left out."""
+
+    date: str
+    kept: int                        # narration clips the director used
+    clips: list[UnusedClip] = []
 
 
 class EffectSfx(BaseModel, frozen=True):

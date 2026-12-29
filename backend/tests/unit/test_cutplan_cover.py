@@ -128,7 +128,7 @@ def test_build_plan_counts_only_the_primary_storyline_and_round_trips() -> None:
     assert again.shots == plan.shots
 
     markdown = to_shotlist_markdown(plan)
-    assert "B-roll（盖在 #1 上，自 00:00:08.000）" in markdown
+    assert "B-roll（盖在第 1 行上，自 00:00:08.000）" in markdown
 
 
 def test_plan_saved_before_covers_loads_as_standalone() -> None:

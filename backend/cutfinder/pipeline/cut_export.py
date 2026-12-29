@@ -84,7 +84,7 @@ class CutExporter:
 def render(plan: CutPlan, project_name: str, effects: Sequence[EffectClip] = (), event: str = "CutFinder") -> str:
     """Probe every file the plan and its *effects* reference (read-only) and render the FCPXML."""
     missing = sorted({
-        s.clip_path or f"clip #{s.clip_id}"
+        s.clip_path or s.clip_label or f"clip {s.clip_id}"
         for s in plan.shots
         if not (s.clip_path and Path(s.clip_path).is_absolute() and Path(s.clip_path).is_file())
     })

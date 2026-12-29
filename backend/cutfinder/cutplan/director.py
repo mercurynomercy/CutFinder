@@ -739,14 +739,15 @@ class CutDirector:
         # All remarks on a day go into one redo: their rows count the same list.
         for day, revisions in by_day.items():
             remarks = []
+            reviewed = merged[day]
+            rows = [_as_int(s.get("clip_id")) for s in reviewed]
             for rev in revisions:
                 issue = str(rev.get("issue") or "")
                 action = str(rev.get("action") or "")
                 text = self._t("critic_issue", day=day, issue=issue or "—", action=action or "—")
-                progress(text, "critic_issue", day, issue=issue, action=action)
+                progress(text, "critic_issue", day, issue=issue, action=action, rows=rows)
                 remarks.append(text)
             progress(self._t("redoing_per_critic", day=day), "critic_redo", day)
-            reviewed = merged[day]
             crit_text = self._t(
                 "critic_feedback", user_text=user_text, day=day, remarks="\n".join(remarks), shots=_numbered(reviewed),
             )
@@ -1369,7 +1370,7 @@ class CutDirector:
         """Human-friendly clip label (file name) for progress text; falls back to #id."""
         if cid is None:
             return "#?"
-        return _clip_label(self._fetch_detail(cid, cache)) or f"#{cid}"
+        return _clip_label(self._fetch_detail(cid, cache)) or f"clip {cid}"
 
     # ── plan building (deterministic) ────────────────────────────
 

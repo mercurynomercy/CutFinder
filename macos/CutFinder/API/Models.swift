@@ -401,6 +401,7 @@ nonisolated struct CutPlan: Codable, Hashable, Sendable {
     var markdown: String
     var failed_days: [FailedDay]?
     var day_notes: [DayNote]?   // nil on plans made before per-day notes
+    var added: [Int]?           // clips the user put back
 }
 
 /// The director's current note for one shooting date.
@@ -409,7 +410,39 @@ nonisolated struct DayNote: Codable, Hashable, Sendable {
     var text: String
     var todo: [String]
     var revised: Bool
+    var clips: [NamedClip]?     // the clips the text names
 }
+
+nonisolated struct NamedClip: Codable, Hashable, Sendable {
+    var name: String
+    var path: String
+}
+
+/// Narration a day of the rough cut left out.
+nonisolated struct UnusedClip: Codable, Hashable, Sendable, Identifiable {
+    var clip_id: Int
+    var name: String            // "A-0003"
+    var path: String
+    var time: String            // "HH:MM"
+    var duration_s: Double
+    var text: String
+    var reason: String          // "" when the note says nothing about it
+    var doubtful: Bool
+    var used_in: [Int]          // earlier versions of the day that had it
+    var group: String           // look | other | silent
+    var added: Bool
+
+    var id: Int { clip_id }
+}
+
+nonisolated struct UnusedDay: Codable, Hashable, Sendable {
+    var date: String
+    var kept: Int
+    var clips: [UnusedClip]
+}
+
+nonisolated struct UnusedResponse: Codable, Sendable { var days: [UnusedDay] }
+nonisolated struct PlanResponse: Codable, Sendable { var plan: CutPlan }
 
 /// One persisted step of a director turn (the generation trace).
 nonisolated struct CutEvent: Codable, Hashable, Sendable, Identifiable {

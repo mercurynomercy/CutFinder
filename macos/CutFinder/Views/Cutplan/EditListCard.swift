@@ -88,7 +88,7 @@ struct EditListCard: View {
     }
 }
 
-private struct CutPlayer: NSViewRepresentable {
+struct CutPlayer: NSViewRepresentable {
     let url: URL
 
     func makeNSView(context: Context) -> AVPlayerView {

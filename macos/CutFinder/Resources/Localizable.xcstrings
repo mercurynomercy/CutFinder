@@ -6262,6 +6262,256 @@
           }
         }
       }
+    },
+    "没用上的 A-roll · %lld 条，共 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unused A-roll · %lld · %@ in total"
+          }
+        }
+      }
+    },
+    "用了 %lld 条。理由来自当时的说明，请以台词和画面为准。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld used. The reasons come from the note written with the cut; go by the words and pictures."
+          }
+        }
+      }
+    },
+    "建议先看": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worth a look first"
+          }
+        }
+      }
+    },
+    "其他": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Others"
+          }
+        }
+      }
+    },
+    "几乎没说话 · %lld 条": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardly any speech · %lld"
+          }
+        }
+      }
+    },
+    "播放 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play %@"
+          }
+        }
+      }
+    },
+    "理由存疑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason doubtful"
+          }
+        }
+      }
+    },
+    "第 %@ 版用过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used in version %@"
+          }
+        }
+      }
+    },
+    "（没有识别到台词）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(No speech recognised)"
+          }
+        }
+      }
+    },
+    "点一下收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to collapse"
+          }
+        }
+      }
+    },
+    "点一下看完整台词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to read all of it"
+          }
+        }
+      }
+    },
+    "没有写原因": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reason was given"
+          }
+        }
+      }
+    },
+    "原说明：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From the note: %@"
+          }
+        }
+      }
+    },
+    "已加回 · 撤销": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added back · Undo"
+          }
+        }
+      }
+    },
+    "加回": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add back"
+          }
+        }
+      }
+    },
+    "从初剪里拿掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take it out of the rough cut"
+          }
+        }
+      }
+    },
+    "按拍摄时间放进初剪，其他镜头不变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put it into the rough cut at its shooting time; no other shot changes"
+          }
+        }
+      }
+    },
+    "没有改成初剪": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rough cut was not changed"
+          }
+        }
+      }
+    },
+    "找不到 %@ 的视频文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video file of %@ is missing"
+          }
+        }
+      }
+    },
+    "已加回 %lld 条，其他镜头不变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld added back, no other shot changed"
+          }
+        }
+      }
+    },
+    "送进 Final Cut Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to Final Cut Pro"
+          }
+        }
+      }
+    },
+    "先在右边选好资源库和事件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a library and an event on the right first."
+          }
+        }
+      }
+    },
+    "会生成新项目，原来的项目不动。新项目不带你在 Final Cut Pro 或剪辑助手里做过的改动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Makes a new project and leaves the current one as it is. The new project does not have the changes you made in Final Cut Pro or with the assistant."
+          }
+        }
+      }
+    },
+    "%lld 条 A-roll 没用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld A-roll unused"
+          }
+        }
+      }
+    },
+    "播放": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
