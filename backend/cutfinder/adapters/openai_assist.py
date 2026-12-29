@@ -28,7 +28,8 @@ _UNDERSTAND_ZH = """用户在修改一个 Final Cut Pro 项目的综艺特效或
   其他要求一律填 ""：按内容找地方剪（口误、停顿、废话、某句话、某个话题）、插入或替换素材、字幕、调色、音量、提问等
 - start、end：说到的时间，单位秒；没说就填 null
 - existing：指的是下面哪几个已有特效（编号列表）；没有特指就填 []
-- effect：点名要用的新特效的 id；只说加花字、加一行字，没提“特效”，就是 "caption-pop"；“加个特效，花字写……”不算点名；没点名就填 ""
+- effect：点名要用的新特效的 id；只说加花字、加一行字，没提“特效”，就是 "caption-pop"；“加个特效，花字写……”不算点名；没点名就填 ""。
+  注明“……的单件”的只是那个特效里的一样东西，只要这一样时才选它，说整个特效就选整个
 - text：指定的花字；没指定就填 ""
 - colour：说到花字或特效的颜色时，写成 "#RRGGBB"（粉色 "#FF8AC4"、红色 "#FF3E3E"、白色 "#FFFFFF"、黄色 "#FFE228"、蓝色 "#46BEFF"…）；没说就填 ""
 - leave_out：adjust 时要去掉的部分，照抄已有特效后面【】里的名字；说“只要 X”就写其他的部分，但没提到花字就不要写花字；没有就填 []
@@ -59,7 +60,8 @@ JSON object, a single one even when it names several places.
   footage, captions, colour, volume, questions
 - start, end: the times mentioned, in seconds; null when there are none
 - existing: the numbers of the effects below that are meant; [] when none in particular
-- effect: the id of the new effect asked for by name; just a caption or some words, without asking for an effect, is "caption-pop"; "an effect with the caption …" names none; else ""
+- effect: the id of the new effect asked for by name; just a caption or some words, without asking for an effect, is "caption-pop"; "an effect with the caption …" names none; else "".
+  One marked “……的单件” is a single part of that effect: only for when just that part is asked for
 - text: the caption asked for, else ""
 - colour: when a colour is asked for, as "#RRGGBB" (pink "#FF8AC4", red "#FF3E3E", white "#FFFFFF", yellow "#FFE228", blue "#46BEFF"…); else ""
 - leave_out: for adjust, the parts that should go, copied from the names in 【】 after the effect; "only X" means all the

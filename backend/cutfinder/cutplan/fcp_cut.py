@@ -27,6 +27,7 @@ from .fcpxml import attach
 _MARKERS = {"marker", "chapter-marker", "analysis-marker"}
 # What can hold the fades of a clip's own sound and picture (not those of what is attached to it).
 _FADED = {"adjust-volume", "adjust-blend", "audio-channel-source", "audio-role-source", "sync-source", "mc-source"}
+_MOVED_S = 10                        # how far a layer can be from the rest of its effect and still belong to it
 _MUSIC_S = 10                        # sound that runs longer than this is music, even without the role
 
 # Why something cannot be cut.
@@ -133,11 +134,15 @@ def cut(timeline: Timeline, edits: Sequence[Edit], record_of: Callable[[Path, st
     _check(timeline, points, joins, deletes)
 
     out = Outcome(timeline)
-    for effect in timeline.effects(record_of):
-        if _hit(effect.start, effect.end, joins, deletes):
-            if not remove_effect(timeline, effect):
-                out.kept_zooms.append(effect)
-            out.effects.append(effect)
+    effects = timeline.effects(record_of)
+    hit = [e for e in effects if _hit(e.start, e.end, joins, deletes)]
+    # A layer the user moved away from the others goes with them, and they with it.
+    hit += [e for e in effects if e not in hit and _in_part(e) and any(
+        h.key == e.key and _in_part(h) and abs(h.start - e.start) < _MOVED_S for h in hit)]
+    for effect in sorted(hit, key=lambda e: e.start):
+        if not remove_effect(timeline, effect) and all(e.key != effect.key for e in out.effects):
+            out.kept_zooms.append(effect)
+        out.effects.append(effect)
 
     spine = timeline.sequence.find("spine")
     assert spine is not None
@@ -203,6 +208,10 @@ def _merged(deletes: Iterable[Delete]) -> list[Delete]:
         elif not out or d.end > out[-1].end:
             out.append(Delete(max(d.start, out[-1].end) if out else d.start, d.end, d.leave_gap))
     return out
+
+
+def _in_part(effect: PlacedEffect) -> bool:
+    return len(effect.layers) < len(effect.record.layers)
 
 
 def _hit(start: Fraction, end: Fraction, joins: Iterable[Fraction], deletes: Iterable[Delete]) -> bool:

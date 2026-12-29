@@ -87,6 +87,11 @@ class EffectClip:
     keys: Sequence[tuple[float, float, float, float]] = ()
     sounds: Sequence[tuple[str, float, float]] = ()  # (file, seconds from at_s, gain in dB)
     name: str = ""                     # shown on the overlay in Final Cut Pro
+    above: Sequence[tuple[str, str]] = ()  # the layers over it, from the lowest up: (video, name)
+
+    @property
+    def layers(self) -> list[tuple[str, str]]:
+        return [(self.overlay, self.name), *self.above]
 
 
 # ── ffprobe JSON → MediaInfo ─────────────────────────────────────
@@ -322,11 +327,16 @@ def attach(parent: ET.Element, element: ET.Element) -> None:
     parent.insert(after, element)
 
 
+def effect_key(overlay: str) -> str:
+    """The key in the name of an overlay: ``<key>.mov``, or ``<key>-<layer>.mov``."""
+    return Path(overlay).stem.partition("-")[0]
+
+
 def connect_effect(
     resources: Resources, host: ET.Element, effect: EffectClip, at: Fraction, end: Fraction, rate: Fraction,
     media: Mapping[str, MediaInfo], sounds: Mapping[str, AudioInfo], lane: int = 2, sound_lane: int = -1,
 ) -> list[tuple[Fraction, float, float, float]]:
-    """Attach the overlay and sounds of *effect* to *host* → its zoom as (time, scale, x, y).
+    """Attach the overlays (from *lane* up) and sounds of *effect* to *host* → its zoom as (time, scale, x, y).
 
     *at* and *end* (the last moment it may cover) are in the host's own time, on
     the frame grid of the sequence, which runs at *rate*.
@@ -338,20 +348,21 @@ def connect_effect(
                 math.floor(info.frames / info.rate / frame))
     if count < 1:
         return []
-    note = NOTE + Path(effect.overlay).stem
-    ref = resources.asset_id(effect.overlay, info)
-    fmt = next(a.get("format", "") for a in resources.element.iterfind("asset") if a.get("id") == ref)
-    overlay = ET.Element("asset-clip", {
-        "ref": ref, "name": clean_name(effect.name or Path(effect.overlay).stem), "lane": str(lane), "offset": _time(at),
-        "format": fmt, "start": _time(info.start), "duration": _time(count * frame),
-        "tcFormat": "DF" if info.drop_frame else "NDF",
-    })
-    ET.SubElement(overlay, "note").text = note
-    if info.rate != rate:
-        conform = ET.SubElement(overlay, "conform-rate", scaleEnabled="0")
-        if info.rate in _SRC_FRAME_RATES:
-            conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
-    attach(host, overlay)
+    for number, (path, name) in enumerate(effect.layers):      # all of one length and rate
+        ref = resources.asset_id(path, media[path])
+        fmt = next(a.get("format", "") for a in resources.element.iterfind("asset") if a.get("id") == ref)
+        overlay = ET.Element("asset-clip", {
+            "ref": ref, "name": clean_name(name or Path(path).stem), "lane": str(lane + number), "offset": _time(at),
+            "format": fmt, "start": _time(info.start), "duration": _time(count * frame),
+            "tcFormat": "DF" if info.drop_frame else "NDF",
+        })
+        ET.SubElement(overlay, "note").text = NOTE + Path(path).stem
+        if info.rate != rate:
+            conform = ET.SubElement(overlay, "conform-rate", scaleEnabled="0")
+            if info.rate in _SRC_FRAME_RATES:
+                conform.set("srcFrameRate", _SRC_FRAME_RATES[info.rate])
+        attach(host, overlay)
+    note = NOTE + effect_key(effect.overlay)
     for number, (path, delay, gain) in enumerate(effect.sounds):
         sound = sounds[path]
         sound_at = at + round(delay * rate) * frame

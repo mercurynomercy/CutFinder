@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
-from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, Segment, Shot
+from cutfinder.cutplan.fcpxml import effect_key
+from cutfinder.domain.models import ClipBrief, ClipDetail, CutPlan, EffectCue, EffectDef, Segment, SessionEffects, Shot
 from cutfinder.effects.catalog import TEMPLATES, variant
 from cutfinder.effects.library import EffectLibrary
 from cutfinder.pipeline.effects_service import EffectsService
@@ -47,12 +48,13 @@ class FakeRenderer:
         if job.template in self.unavailable:
             raise EffectUnavailable("no face")
         self.jobs.append(job)
-        files = [job.out_dir / "overlays" / f"{job.key}.mov", job.out_dir / "previews" / f"{job.key}.mp4",
+        layers = TEMPLATES[job.template].layers(job.text)
+        files = [*(job.out_dir / "overlays" / name for name in [f"{job.key}-{x}.mov" for x in layers] or [f"{job.key}.mov"]), job.out_dir / "previews" / f"{job.key}.mp4",
                  job.out_dir / "previews" / f"{job.key}.jpg"]
         for f in files:
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(b"x")
-        return Rendered(files[0], files[1], files[2], [(0.0, 1.0, 0.0, 0.0), (0.1, 1.5, 3.0, 4.0)])
+        return Rendered(files[0], files[-2], files[-1], [(0.0, 1.0, 0.0, 0.0), (0.1, 1.5, 3.0, 4.0)], layers)
 
 
 class Setup:
@@ -365,3 +367,21 @@ def test_a_preview_that_cannot_be_made_says_why(tmp_path: Path) -> None:
         _with_footage(tmp_path, ("photo", 0)).service.make_preview("punch-in")
     with pytest.raises(KeyError):
         s.service.make_preview("nope")
+
+
+def test_an_effect_in_layers_is_several_videos_with_one_record(tmp_path: Path) -> None:
+    s = Setup(tmp_path, FakePicker(["exclaim-head"]))
+    plan = s.update(s.shot(1, 0, 30))
+    clip = s.service.for_export(s.sid, plan)[0][0]
+    key = effect_key(clip.overlay)
+    assert [Path(path).name for path, _ in clip.layers] == [f"{key}-marks.mov", f"{key}-words.mov"]
+    assert [name for _, name in clip.layers] == ["感叹号大头 · 感叹号", "感叹号大头 · 花字 花字"]
+    assert s.service.record_of(Path(clip.overlay), key).layers == ("marks", "words")
+    drawn = len(s.renderer.jobs)
+    Path(clip.above[0][0]).unlink()                        # one of them is missing: the effect is made again
+    assert s.service.for_export(s.sid, plan)[0] == []
+    s.update(s.shot(1, 0, 30))
+    assert len(s.renderer.jobs) == drawn + 1 and s.service.for_export(s.sid, plan)[0]
+    s.store.save_effects(s.sid, SessionEffects())
+    s.service.clean_up()
+    assert not list(s.library_dir.rglob("*.mov"))

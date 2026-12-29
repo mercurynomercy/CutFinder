@@ -611,6 +611,8 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "assist_done": ("新版本：“{project}”（事件“{event}”），双击它打开。原来的“{old}”没有动。",
                     "New version: “{project}” in the event “{event}”. Double-click it to open. “{old}” is unchanged."),
     "assist_zoom_kept": ("“{name}”的推镜你改过，所以留着没动。", "You changed the zoom of “{name}”, so it stayed."),
+    "assist_switched_off": ("“{name}”在特效库里关掉了，项目没有改动。打开后再说一次。",
+                            "“{name}” is switched off in the effects library; nothing was changed. Switch it on and ask again."),
     # changing an effect
     "assist_changed": ("改了：{list}\n没提到的都没动。", "Changed: {list}\nEverything else about it is as it was."),
     "part_caption": ("花字", "caption"),
@@ -632,6 +634,9 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "change_remove": ("整个去掉", "Remove the whole effect"),
     "change_unknown": ("“{name}”的制作记录找不到了，没法只改一部分，项目没有改动。可以把它去掉再加一个。",
                        "The record of how “{name}” was made is gone, so a part of it can't be changed. Nothing was changed; you can remove it and add a new one."),
+    "change_old": ("“{name}”是以前做的，整个是一个视频，没法只改一部分，项目没有改动。可以把它去掉再加一次，新加的就能分开改。",
+                   "“{name}” was made before effects had layers: it is a single video, so a part of it can't be changed. "
+                   "Nothing was changed; remove it and add it again, and the new one can be."),
     "change_no_footage": ("“{name}”下面的素材用不了（文件不在，或者是变速、复合片段），没法重画，项目没有改动。",
                           "The footage under “{name}” can't be used (it is offline, retimed or a compound clip), so it can't be drawn again. Nothing was changed."),
     "change_not_here": ("“{name}”在这段画面上做不到：{what}（画面里认不出人，或者字太长）。项目没有改动。",

@@ -21,7 +21,7 @@ def _entry_dict(entry: LibraryEntry) -> dict[str, Any]:
     return {
         "id": effect.id, "name": effect.name, "source": entry.source, "category": template.category,
         "use_when": effect.use_when, "keywords": effect.keywords, "enabled": entry.enabled,
-        "duration_s": template.dur_s,
+        "duration_s": template.dur_s, "single": bool(template.of),
         # What the picture must offer; the app words these.
         "limits": [*template.needs, *(["sdr"] if template.copies_picture else [])],
         "preview": str(entry.preview) if entry.preview else None,

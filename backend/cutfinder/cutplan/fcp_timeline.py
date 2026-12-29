@@ -14,15 +14,16 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 from ..domain.models import EffectTweak
 
 # What CutFinder writes on its overlays and sounds; Final Cut Pro shows it as the clip's notes.
 NOTE = "CutFinder 特效 "
-_NOTE_KEY = re.compile(re.escape(NOTE) + r"([0-9a-f]{16})\b")
+_NOTE_KEY = re.compile(re.escape(NOTE) + r"([0-9a-f]{16})(?:-([a-z]+))?\b")
 # Effects from before the note existed are found by where CutFinder keeps its overlays.
-_OVERLAY = re.compile(r"/effects/[^/]+/overlays/([0-9a-f]{16})\.mov$")
+_OVERLAY = re.compile(r"/effects/[^/]+/overlays/([0-9a-f]{16})(?:-([a-z]+))?\.mov$")
 _FCP_SOUNDS = "/Final Cut Pro Sound Effects/"
 _PICTURES = {"asset-clip", "video", "clip", "ref-clip", "mc-clip", "sync-clip", "audition", "spine", "live-drawing"}
 _NEAR_S = .07        # two frames: a zoom is written on the sequence's frames, not on the clip's
@@ -49,6 +50,7 @@ class EffectRecord:
     dur_s: float = 0.0
     keys: tuple[tuple[float, float, float, float], ...] = ()
     tweak: EffectTweak = EffectTweak()
+    layers: tuple[str, ...] = ()     # what it was made of; () = one video
     sounds: frozenset[str] | None = None  # names of the sounds it may play; None = unknown
 
 
@@ -71,10 +73,10 @@ class Clip:
 
 @dataclass(frozen=True, eq=False)
 class PlacedEffect:
-    """An effect of CutFinder found on the timeline."""
+    """An effect of CutFinder found on the timeline, with those of its layers that are there."""
 
     key: str
-    overlay: ET.Element
+    layers: list[tuple[str, ET.Element]]  # (id, video) from the lowest up; the id is "" when it is in one piece
     sounds: list[ET.Element]
     clip: Clip
     start: Fraction
@@ -203,16 +205,27 @@ class Timeline:
         found = []
         for clip in self.clips:
             connected = list(self.connected(clip))
+            videos = []
             for element, lane, start, dur in connected:
                 path = media_path(self.asset(element))
                 match = _OVERLAY.search(str(path)) or _NOTE_KEY.search(element.findtext("note") or "")
-                if lane < 1 or path is None or match is None:
-                    continue
-                record = record_of(path, match[1])
+                if lane >= 1 and path is not None and match is not None:
+                    videos.append((match[1], start, start + dur, lane, match[2] or "", element, path))
+            # Layers that share some time are one effect. Copies of it elsewhere are others.
+            groups: list[list[Any]] = []
+            for video in sorted(videos, key=lambda v: v[:4]):
+                if groups and groups[-1][-1][0] == video[0] and video[1] < max(v[2] for v in groups[-1]):
+                    groups[-1].append(video)
+                else:
+                    groups.append([video])
+            for group in groups:
+                key, start = group[0][:2]
+                dur = max(v[2] for v in group) - start
+                group.sort(key=lambda v: v[3])
+                record = record_of(group[0][6], key)
                 sounds = [e for e, sound_lane, at, _ in connected
-                          if sound_lane < 0 and self._is_sound_of(e, match[1], record)
-                          and start - self.frame <= at < start + dur]
-                found.append(PlacedEffect(match[1], element, sounds, clip, start, dur, record))
+                          if sound_lane < 0 and self._is_sound_of(e, key, record) and start - self.frame <= at < start + dur]
+                found.append(PlacedEffect(key, [(v[4], v[5]) for v in group], sounds, clip, start, dur, record))
         return sorted(found, key=lambda e: e.start)
 
     def _is_sound_of(self, element: ET.Element, key: str, record: EffectRecord) -> bool:
@@ -227,7 +240,7 @@ class Timeline:
     def pieces(self, start: Fraction, end: Fraction, taken: Iterable[PlacedEffect]) -> tuple[list[Piece], set[str]]:
         """The usable stretches between *start* and *end*, and why the rest is not."""
         effects = list(taken)
-        ours = {id(e.overlay) for e in effects}
+        ours = {id(video) for e in effects for _, video in e.layers}
         blocked = [(a, b, TRANSITION) for a, b in self.transitions]
         blocked += [(e.start, e.end, TAKEN) for e in effects]
         for clip in self.clips:

@@ -71,7 +71,7 @@ def test_fit_beat_moves_a_little_but_not_away_from_the_moment() -> None:
 
 
 def test_every_template_is_usable() -> None:
-    assert len(TEMPLATES) == 28
+    assert len([t for t in TEMPLATES.values() if not t.of]) == 28 and len(TEMPLATES) == 28 + 9
     for template in TEMPLATES.values():
         assert template.name and template.use_when and template.sfx
         assert clean_params(template.id, {}) == dict(template.params)
@@ -95,5 +95,6 @@ def test_a_new_effect_is_a_new_look_of_a_template() -> None:
     assert (angry.template, angry.params["mark"]) == ("exclaim-head", "怒")
     assert angry.id == variant("exclaim-head", "换个名字", [], {"mark": "怒"}).id  # type: ignore[union-attr]
     assert variant("exclaim-head", "一样", [], {}) is None
+    assert variant("sparkle-eyes-stars", "单件不能再变", [], {"color": "#FF0000"}) is None
     assert variant("explode", "没有这种", [], {"mark": "怒"}) is None
     assert builtin(TEMPLATES["punch-in"]).id == "punch-in"

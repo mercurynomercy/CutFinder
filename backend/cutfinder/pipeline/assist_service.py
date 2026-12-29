@@ -23,7 +23,7 @@ from ..adapters.ffmpeg_probe import FfmpegProbe
 from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
 from ..cutplan.cut_requests import Unclear, as_model, clip_rows, from_model, resolve
 from ..cutplan.fcp_cut import CannotCut, cut
-from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, lost, next_version, redraw_effect, remove_effect
+from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, drop_layers, lost, next_version, redraw_effect, remove_effect
 from ..cutplan.fcp_timeline import (
     Piece,
     PlacedEffect,
@@ -32,7 +32,7 @@ from ..cutplan.fcp_timeline import (
     list_projects,
     open_project,
 )
-from ..cutplan.fcpxml import EffectClip, parse_audio_probe, parse_probe
+from ..cutplan.fcpxml import EffectClip, MediaInfo, parse_audio_probe, parse_probe
 from ..cutplan.prompts import message
 from ..domain.models import (
     AssistEdit,
@@ -44,7 +44,7 @@ from ..domain.models import (
     PendingClarification,
     TimelineEdit,
 )
-from ..effects.catalog import TEMPLATES, Template, clean_text
+from ..effects.catalog import TEMPLATES, WORDS, Template, clean_text
 from ..ports.assist import AssistModel, FootageLines, Instruction, Look, PictureMatch
 from ..ports.cutplan import CutSessionStore
 from ..ports.effects import EffectUnavailable
@@ -297,7 +297,7 @@ class AssistService:
             if span is None:
                 raise self._ask("\n".join([*work.notes, self._say("assist_ask_range")]), text)
             start, end = span
-            wanted = next((e for e in library if e.id == asked.effect), None)
+            wanted = self._wanted(library, asked.effect)
             self._add(work, start, end, wanted, set(), asked.text, asked.count, tmp, EffectTweak(colour=asked.colour))
             return blank.model_copy(update={"start_s": float(start), "end_s": float(end)})
 
@@ -323,16 +323,22 @@ class AssistService:
         if len({e.key for e in chosen}) > 1:
             listed = "\n".join(f"- {rows[placed.index(e)]}" for e in chosen)
             raise self._ask(self._say("assist_ask_which", n=len(chosen), list=listed), text)
-        old = chosen[0]
+        old, wanted = chosen[0], self._wanted(library, asked.effect)
         if asked.op == "adjust" or (asked.effect and asked.effect == old.record.effect):
             # A picture of the project itself shows the effect that is there: never swap one for itself.
             return self._adjust(work, asked, text, [e for e in placed if e.key == old.key], blank, tmp)
         start = max(old.start - Fraction(_AROUND_S), Fraction(0))
         end = min(max(e.end for e in chosen) + Fraction(_AROUND_S), timeline.end)
         self._remove(work, chosen, placed)
-        wanted = next((e for e in library if e.id == asked.effect), None)
         self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp, EffectTweak(colour=asked.colour))
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": [old.record.effect]})
+
+    def _wanted(self, library: list[EffectDef], effect_id: str) -> EffectDef | None:
+        """The effect asked for by name. A single part is only ever used that way, so its switch counts here."""
+        effect = next((e for e in library if e.id == effect_id), None)
+        if effect is not None and TEMPLATES[effect.template].of and effect.id in self._effects.library.disabled():
+            raise _Stop(self._say("assist_switched_off", name=effect.name))
+        return effect
 
     @staticmethod
     def _blank(work: _Work) -> AssistEdit:
@@ -383,8 +389,10 @@ class AssistService:
             work.removed.append(EditedEffect(key=effect.key, effect=effect.record.effect, label=self._label(effect),
                                              start_s=float(effect.start + tc_start), dur_s=float(effect.dur)))
             if effect.record.effect in known:
+                left = {layer for e in outcome.effects if e.key == effect.key for layer, _ in e.layers}
+                without = [layer for layer in effect.record.layers if layer not in left] or effect.record.tweak.without
                 work.again.append({"effect": effect.record.effect, "text": effect.record.text, "label": self._label(effect),
-                                   "tweak": effect.record.tweak.model_dump(),
+                                   "tweak": {**effect.record.tweak.model_dump(), "without": without},
                                    "start_s": float(outcome.new_time(effect.start)), "dur_s": float(effect.dur)})
         work.removed.sort(key=lambda e: e.start_s)
         work.again.reverse()
@@ -416,15 +424,17 @@ class AssistService:
 
     # ── changing something about an effect ───────────────────────
 
-    def _parts(self, effect: PlacedEffect) -> dict[str, str]:
-        """What is drawn and can be left out: name → id; the caption's id is ""."""
-        known = next((e for e in self._effects.library.load() if e.id == effect.record.effect), None)
+    def _parts(self, *pieces: PlacedEffect) -> dict[str, str]:
+        """What it is made of on the timeline and can be left out: name → layer."""
+        record = pieces[0].record
+        known = next((e for e in self._effects.library.load() if e.id == record.effect), None)
         if known is None:
             return {}
-        template = TEMPLATES[known.template]
-        out = {names[self._lang == "en"]: part for part, names in template.parts.items() if part not in effect.record.tweak.without}
-        if effect.record.text and not template.needs_caption:
-            out[self._say("part_caption")] = ""
+        template, there = TEMPLATES[known.template], {layer for piece in pieces for layer, _ in piece.layers}
+        out = {names[self._lang == "en"]: layer for layer, names in template.parts.items() if layer in there}
+        # In one piece, the caption is left out by drawing the effect again without it.
+        if WORDS in there or (not template.parts and record.text and not template.needs_caption):
+            out[self._say("part_caption")] = WORDS
         return out
 
     def _named_parts(self, effect: PlacedEffect, text: str) -> list[str]:
@@ -445,49 +455,66 @@ class AssistService:
         effect = next((e for e in self._effects.library.load() if e.id == record.effect), None)
         if effect is None:
             raise _Stop(self._say("change_unknown", name=self._label(old)))
-        template, parts = TEMPLATES[effect.template], self._parts(old)
-        words, without, behind, colour = record.text, list(record.tweak.without), record.tweak.behind, record.tweak.colour
+        template, parts = TEMPLATES[effect.template], self._parts(*pieces)
+        if template.parts and not record.layers:
+            raise _Stop(self._say("change_old", name=self._label(old)))
+        there = {template.part or layer for piece in pieces for layer, _ in piece.layers}
+        words, behind = record.text if not record.layers or WORDS in there else "", record.tweak.behind
+        colour = record.tweak.colour
+        gone: list[str] = []
         done: list[str] = []
         cannot = list(asked.other)
         for name in dict.fromkeys(asked.leave_out):
-            if parts.get(name) == "" and not _ABOUT_WORDS.search(text):
+            if parts.get(name) == WORDS and not _ABOUT_WORDS.search(text):
                 continue                     # "only the stars" says nothing about the caption
             if name not in parts:
                 cannot.append(self._say("change_leave_out", name=name))
                 continue
-            if parts[name]:
-                without.append(parts[name])
-            else:
-                words = ""
+            gone.append(parts[name])
             done.append(self._say("change_leave_out", name=name))
+        if WORDS in gone:
+            words = ""
+        redraw = WORDS in gone and not record.layers
         if asked.text and asked.text != words:
             if template.captioned:
-                words = asked.text
+                words, redraw = asked.text, True
                 done.append(self._say("change_words", text=words))
             else:
                 cannot.append(self._say("change_words", text=asked.text))
         if asked.colour and asked.colour != colour:
             if template.recolour:
-                colour = asked.colour
+                colour, redraw = asked.colour, True
                 done.append(self._say("change_colour"))
             else:
                 cannot.append(self._say("change_colour"))
         if asked.behind and not behind:
-            if template.behind and template.behind not in without:
-                behind = True
-                done.append(self._say("change_behind", name=template.parts[template.behind][self._lang == "en"]))
+            if template.behind and template.behind in there - set(gone):
+                behind = redraw = True
+                done.append(self._behind(template, effect.name))
             else:
                 cannot.append(self._say("change_behind", name=self._say("change_it")))
-        if not cannot and template.parts and not words and set(template.parts) <= set(without):
+        if not cannot and record.layers and there <= set(gone):
             cannot.append(self._say("change_nothing_left"))
         if cannot or not done:
-            raise self._cannot_change(work.timeline, old, template, cannot)
+            raise self._cannot_change(work.timeline, pieces, template, cannot)
 
+        tweak = EffectTweak(behind=behind, colour=colour, seed=record.tweak.seed or old.key)
+        key = self._redraw(work, effect, pieces, words, tweak, asked.text, done) if redraw else old.key
+        if record.layers:
+            drop_layers(pieces, gone)
+        work.changed.append(EditedEffect(
+            key=key, effect=effect.id, label=f"{self._label(old)}：{'，'.join(done)}",
+            start_s=float(old.start + work.timeline.tc_start), dur_s=float(pieces[-1].end - old.start)))
+        return blank.model_copy(update={"start_s": float(old.start), "end_s": float(pieces[-1].end)})
+
+    def _redraw(self, work: _Work, effect: EffectDef, pieces: list[PlacedEffect], words: str, tweak: EffectTweak, new_words: str,
+                done: list[str]) -> str:
+        """Draw the effect again and show that instead → its new key."""
+        old, record = pieces[0], pieces[0].record
         path = old.clip.path
         if path is None or not path.is_file():
             raise _Stop(self._say("change_no_footage", name=self._label(old)))
         work.on_step(self._say("assist_making", name=effect_label(effect.name, "")))
-        tweak = EffectTweak(without=without, behind=behind, colour=colour, seed=record.tweak.seed or old.key)
         clip_id, lines, _ = self._footage.lines(path, record.at_s, record.at_s + record.dur_s)
         try:
             cue = self._effects.make(effect, path, clip_id, record.at_s, words, " ".join(line.text for line in lines),
@@ -496,18 +523,21 @@ class AssistService:
             logger.info("%s cannot be changed: %s", effect.id, why)
             raise _Stop(self._say("change_not_here", name=self._label(old), what="、".join(done))) from why
         clip, _ = self._effects.effect_clip(cue, effect.name)
-        redraw_effect(work.timeline, pieces, clip, parse_probe(FfmpegProbe().probe_json(Path(clip.overlay))))
+        redraw_effect(work.timeline, pieces, clip, _media(clip), WORDS if new_words else "")
         work.clips.append(clip)
-        work.changed.append(EditedEffect(
-            key=cue.key, effect=effect.id, label=f"{self._label(old)}：{'，'.join(done)}",
-            start_s=float(old.start + work.timeline.tc_start), dur_s=float(pieces[-1].end - old.start)))
-        return blank.model_copy(update={"start_s": float(old.start), "end_s": float(pieces[-1].end)})
+        return cue.key
 
-    def _cannot_change(self, timeline: Timeline, effect: PlacedEffect, template: Template, cannot: list[str]) -> _Reply:
+    def _behind(self, template: Template, name: str) -> str:
+        """What going behind the people is called: the part that can, or *name* when it is the whole effect."""
+        part = template.parts.get(template.behind)
+        return self._say("change_behind", name=part[self._lang == "en"] if part else name)
+
+    def _cannot_change(self, timeline: Timeline, pieces: list[PlacedEffect], template: Template, cannot: list[str]) -> _Reply:
         """Nothing was changed: why, and what could be."""
-        options = [self._say("change_leave_out", name=name) for name in self._parts(effect)]
-        if template.behind and not effect.record.tweak.behind and template.behind not in effect.record.tweak.without:
-            options.append(self._say("change_behind", name=template.parts[template.behind][self._lang == "en"]))
+        effect, parts = pieces[0], self._parts(*pieces)
+        options = [self._say("change_leave_out", name=name) for name in parts]
+        if (template.behind in parts.values() or template.behind and template.of) and not effect.record.tweak.behind:
+            options.append(self._behind(template, effect.record.name))
         name = self._label(effect)
         said = self._say("change_cannot", name=name, what="、".join(cannot)) if cannot else self._say("change_what", name=name)
         said += "\n" + self._say(
@@ -518,7 +548,7 @@ class AssistService:
 
     def _look(self, pictures: list[Path]) -> tuple[PictureMatch, EffectDef | None]:
         off = self._effects.library.disabled()
-        library = [e for e in self._effects.library.load() if e.id not in off]
+        library = [e for e in self._effects.library.load() if e.id not in off and not TEMPLATES[e.template].of]
         found = self._model.match(pictures, library)
         return found, next((e for e in library if e.id == found.effect), None)
 
@@ -576,16 +606,20 @@ class AssistService:
 
     @staticmethod
     def _label(effect: PlacedEffect) -> str:
-        return effect_label(effect.record.name or effect.overlay.get("name", ""), effect.record.text)
+        there = {layer for layer, _ in effect.layers}
+        words = effect.record.text if there & {"", WORDS} else ""         # the user may have deleted the caption
+        return effect_label(effect.record.name or effect.layers[0][1].get("name", ""), words)
 
     # ── taking out ───────────────────────────────────────────────
 
     def _remove(self, work: _Work, chosen: Iterable[PlacedEffect], placed: list[PlacedEffect]) -> None:
         # A cut through an effect leaves two pieces of it; they go together.
         keys = {e.key for e in chosen}
+        done: set[str] = set()
         for effect in [e for e in placed if e.key in keys]:
-            if not remove_effect(work.timeline, effect):
+            if not remove_effect(work.timeline, effect) and effect.key not in done:
                 work.warnings.append(self._say("assist_zoom_kept", name=self._label(effect)))
+            done.add(effect.key)
             work.removed.append(EditedEffect(
                 key=effect.key, effect=effect.record.effect, label=self._label(effect),
                 start_s=float(effect.start + work.timeline.tc_start), dur_s=float(effect.dur)))
@@ -714,17 +748,23 @@ class AssistService:
         timeline = work.timeline
         clip, silent = self._effects.effect_clip(cue, effect.name)
         if timeline.is_reframed(piece.clip, effects):
-            clip = EffectClip(clip.shot, clip.at_s, clip.dur_s, clip.overlay, (), clip.sounds, clip.name)
+            clip = replace(clip, keys=())
         if silent:
             work.warnings.append(self._say("effects_no_sound", names=", ".join(sorted(silent))))
         probe = FfmpegProbe()
         at = piece.start + Fraction(cue.at_s) - Fraction(piece.source_s)
         add_effect(
-            timeline, piece, at, clip, {clip.overlay: parse_probe(probe.probe_json(Path(clip.overlay)))},
+            timeline, piece, at, clip, _media(clip),
             {path: parse_audio_probe(probe.probe_json(Path(path))) for path, _, _ in clip.sounds})
         work.clips.append(clip)
-        work.added.append(EditedEffect(key=cue.key, effect=effect.id, label=clip.name,
+        work.added.append(EditedEffect(key=cue.key, effect=effect.id,
+                                       label=effect_label(effect.name, cue.text if TEMPLATES[effect.template].captioned else ""),
                                        start_s=float(at + timeline.tc_start), dur_s=cue.dur_s))
+
+
+def _media(clip: EffectClip) -> dict[str, MediaInfo]:
+    probe = FfmpegProbe()
+    return {path: parse_probe(probe.probe_json(Path(path))) for path, _ in clip.layers}
 
 
 def _family(name: str, projects: Iterable[ProjectInfo], event: str) -> dict[str, str]:

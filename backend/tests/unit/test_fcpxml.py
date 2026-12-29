@@ -15,7 +15,9 @@ from cutfinder.cutplan.fcpxml import (
     AudioInfo,
     EffectClip,
     MediaInfo,
+    Resources,
     build_fcpxml,
+    connect_effect,
     parse_audio_probe,
     parse_probe,
     timecode_to_seconds,
@@ -401,3 +403,17 @@ def test_parse_audio_probe() -> None:
     assert parse_audio_probe({"streams": [stream]}) == AudioInfo(Fraction(3, 2), 2, 44100)
     with pytest.raises(ValueError, match="no audio"):
         parse_audio_probe({"streams": []})
+
+
+def test_the_layers_of_an_effect_lie_on_top_of_each_other_and_share_its_sounds() -> None:
+    key = "0123456789abcdef"
+    effect = EffectClip(0, 4.0, 2.0, f"/fx/{key}-eyes.mov", [], [("/s/hit.caf", 0.0, -6)], "大眼",
+                        [(f"/fx/{key}-stars.mov", "星星"), (f"/fx/{key}-words.mov", "花字")])
+    media = {path: MediaInfo(1920, 1080, Fraction(50), frames=100) for path, _ in effect.layers}
+    host = ET.Element("asset-clip")
+    connect_effect(Resources(ET.Element("resources")), host, effect, Fraction(4), Fraction(20), Fraction(50), media,
+                   {"/s/hit.caf": AudioInfo(Fraction(1), 2, 48000)})
+    assert [(e.get("lane"), e.get("name"), e.findtext("note")) for e in host] == [
+        ("2", "大眼", f"CutFinder 特效 {key}-eyes"), ("3", "星星", f"CutFinder 特效 {key}-stars"),
+        ("4", "花字", f"CutFinder 特效 {key}-words"), ("-1", "hit", f"CutFinder 特效 {key}")]
+    assert len({(e.get("offset"), e.get("duration")) for e in host if e.get("lane") != "-1"}) == 1

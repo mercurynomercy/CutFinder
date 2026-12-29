@@ -90,3 +90,14 @@ def sample(xml: str = XML) -> Timeline:
     timeline = open_project(ET.fromstring(xml), "事件", "项目")
     assert timeline is not None
     return timeline
+
+
+def layered(xml: str = XML, layers: tuple[str, ...] = ("eyes", "stars", "words")) -> str:
+    """The project with its effect as several videos, one on top of the other, that share the sound."""
+    asset = xml[xml.index('<asset id="r5"'):xml.index('<asset id="r6"')]
+    clip = next(line for line in xml.splitlines() if 'ref="r5"' in line)
+    assets = "".join(asset.replace('"r5"', f'"r5{n}"').replace(f"{KEY1}.mov", f"{KEY1}-{layer}.mov")
+                     for n, layer in enumerate(layers))
+    clips = "\n".join(clip.replace('"r5"', f'"r5{n}"').replace('lane="2"', f'lane="{4 + n}"').replace(
+        f'name="{KEY1}"', f'name="{layer}"') for n, layer in enumerate(layers))
+    return xml.replace(asset, assets).replace(clip, clips)
