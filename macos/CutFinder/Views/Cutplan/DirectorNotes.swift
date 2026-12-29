@@ -11,6 +11,7 @@ struct DirectorNotes: View {
     private struct Playing: Identifiable {
         let name: String
         let path: String
+        var kept: SameClip?
         var id: String { path }
     }
 
@@ -40,11 +41,22 @@ struct DirectorNotes: View {
         .sheet(item: $playing) { clip in
             VStack(spacing: 10) {
                 HStack {
-                    Text(verbatim: clip.name).font(Theme.title).foregroundStyle(Theme.text)
+                    if let kept = clip.kept {
+                        Text("\(clip.name)（没用上）和 \(kept.name)（留用）").font(Theme.title).foregroundStyle(Theme.text)
+                    } else {
+                        Text(verbatim: clip.name).font(Theme.title).foregroundStyle(Theme.text)
+                    }
                     Spacer()
                     Button("关闭") { playing = nil }.buttonStyle(.ghost).keyboardShortcut(.cancelAction)
                 }
-                CutPlayer(url: URL(fileURLWithPath: clip.path)).frame(width: 720, height: 405)
+                if let kept = clip.kept {
+                    HStack(spacing: 10) {
+                        CutPlayer(url: URL(fileURLWithPath: clip.path)).frame(width: 480, height: 270)
+                        CutPlayer(url: URL(fileURLWithPath: kept.path), start: kept.start_s, plays: false).frame(width: 480, height: 270)
+                    }
+                } else {
+                    CutPlayer(url: URL(fileURLWithPath: clip.path)).frame(width: 720, height: 405)
+                }
             }
             .padding(16)
         }
@@ -56,11 +68,12 @@ struct DirectorNotes: View {
         return Set(noted + app.cut.unused.filter { !$0.clips.isEmpty }.map(\.date)).sorted()
     }
 
-    private func play(_ name: String, _ path: String) {
-        guard FileManager.default.fileExists(atPath: path) else {
+    private func play(_ name: String, _ path: String, kept: SameClip? = nil) {
+        for (name, path) in [(name, path)] + (kept.map { [($0.name, $0.path)] } ?? [])
+        where !FileManager.default.fileExists(atPath: path) {
             return app.notify(.error, String(localized: "找不到 \(name) 的视频文件"))
         }
-        playing = Playing(name: name, path: path)
+        playing = Playing(name: name, path: path, kept: kept)
     }
 
     /// The rough cut has clips the user put back; Final Cut Pro has not.
@@ -142,7 +155,7 @@ struct DirectorNotes: View {
                             return .handled
                         })
                 }
-                if let unused { UnusedClips(day: unused, play: play) }
+                if let unused { UnusedClips(day: unused) { play($0.name, $0.path, kept: $1) } }
             }
         }
         .padding(12)

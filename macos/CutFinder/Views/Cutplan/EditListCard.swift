@@ -90,12 +90,15 @@ struct EditListCard: View {
 
 struct CutPlayer: NSViewRepresentable {
     let url: URL
+    var start = 0.0
+    var plays = true
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .inline
         view.player = AVPlayer(url: url)
-        view.player?.play()
+        if start > 0 { view.player?.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+        if plays { view.player?.play() }
         return view
     }
 

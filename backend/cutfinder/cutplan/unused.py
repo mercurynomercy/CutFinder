@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 
-from ..domain.models import ClipDetail, CutPlan, Shot
+from ..domain.models import ClipDetail, CutPlan, Shot, UnusedReason
 from .cover import place_covers
 
 HARDLY_SPEECH = 12                   # at most this much is a "wow" or a "thank you"
@@ -47,6 +47,17 @@ def noted_reason(note: str, clip_id: int) -> str:
 def doubtful(reason: str, spoken: str) -> bool:
     """The reason says there is no speech, but there is."""
     return bool(_SAYS_NOTHING.search(reason)) and speech_length(spoken) >= _REAL_SPEECH
+
+
+def unfounded(written: UnusedReason, spoken: str, kept: Container[int]) -> bool:
+    """The written reason does not fit: something is said after all, or it points to a clip that was not kept."""
+    if not written.look and any(int(i) not in kept for i in re.findall(r"#(\d+)", written.reason)):
+        return True
+    if written.kind == "silent":
+        return speech_length(spoken) >= _REAL_SPEECH
+    if written.kind in ("repeat", "better_take"):
+        return not any(c in kept for c in written.same_as)
+    return doubtful(written.reason, spoken)
 
 
 def day_versions(plans: Iterable[CutPlan], day: str) -> list[frozenset[int]]:

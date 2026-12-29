@@ -221,13 +221,13 @@ TOOLS: list[dict[str, Any]] = [
                     },
                     "note": {
                         "type": "string",
-                        "description": "optional: how this cut is built (structure, what was dropped and why)",
+                        "description": "optional: how this cut is built, in 3–5 sentences",
                     },
                     "todo": {
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "optional: things the user must act on — missing shots, unused footage, "
+                            "optional: things the user must act on — missing shots, "
                             "things to confirm. One short sentence each; omit when there are none."
                         ),
                     },
@@ -441,16 +441,16 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         "请**只通过工具推进**：用 get_clip_detail 读取你想用的 A-roll 台词、"
         "必要时用 inspect_broll 现场看 B-roll 画面（尽量少用），"
         "**最后必须调用 emit_plan 工具**给出这一天的最终分镜表，不要用纯文字回答。"
-        "emit_plan 的 note 写这一天的结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
-        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。"
+        "emit_plan 的 note 用 3–5 句写这一天的结构，不用列没用上的素材（定稿后会逐条写理由）；todo 每条一句，只写需要用户动手或确认的事"
+        "（缺的镜头、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。"
         "如果这一天的素材存在你无法从目录信息判断的真正歧义（而不是你自己该做的创作判断），"
         "可以调用 ask_user 工具向用户提问，但请谨慎使用。",
         "The list above gives only summaries for A-roll. For clips marked [has transcript],\n"
         "**use get_clip_detail(clip_id) to fetch full transcripts**, then set in/out at segment boundaries.\n"
         "**Use tools only**: get_clip_detail for A-roll transcripts, inspect_broll to check B-roll frames (sparingly),\n"
         "and **finally call emit_plan** to submit today's shot list. Do not reply in plain text. "
-        "In emit_plan, note covers the day's structure and what was dropped; todo lists, one sentence "
-        "each, only what the user must do or confirm (missing shots, unused footage, open questions) "
+        "In emit_plan, note covers the day's structure in 3-5 sentences, without listing unused clips (each gets a reason later); todo lists, one sentence "
+        "each, only what the user must do or confirm (missing shots, open questions) "
         "and is omitted when there is nothing. In both, name a clip as #clip_id, e.g. #12. "
         "If the day's footage presents a genuine ambiguity you can't resolve from the catalog "
         "(not a creative judgment call you should make yourself), you may call ask_user to ask — "
@@ -462,15 +462,15 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '"shots": [{"clip_id": 整数, "roll": "a"或"b", '
         '"in_s": 数字, "out_s": 数字, "content": "台词或画面", "rationale": "用途理由", '
         '"placement": "cover"或"standalone"（仅 B-roll）, "cover_at_s": 数字（仅 cover）}]}'
-        "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
-        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。",
+        "\nnote 用 3–5 句写结构，不用列没用上的素材（定稿后会逐条写理由）；todo 每条一句，只写需要用户动手或确认的事"
+        "（缺的镜头、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。",
         'Output only JSON, format:\n'
         '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
         '"shots": [{"clip_id": int, "roll": "a" or "b",'
         '"in_s": number, "out_s": number, "content": "text or visual", "rationale": "reason", '
         '"placement": "cover" or "standalone" (B-roll only), "cover_at_s": number (cover only)}]}'
-        "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
-        "do or confirm (missing shots, unused footage, open questions); omit when there are none. In both, name a clip as #clip_id, e.g. #12.",
+        "\nnote: the structure in 3-5 sentences, without listing unused clips (each gets a reason later). todo: one sentence each, only what the user must "
+        "do or confirm (missing shots, open questions); omit when there are none. In both, name a clip as #clip_id, e.g. #12.",
     ),
     "day_prompt_json_tail_talking": (
         "请只输出 JSON，格式：\n"
@@ -478,15 +478,15 @@ _MESSAGES: dict[str, tuple[str, str]] = {
         '"shots": [{"clip_id": 整数, "roll": "a", "chapter": "话题小标题", '
         '"in_s": 数字, "out_s": 数字, "content": "台词", "rationale": "用途理由"}]}'
         '\n用户要求加 B-roll 时，它的 roll 填 "b"，并加 "placement"（cover/standalone）和 "cover_at_s"。'
-        "\nnote 写结构和删掉了什么；todo 每条一句，只写需要用户动手或确认的事"
-        "（缺的镜头、没用上的素材、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。",
+        "\nnote 用 3–5 句写结构，不用列没用上的素材（定稿后会逐条写理由）；todo 每条一句，只写需要用户动手或确认的事"
+        "（缺的镜头、要确认的地方），没有就省略。note 和 todo 里提到素材一律写 #clip_id，例如 #12。",
         'Output only JSON, format:\n'
         '{"note": "optional: how this day is cut", "todo": ["optional: something the user must act on"], '
         '"shots": [{"clip_id": int, "roll": "a", "chapter": "topic title",'
         '"in_s": number, "out_s": number, "content": "text", "rationale": "reason"}]}'
         '\nIf the user asked for B-roll, give it roll "b" plus "placement" (cover/standalone) and "cover_at_s".'
-        "\nnote: structure and what was dropped. todo: one sentence each, only what the user must "
-        "do or confirm (missing shots, unused footage, open questions); omit when there are none. In both, name a clip as #clip_id, e.g. #12.",
+        "\nnote: the structure in 3-5 sentences, without listing unused clips (each gets a reason later). todo: one sentence each, only what the user must "
+        "do or confirm (missing shots, open questions); omit when there are none. In both, name a clip as #clip_id, e.g. #12.",
     ),
     # shot order (from the request), appended to every day prompt
     "order_strict": (
@@ -571,6 +571,11 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "fcp_not_sent": ("没有送进资源库“{name}”：{reason}", "Could not add the project to “{name}”: {reason}"),
     "fcp_no_answer": ("Final Cut Pro 没有导入“{project}”。请切到 Final Cut Pro 看看有没有提示窗口，处理后再试一次。",
                       "Final Cut Pro did not import “{project}”. Look for a dialog in Final Cut Pro, then try again."),
+    "unused_reasons": ("正在写 {day} 没用上的 {n} 条素材的理由…", "Writing why {n} clips of {day} were left out…"),
+    "unused_silent": ("几乎没说话。", "Hardly anything is said."),
+    "unused_no_words": ("没有识别到台词。", "No words were recognised."),
+    "unused_failed": ("理由没有写完，可以再点一次“补写理由”。原因：{reason}",
+                      "The reasons are not complete; you can choose “Write the reasons” again. Why: {reason}"),
     "fcp_sending": ("正在发送到 Final Cut Pro…", "Sending it to Final Cut Pro…"),
     "fcp_sent": ("粗剪已送进 Final Cut Pro：事件“{event}”里的新项目“{project}”，双击它打开。",
                  "The rough cut is in Final Cut Pro: the new project “{project}” in the event “{event}”. Double-click it to open."),

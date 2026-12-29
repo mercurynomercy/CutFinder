@@ -215,6 +215,10 @@ extension AppState {
         } catch { report(error, String(localized: "发送到 Final Cut Pro 失败")) }
     }
 
+    func writeReasons() async {
+        do { try await cut.writeReasons(api) } catch { report(error, String(localized: "没有开始写理由")) }
+    }
+
     func setAddedBack(_ clip: UnusedClip, _ on: Bool) async {
         do { try await cut.setAddedBack(clip.clip_id, on, api) } catch { report(error, String(localized: "没有改成初剪")) }
     }

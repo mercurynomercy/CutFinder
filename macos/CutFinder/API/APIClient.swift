@@ -92,6 +92,8 @@ nonisolated struct APIClient: Sendable {
     func unusedClips(_ id: Int) async throws -> [UnusedDay] {
         (try await get("cut/sessions/\(id)/unused") as UnusedResponse).days
     }
+    /// Has the missing reasons written; the session runs meanwhile.
+    func writeReasons(_ id: Int) async throws { try await send("POST", "cut/sessions/\(id)/unused/reasons") }
     func setAddedBack(_ id: Int, clip: Int, _ on: Bool) async throws -> CutPlan {
         (try await decode(send(on ? "PUT" : "DELETE", "cut/sessions/\(id)/added/\(clip)")) as PlanResponse).plan
     }

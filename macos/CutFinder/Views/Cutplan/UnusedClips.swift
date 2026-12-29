@@ -3,8 +3,9 @@ import SwiftUI
 /// The narration one day of the rough cut left out, clip by clip: what is said,
 /// why it was left out, and a button that puts it back.
 struct UnusedClips: View {
+    @Environment(AppState.self) private var app
     let day: UnusedDay
-    let play: (String, String) -> Void       // name, path
+    let play: (UnusedClip, SameClip?) -> Void       // the second one to compare it with
     @State private var silentShown = false
 
     var body: some View {
@@ -12,8 +13,12 @@ struct UnusedClips: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("没用上的 A-roll · \(day.clips.count) 条，共 \(Fmt.clock(day.clips.reduce(0) { $0 + $1.duration_s }))")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
-                Text("用了 \(day.kept) 条。理由来自当时的说明，请以台词和画面为准。")
-                    .font(Theme.caption).foregroundStyle(Theme.text3)
+                Text(source).font(Theme.caption).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
+                if day.missing > 0 {
+                    Button("补写理由（所有日期）") { Task { await app.writeReasons() } }
+                        .buttonStyle(.ghost).disabled(app.cut.busy)
+                        .help("让模型对照台词逐条写。不改初剪，也不动 Final Cut Pro 项目")
+                }
             }
             section("建议先看", group("look"))
             section("其他", group("other"))
@@ -34,6 +39,13 @@ struct UnusedClips: View {
         }
     }
 
+    /// Where the reasons come from: nobody can say what the model thought while it cut.
+    private var source: LocalizedStringKey {
+        if day.missing == day.clips.count { return "用了 \(day.kept) 条。理由来自当时的说明，请以台词和画面为准。" }
+        return day.later ? "用了 \(day.kept) 条。理由是事后对照台词补写的，不是剪辑时的想法，请以台词和画面为准。"
+            : "用了 \(day.kept) 条。理由是剪完后对照台词写的，请以台词和画面为准。"
+    }
+
     private func group(_ name: String) -> [UnusedClip] { day.clips.filter { $0.group == name } }
 
     @ViewBuilder private func section(_ title: LocalizedStringKey, _ clips: [UnusedClip]) -> some View {
@@ -46,7 +58,7 @@ struct UnusedClips: View {
     private func rows(_ clips: [UnusedClip]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(clips) { clip in
-                UnusedRow(clip: clip) { play(clip.name, clip.path) }
+                UnusedRow(clip: clip) { play(clip, $0) }
                 if clip.id != clips.last?.id { Rectangle().fill(Theme.divider).frame(height: 1) }
             }
         }
@@ -56,13 +68,13 @@ struct UnusedClips: View {
 private struct UnusedRow: View {
     @Environment(AppState.self) private var app
     let clip: UnusedClip
-    let play: () -> Void
+    let play: (SameClip?) -> Void
     @State private var whole = false
     @State private var working = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Button(action: play) {
+            Button { play(nil) } label: {
                 Theme.fieldBG.frame(width: 96, height: 54)
                     .overlay { LocalImage(path: app.clips.first { $0.id == clip.clip_id }?.thumbnail_path) }
                     .overlay {
@@ -79,6 +91,7 @@ private struct UnusedRow: View {
                     Text(verbatim: clip.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
                     Text(verbatim: "\(clip.time)  \(Fmt.clock(clip.duration_s))")
                         .font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.text3)
+                    if let kind { tag(Text(kind), Theme.text2) }
                     if clip.doubtful { tag(Text("理由存疑"), Theme.warning) }
                     if !clip.used_in.isEmpty {
                         tag(Text("第 \(clip.used_in.map(String.init).joined(separator: "、")) 版用过"), Theme.text2)
@@ -89,8 +102,11 @@ private struct UnusedRow: View {
                     .lineLimit(whole ? nil : 2)
                     .onTapGesture { whole.toggle() }
                     .help(whole ? "点一下收起" : "点一下看完整台词")
-                Text(clip.reason.isEmpty ? String(localized: "没有写原因") : String(localized: "原说明：\(clip.reason)"))
-                    .font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(whole ? nil : 2)
+                Text(reason).font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(whole || !clip.kind.isEmpty ? nil : 2)
+                ForEach(clip.same_as, id: \.name) { kept in
+                    Button { play(kept) } label: { Text("和 \(kept.name) 对比播放") }
+                        .buttonStyle(.plain).font(Theme.caption).foregroundStyle(Theme.accent)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -105,6 +121,22 @@ private struct UnusedRow: View {
             .help(clip.added ? "从初剪里拿掉" : "按拍摄时间放进初剪，其他镜头不变")
         }
         .padding(.vertical, 8)
+    }
+
+    private var reason: String {
+        if clip.reason.isEmpty { return String(localized: "没有写原因") }
+        return clip.kind.isEmpty ? String(localized: "原说明：\(clip.reason)") : clip.reason
+    }
+
+    private var kind: LocalizedStringKey? {
+        switch clip.kind {
+        case "repeat": "重复"
+        case "better_take": "有更好的一遍"
+        case "offtopic": "离题"
+        case "pacing": "控制节奏"
+        case "quality": "画面或声音问题"
+        default: nil
+        }
     }
 
     private func tag(_ text: Text, _ color: Color) -> some View {

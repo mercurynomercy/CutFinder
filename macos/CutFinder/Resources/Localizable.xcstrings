@@ -6512,6 +6512,126 @@
           }
         }
       }
+    },
+    "%@（没用上）和 %@（留用）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (unused) and %2$@ (kept)"
+          }
+        }
+      }
+    },
+    "没有开始写理由": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing the reasons did not start"
+          }
+        }
+      }
+    },
+    "补写理由（所有日期）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write the Reasons (All Days)"
+          }
+        }
+      }
+    },
+    "让模型对照台词逐条写。不改初剪，也不动 Final Cut Pro 项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model writes one per clip from what is said. The rough cut and the Final Cut Pro project stay as they are"
+          }
+        }
+      }
+    },
+    "用了 %lld 条。理由是事后对照台词补写的，不是剪辑时的想法，请以台词和画面为准。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld used. The reasons were written later from what is said, not while cutting; go by the words and pictures."
+          }
+        }
+      }
+    },
+    "用了 %lld 条。理由是剪完后对照台词写的，请以台词和画面为准。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld used. The reasons were written after the cut from what is said; go by the words and pictures."
+          }
+        }
+      }
+    },
+    "和 %@ 对比播放": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare with %@"
+          }
+        }
+      }
+    },
+    "重复": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeat"
+          }
+        }
+      }
+    },
+    "有更好的一遍": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Better take"
+          }
+        }
+      }
+    },
+    "离题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off topic"
+          }
+        }
+      }
+    },
+    "控制节奏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pacing"
+          }
+        }
+      }
+    },
+    "画面或声音问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture or sound"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

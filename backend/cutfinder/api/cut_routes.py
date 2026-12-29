@@ -225,6 +225,21 @@ def _build_router(ctx: Any) -> Any:
             raise HTTPException(status_code=404, detail="Session not found")
         return {"days": [d.model_dump() for d in _unused().days(session_id)]}
 
+    @router.post("/sessions/{session_id}/unused/reasons")
+    async def write_reasons(session_id: int) -> dict[str, Any]:
+        """Have the missing reasons written; the session runs until that is done."""
+        store = _store()
+        session = store.get_session(session_id)
+        if session is None or store.get_latest_plan(session_id) is None:
+            raise HTTPException(status_code=404, detail="No rough cut")
+        if session.status in ("running", "waiting_for_input"):
+            raise HTTPException(status_code=409, detail="The session is busy")
+        if ctx.worker_queue is None:
+            raise HTTPException(status_code=503, detail="Worker queue not available")
+        store.set_session_status(session_id, "running")
+        job_id = await ctx.worker_queue.enqueue_cutplan(session_id, "", action="write_reasons")
+        return {"job_id": job_id, "session_id": session_id}
+
     @router.put("/sessions/{session_id}/added/{clip_id}")
     def add_back(session_id: int, clip_id: int) -> dict[str, Any]:
         """Put a left-out clip into the rough cut at its shooting time."""
