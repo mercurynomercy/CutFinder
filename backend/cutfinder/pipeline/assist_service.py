@@ -59,7 +59,7 @@ _AROUND_S = 1.5                      # a replaced effect may move this far
 _MAX_TRIES = 6
 _SHORTEST_S = min(t.dur_s for t in TEMPLATES.values())
 # Work on any picture, so there is always something to add.
-_ANYWHERE = ("punch-in", "speed-lines", "screen-shake", "caption-bar")
+_ANYWHERE = ("punch-in", "speed-lines", "screen-shake", "caption-pop", "caption-bar")
 # An effect found in a picture, carried along while a question is answered.
 _PICTURED = re.compile(r"\s*\[picture:([\w-]+)\]")
 _ABOUT_WORDS = re.compile(r"字|文案|标题|caption|text|word|letter|title", re.I)
@@ -298,7 +298,7 @@ class AssistService:
                 raise self._ask("\n".join([*work.notes, self._say("assist_ask_range")]), text)
             start, end = span
             wanted = next((e for e in library if e.id == asked.effect), None)
-            self._add(work, start, end, wanted, set(), asked.text, asked.count, tmp)
+            self._add(work, start, end, wanted, set(), asked.text, asked.count, tmp, EffectTweak(colour=asked.colour))
             return blank.model_copy(update={"start_s": float(start), "end_s": float(end)})
 
         chosen = [placed[i] for i in asked.existing]
@@ -307,11 +307,14 @@ class AssistService:
             chosen = [e for e in chosen if e in in_span] or in_span
             if not chosen:
                 raise _Stop(self._say("assist_none_there", start=self._clock(timeline, span[0]), end=self._clock(timeline, span[1])))
-        elif asked.op == "adjust" and not chosen:              # "make it…": the one worked on last
+        elif asked.op == "adjust" and len({e.key for e in chosen}) != 1:       # "make it…": the one worked on last
             recent = next((e for edit in reversed(self._store.get_edits(session_id)) for e in edit.changed + edit.added), None)
-            chosen = [e for e in placed if recent is not None and e.key == recent.key]
+            chosen = [e for e in chosen or placed if recent is not None and e.key == recent.key] or chosen
         if not chosen:
             raise self._ask(self._say("assist_ask_range"), text)
+        if asked.op == "adjust" and self._say("part_caption") in asked.leave_out and all(
+                e.record.effect == "caption-pop" for e in chosen):
+            asked = replace(asked, op="remove")        # the words are all there is
         if asked.op == "remove" and len({e.key for e in chosen}) == 1 and (parts := self._named_parts(chosen[0], text)):
             asked = replace(asked, op="adjust", leave_out=parts)
         if asked.op == "remove":
@@ -328,7 +331,7 @@ class AssistService:
         end = min(max(e.end for e in chosen) + Fraction(_AROUND_S), timeline.end)
         self._remove(work, chosen, placed)
         wanted = next((e for e in library if e.id == asked.effect), None)
-        self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp)
+        self._add(work, start, end, wanted, {old.record.effect}, asked.text, 1, tmp, EffectTweak(colour=asked.colour))
         return blank.model_copy(update={"start_s": float(start), "end_s": float(end), "rejected": [old.record.effect]})
 
     @staticmethod
@@ -443,7 +446,7 @@ class AssistService:
         if effect is None:
             raise _Stop(self._say("change_unknown", name=self._label(old)))
         template, parts = TEMPLATES[effect.template], self._parts(old)
-        words, without, behind = record.text, list(record.tweak.without), record.tweak.behind
+        words, without, behind, colour = record.text, list(record.tweak.without), record.tweak.behind, record.tweak.colour
         done: list[str] = []
         cannot = list(asked.other)
         for name in dict.fromkeys(asked.leave_out):
@@ -463,6 +466,12 @@ class AssistService:
                 done.append(self._say("change_words", text=words))
             else:
                 cannot.append(self._say("change_words", text=asked.text))
+        if asked.colour and asked.colour != colour:
+            if template.recolour:
+                colour = asked.colour
+                done.append(self._say("change_colour"))
+            else:
+                cannot.append(self._say("change_colour"))
         if asked.behind and not behind:
             if template.behind and template.behind not in without:
                 behind = True
@@ -478,7 +487,7 @@ class AssistService:
         if path is None or not path.is_file():
             raise _Stop(self._say("change_no_footage", name=self._label(old)))
         work.on_step(self._say("assist_making", name=effect_label(effect.name, "")))
-        tweak = EffectTweak(without=without, behind=behind, seed=record.tweak.seed or old.key)
+        tweak = EffectTweak(without=without, behind=behind, colour=colour, seed=record.tweak.seed or old.key)
         clip_id, lines, _ = self._footage.lines(path, record.at_s, record.at_s + record.dur_s)
         try:
             cue = self._effects.make(effect, path, clip_id, record.at_s, words, " ".join(line.text for line in lines),
@@ -501,7 +510,8 @@ class AssistService:
             options.append(self._say("change_behind", name=template.parts[template.behind][self._lang == "en"]))
         name = self._label(effect)
         said = self._say("change_cannot", name=name, what="、".join(cannot)) if cannot else self._say("change_what", name=name)
-        said += "\n" + self._say("change_options_words" if template.captioned else "change_options")
+        said += "\n" + self._say(
+            "change_options_colour" if template.recolour else "change_options_words" if template.captioned else "change_options")
         return _Reply(PendingClarification(
             kind=ASK_CHANGE, question=said, options=[*options, self._say("change_swap"), self._say("change_remove"), self._say("cut_cancel")],
             resume_state={"at": self._clock(timeline, effect.start)}))
@@ -650,6 +660,9 @@ class AssistService:
             beat = _beat(spot, quote, template.anchor)
             at_s = min(max(beat, first), first + float(spot.piece.dur) - template.dur_s)
             try:
+                if tweak.colour and not template.recolour:
+                    tweak = tweak.model_copy(update={"colour": ""})
+                    work.warnings.append(self._say("assist_no_colour"))
                 cue = self._effects.make(effect, spot.piece.clip.path, spot.clip_id, at_s, text, spot.text,
                                          _day(spot.piece.clip.path), tweak)
             except EffectUnavailable as exc:

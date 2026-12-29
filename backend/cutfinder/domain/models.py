@@ -429,6 +429,7 @@ class EffectTweak(BaseModel, frozen=True):
 
     without: list[str] = []          # ids of the template's parts that are not drawn
     behind: bool = False             # its loose drawings are hidden by the people
+    colour: str = ""                 # "#RRGGBB" instead of the effect's own, where the template allows it
     seed: str = ""                   # key it was first drawn with, so that what is random stays the same
 
 

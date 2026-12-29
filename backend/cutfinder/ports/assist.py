@@ -20,6 +20,7 @@ class Instruction:
     effect: str = ""                 # library id of the effect to use, when one was named
     text: str = ""                   # the caption the user wants
     count: int = 1
+    colour: str = ""                 # "#RRGGBB" the caption should have
     leave_out: list[str] = field(default_factory=list)  # names of parts of the effect that should go
     behind: bool = False             # it should be behind the people
     other: list[str] = field(default_factory=list)      # what else should be different, in the user's words

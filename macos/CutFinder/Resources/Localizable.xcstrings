@@ -4151,6 +4151,16 @@
         }
       }
     },
+    "脸旁边要有放字的地方": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "needs room for the words beside the face"
+          }
+        }
+      }
+    },
     "花字最多 4 个字": {
       "localizations": {
         "en": {

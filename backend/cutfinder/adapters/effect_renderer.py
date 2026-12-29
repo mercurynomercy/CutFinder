@@ -249,7 +249,7 @@ class _Scene:
         with Image.open(frames[0]) as im:
             self.w, self.h = im.size
         self.u = min(self.w, self.h) / 1080       # sizes below are for a 1080-line picture
-        self.colour = _rgba(str(job.params["color"]))
+        self.colour = _rgba(job.tweak.colour or str(job.params["color"]))
         self._faces: Any = None
         self._rows: list[list[tuple[float, ...]]] = []
         self._masks: dict[int, list[SubjectMask]] = {}
@@ -480,6 +480,27 @@ def _bar(s: _Scene) -> tuple[Keys, Draw]:
         put(canvas, bar, s.w / 2 - (1 - min(1.0, pop(i, 0, s.f(.3)))) * s.w, y)
 
     return [], draw
+
+
+def _words(s: _Scene) -> tuple[Keys, Draw]:
+    """Nothing but the caption: low in the frame, and never on a face."""
+    whole = s.caption(s.colour)
+    if whole is None:
+        raise EffectUnavailable("no caption")
+    faces, turn = s.faces(), 3
+    main = [tuple(f) for f in faces[::5]] if faces is not None else []
+    for avoided in ([*main, *s.neighbours()], main):       # other people's faces too, if that is possible
+        for scale in (1, .8, .6):
+            text = whole.resize((round(whole.width * scale), round(whole.height * scale)), Image.Resampling.LANCZOS)
+            half_w, half_h = text.width / 2, text.height / 2 + text.width / 2 * math.sin(math.radians(turn))
+            low, high = s.h * .98 - half_h, s.h * .02 + half_h
+            for y in (min(s.h * .84, low), low, max(s.h * .15, high), high):
+                if all(abs(cx - s.w / 2) > half_w + .55 * fw or abs(cy - y) > half_h + .55 * fh for cx, cy, fw, fh in avoided):
+                    def draw(i: int, picture: Image.Image, canvas: Image.Image, text: Image.Image = text, y: float = y) -> None:
+                        put(canvas, text, s.w / 2, y, pop(i, 0, s.f(.25)), turn)
+
+                    return [], draw
+    raise EffectUnavailable("no room beside the face")
 
 
 def _haha(s: _Scene) -> tuple[Keys, Draw]:
@@ -1736,7 +1757,7 @@ def _theater(s: _Scene) -> tuple[Keys, Draw]:
 
 _DRAWERS: dict[str, Callable[[_Scene], tuple[Keys, Draw]]] = {
     "bighead-track": _bighead, "person-popout": _popout, "question-head": _headzoom, "exclaim-head": _headzoom,
-    "caption-bar": _bar, "caption-haha": _haha, "punch-in": _punch, "screen-shake": _shake, "speed-lines": _speed,
+    "caption-pop": _words, "caption-bar": _bar, "caption-haha": _haha, "punch-in": _punch, "screen-shake": _shake, "speed-lines": _speed,
     "freeze-frame": _freeze, "speechless-dots": _dots, "sweat-drop": _sweat, "fire-eyes": _fire, "kettle-steam": _kettle,
     "gloom-cloud": _cloud, "snot-bubble": _snot, "swirl-sky": _swirl, "giant-word": _giant,
     "thinking-cloud": _thinking, "sound-burst": _burst, "brain-loading": _loading, "laugh-heads": _laughs,

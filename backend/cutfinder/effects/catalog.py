@@ -42,7 +42,8 @@ class Template:
     keywords: tuple[str, ...]
     dur_s: float
     anchor: str = "start"            # the quote's "start" or "end" triggers it
-    needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption" | "scene" (other footage)
+    needs: tuple[str, ...] = ()      # "face" | "person_mask" | "headroom" | "short_caption" | "caption_room" | "scene" (other footage)
+    recolour: bool = False           # the user may ask for another colour
     captioned: bool = True           # draws the caption the model wrote
     needs_caption: bool = False      # and is nothing without it
     parts: Mapping[str, tuple[str, str]] = field(default_factory=dict)  # drawings that can be left out: id → zh, en
@@ -70,6 +71,9 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in (
     Template("exclaim-head", "感叹号大头", "head", ("吐槽", "下结论", "惊讶"), ("不会", "绝对", "！"),
              1.7, needs=("face",), params={"mark": "！", "color": "#FF4646", "zoom": 1.75},
              sfx=_sfx(("Impacts & Crashes/Impact Hit.caf", 0, -10), ("People/No! Cartoon 1.caf", .3, -8))),
+    Template("caption-pop", "花字", "caption", ("说到重点", "补一句吐槽", "点题"), ("重点是", "其实", "记住"),
+             2.4, needs=("caption_room",), needs_caption=True, recolour=True, params={"color": "#FFE228"},
+             sfx=_sfx(("Motions & Transitions/Swish 2.caf", 0, -12))),
     Template("caption-bar", "名字条+台词条", "caption", ("金句", "人物自我标签"), ("我们是", "我就是"),
              2.6, needs_caption=True, params={"color": "#FF7A3C"},
              sfx=_sfx(("Motions & Transitions/Swish 2.caf", 0, -8), ("Motions & Transitions/Bell Small.caf", .4, -10))),
@@ -152,6 +156,7 @@ LOOKS: dict[str, str] = {
     "person-popout": "整个上半身带彩色描边凸出来，旁边排着几个变小的同一个人，都带身体",
     "question-head": "画面推近到脸上，头两边冒出大问号",
     "exclaim-head": "画面推近到脸上，头两边冒出大感叹号",
+    "caption-pop": "只有一行描边花字，画面本身没有变化，也没有别的图案",
     "caption-bar": "画面上方一行花字，下方一条综艺字幕条：左边是带图标的名字条，右边是台词",
     "caption-haha": "人物背后铺满一行行重复的“哈哈哈哈”文字",
     "punch-in": "画面突然推近放大，加一行描边花字，没有别的图案",
