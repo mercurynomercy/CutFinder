@@ -134,6 +134,9 @@ class CutSessionStore(Protocol):
     def set_session_day_progress(self, session_id: int, day_index: int, day_total: int) -> None:
         """Set the live (day_index, day_total) for a running turn (ephemeral)."""
 
+    def set_session_reasons_progress(self, session_id: int, done: int, total: int) -> None:
+        """Say that the cut is done and *done* of *total* reasons for unused clips are written (ephemeral)."""
+
     def set_session_pending(self, session_id: int, pending: PendingClarification) -> None:
         """Persist a paused turn's question/options/resume state."""
 

@@ -122,30 +122,34 @@ class UnusedService:
 
     # ── the reasons ──────────────────────────────────────────────
 
-    def write_reasons(self, session_id: int, on_step: Callable[[str], None], *, later: bool = False,
+    def write_reasons(self, session_id: int, on_step: Callable[[str], None],
+                      on_count: Callable[[int, int], None] = lambda done, total: None, *, later: bool = False,
                       stop: Callable[[], bool] = lambda: False) -> None:
         """Have the model say why each unused clip was left out, where nothing is written yet.
 
         Stored day by day, so that a failure (which is raised) loses only the rest. No shot changes.
-        Ends early once *stop* says so.
+        *on_count* hears how many of them are written. Ends early once *stop* says so.
         """
         plan = self._store.get_latest_plan(session_id)
         if plan is None or self._llm is None:
             return
         own = {s.clip_id for s in original(plan).shots}
-        for day, clips in self._narration(plan).items():
-            note = next((n for n in plan.day_notes if n.date == day), DayNote(date=day))
-            done = {r.clip_id for r in note.unused}
-            left_out = [self._said(c) for c in clips if c.clip_id not in own and c.clip_id not in done]
+        written = {r.clip_id for n in plan.day_notes for r in n.unused}
+        days = self._narration(plan)
+        waiting = {d: [self._said(c) for c in clips if c.clip_id not in own | written] for d, clips in days.items()}
+        total, done = sum(map(len, waiting.values())), 0
+        for day, left_out in waiting.items():
             if not left_out or stop():
                 continue
+            on_count(done, total)
             on_step(message("unused_reasons", self._lang, day=day, n=len(left_out)))
-            kept = [self._said(c, plan) for c in clips if c.clip_id in own]
+            kept = [self._said(c, plan) for c in days[day] if c.clip_id in own]
             reasons: list[UnusedReason] = []
             try:
-                self._ask(plan, kept, left_out, reasons, stop)
+                self._ask(plan, kept, left_out, reasons, stop, lambda: on_count(done + len(reasons), total))
             finally:
                 self._keep(session_id, plan, day, [r.model_copy(update={"later": later}) for r in reasons])
+            done += len(left_out)
 
     def _keep(self, session_id: int, asked: CutPlan, day: str, reasons: list[UnusedReason]) -> None:
         """Add *reasons* to the plan there is now, unless it is no longer the cut that was *asked* about."""
@@ -159,12 +163,13 @@ class UnusedService:
             [*(n for n in plan.day_notes if n.date != day), note], key=lambda n: n.date)}))
 
     def _ask(self, plan: CutPlan, kept: list[Spoken], left_out: list[Spoken], reasons: list[UnusedReason],
-             stop: Callable[[], bool]) -> None:
+             stop: Callable[[], bool], on_count: Callable[[], None]) -> None:
         """Add to *reasons* what the model says about each of *left_out*; whatever it skips is asked once more."""
         assert self._llm is not None
         silent = [c for c in left_out if speech_length(c.text) <= HARDLY_SPEECH]
         reasons += [UnusedReason(clip_id=c.clip_id, kind="silent", reason=message(
             "unused_silent" if c.text else "unused_no_words", self._lang)) for c in silent]
+        on_count()
         names = {c.name: c.clip_id for c in [*kept, *left_out]}
         low, high = plan.target_min_s, plan.target_max_s
         target = (low, high) if low is not None and high is not None else None
@@ -176,6 +181,7 @@ class UnusedService:
                 batch = waiting[at:at + PER_CALL]
                 reply = self._llm.complete(reasons_prompt(kept, batch, target, self._lang))
                 reasons += read_reasons(parse_json_object(reply), batch, names)
+                on_count()
             answered = {r.clip_id for r in reasons}
             waiting = [c for c in waiting if c.clip_id not in answered]
 

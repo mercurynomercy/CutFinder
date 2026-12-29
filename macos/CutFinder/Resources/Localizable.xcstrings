@@ -2313,6 +2313,16 @@
         }
       }
     },
+    "初剪已完成，正在写理由 · %lld/%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rough cut done, writing reasons · %lld/%lld"
+          }
+        }
+      }
+    },
     "生成中 · 第 %lld/%lld 天": {
       "localizations": {
         "en": {

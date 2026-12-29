@@ -27,6 +27,8 @@ final class CutplanModel {
     var pending: CutPending?
     var dayIndex: Int?
     var dayTotal: Int?
+    /// Set while the rough cut is done and the reasons for the unused narration are being written.
+    var reasons: (done: Int, total: Int)?
     var loaded = false
     /// nil → follow the window width (shown when wide); set by the user's toggle.
     var showSessions: Bool?
@@ -40,9 +42,9 @@ final class CutplanModel {
     private static let activeKey = "cutfinder.cut-active-session"
     private static let libraryKey = "cutfinder.fcp-library", eventKey = "cutfinder.fcp-event"
     private var pollToken = 0
-    /// Bumped when a message to a running turn starts and ends its request
+    /// Bumped when a message to a running turn, or a new target, starts and ends its request
     /// (odd = in flight). A poll overlapping one may predate the stored message,
-    /// so it must not replace the messages or end the turn.
+    /// so it must not replace what the user did or end the turn.
     private var sends = 0
 
     var dayFraction: Double? {
@@ -78,7 +80,7 @@ final class CutplanModel {
         UserDefaults.standard.set(id, forKey: Self.activeKey)
         messages = []; plan = nil; unused = []; busy = false; events = []; pending = nil; target = nil; edits = []
         openTraces = []; openDays = []; phaseToggles = [:]
-        dayIndex = nil; dayTotal = nil
+        dayIndex = nil; dayTotal = nil; reasons = nil
         guard let d = try? await api.cutSession(id), token == pollToken else { return }
         messages = d.messages
         plan = d.plan
@@ -123,6 +125,8 @@ final class CutplanModel {
     func setTarget(_ t: CutTarget, _ api: APIClient) async throws {
         if activeID == nil { await newSession(api) }
         guard let id = activeID else { return }
+        sends += 1
+        defer { sends += 1 }
         try await api.setCutTarget(id, t)
         target = t
         UserDefaults.standard.set(t.library, forKey: Self.libraryKey)
@@ -202,7 +206,7 @@ final class CutplanModel {
         pollToken += 1
         let token = pollToken
         messages.append(CutMessage(role: "user", content: text))
-        pending = nil; busy = true; dayIndex = nil; dayTotal = nil
+        pending = nil; busy = true; dayIndex = nil; dayTotal = nil; reasons = nil
         openTraces.insert(currentTurn)
         do { try await api.sendCutMessage(id, text: text, pictures: pictures) } catch {
             busy = false
@@ -217,7 +221,7 @@ final class CutplanModel {
     /// the session reattaches.
     func detach() {
         pollToken += 1
-        busy = false; dayIndex = nil; dayTotal = nil; pending = nil
+        busy = false; dayIndex = nil; dayTotal = nil; reasons = nil; pending = nil
     }
 
     private func poll(_ id: Int, _ token: Int, _ api: APIClient) async {
@@ -231,6 +235,11 @@ final class CutplanModel {
                 if let p = d.plan { plan = p }
                 append(d.events ?? [])
                 dayIndex = d.session.day_index; dayTotal = d.session.day_total
+                if let done = d.session.reasons_done, let total = d.session.reasons_total {
+                    // The cut was just sent: the target can be changed again, so show the new project.
+                    if reasons == nil { target = d.target; edits = d.edits ?? [] }
+                    reasons = (done, total)
+                } else { reasons = nil }
                 if current { update(d.messages) }
                 if current, d.session.status != "running" {
                     plan = d.plan
@@ -267,7 +276,7 @@ final class CutplanModel {
     }
 
     private func finish() {
-        busy = false; dayIndex = nil; dayTotal = nil
+        busy = false; dayIndex = nil; dayTotal = nil; reasons = nil
         openTraces.remove(currentTurn)
     }
 }

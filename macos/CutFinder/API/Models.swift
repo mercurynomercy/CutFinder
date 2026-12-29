@@ -322,6 +322,8 @@ nonisolated struct CutSession: Codable, Identifiable, Hashable, Sendable {
     var progress: String?
     var day_index: Int?
     var day_total: Int?
+    var reasons_done: Int?      // set while only the reasons for unused narration are left to write
+    var reasons_total: Int?
     var pending: CutPending?
     var created_at: String?
     var updated_at: String?

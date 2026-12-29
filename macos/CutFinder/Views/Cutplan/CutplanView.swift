@@ -179,7 +179,9 @@ private struct ChatPanel: View {
             if m.busy {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
-                    Text(m.dayIndex.flatMap { i in m.dayTotal.map { String(localized: "生成中 · 第 \(i)/\($0) 天") } } ?? String(localized: "生成中…"))
+                    Text(m.reasons.map { String(localized: "初剪已完成，正在写理由 · \($0.done)/\($0.total)") }
+                         ?? m.dayIndex.flatMap { i in m.dayTotal.map { String(localized: "生成中 · 第 \(i)/\($0) 天") } }
+                         ?? String(localized: "生成中…"))
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 }
                 .foregroundStyle(Theme.accent)

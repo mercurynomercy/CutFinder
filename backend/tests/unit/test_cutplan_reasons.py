@@ -212,3 +212,25 @@ def test_reasons_for_an_older_cut_are_written_on_request() -> None:
     assert session is not None and session.status == "idle" and unused.days(sid)[0].missing == 0
     assert len(store.get_messages(sid)) == 1
     assert "unused" not in client.get(f"/api/cut/sessions/{sid}").json()["plan"]["day_notes"][0]
+
+
+def test_the_app_can_tell_that_only_the_reasons_are_left() -> None:
+    from cutfinder.api.cut_routes import _build_router
+
+    seen: list[tuple[Any, Any]] = []
+
+    class _Watched(_Model):
+        def complete(self, messages: Any) -> str:
+            session = client.get(f"/api/cut/sessions/{sid}").json()["session"]
+            seen.append((session["reasons_done"], session["reasons_total"]))
+            return super().complete(messages)
+
+    unused, store, sid = _service(_Watched([_soup()], [_WAIT]))
+    app = FastAPI()
+    app.include_router(_build_router(SimpleNamespace(cut_store=store, unused=unused)))
+    client = TestClient(app)
+    store.set_session_day_progress(sid, 5, 5)
+    CutPlanService(store, _Director(), unused=unused).write_reasons(sid)  # type: ignore[arg-type]
+    assert seen == [(2, 4), (3, 4)]                      # two clips are silent and need no model
+    session = client.get(f"/api/cut/sessions/{sid}").json()["session"]
+    assert session["reasons_total"] is None and session["reasons_done"] is None
