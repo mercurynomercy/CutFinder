@@ -425,6 +425,23 @@ class EffectDef(BaseModel, frozen=True):
     params: dict[str, Any] = {}
 
 
+class SoundDef(BaseModel, frozen=True):
+    """One sound of the library (``sounds/library/<id>/sound.json``)."""
+
+    id: str
+    name: str
+    aliases: list[str] = []          # other names it can be asked for by
+    scenes: list[str] = []           # when it suits
+    # "sound" has no picture; a "card" goes between two shots; a "reaction" covers the picture for a moment
+    kind: Literal["sound", "card", "reaction"] = "sound"
+    duration_s: float
+    gain_db: float = 0.0             # brings it to about the same loudness as the others
+    origin: str = ""                 # name of the file it was made from
+    origin_s: float = 0.0            # where it starts in there
+    enabled: bool = True
+    used: bool = False               # a Final Cut Pro project links to its files, so they have to stay
+
+
 class EffectTweak(BaseModel, frozen=True):
     """What the user wanted different about one effect on the timeline."""
 

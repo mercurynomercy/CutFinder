@@ -64,6 +64,9 @@ final class CutFinderUITests: XCTestCase {
         app.typeKey("7", modifierFlags: .command)
         waitForText(app, "Effects library", timeout: 5)
 
+        app.typeKey("8", modifierFlags: .command)
+        waitForText(app, "Sound library", timeout: 5)
+
         app.typeKey("1", modifierFlags: .command)
         waitForText(app, "Choose a library", timeout: 5)
     }

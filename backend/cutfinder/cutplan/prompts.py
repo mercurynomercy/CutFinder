@@ -715,6 +715,17 @@ _MESSAGES: dict[str, tuple[str, str]] = {
     "effect_preview_no_fit": ("试了 {n} 条素材，画面都不符合这个特效的限制，暂时做不了预览。",
                               "No preview yet: none of the clips tried ({n}) meets this effect's limits."),
     "effect_preview_failed": ("制作预览时出错：{reason}", "Making the preview failed: {reason}"),
+    # sound library
+    "sound_no_audio": ("这个文件里没有声音。", "This file has no sound."),
+    "sound_silent": ("这个文件从头到尾都是静音。", "This file is silent from start to end."),
+    "sound_too_long": ("太长了（{n} 秒，最多 {limit} 秒）。如果里面连着好几个声音，请用「导入合集」。",
+                       "Too long ({n} s, the limit is {limit} s). If it holds several sounds, use “Import a collection”."),
+    "sound_known": ("音效库里已经有同一段声音：{name}", "The library already has this sound: {name}"),
+    "sound_unreadable": ("读不了这个文件。", "This file cannot be read."),
+    "sound_collection_too_long": ("合集太长了，最多 {limit} 分钟。", "The collection is too long; the limit is {limit} minutes."),
+    "sound_unnamed": ("声音 {n}", "Sound {n}"),
+    "sound_in_use": ("Final Cut Pro 项目用过这个音效，删掉会让项目里的它离线。不想再用可以把它关掉。",
+                     "A Final Cut Pro project uses this sound and would lose it. Switch it off instead."),
     # agent loop (per-day)
     "accepted_text_shotlist": (
         "助手直接给出文字分镜，已采纳",

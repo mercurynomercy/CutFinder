@@ -384,6 +384,10 @@ cutfinder/
     - 魔性字喷涌只接受 1–4 个字的拟声词；大脑启动中把花字当大标题；哈哈哈飞头复制画面里的头，所以不支持 HDR。
   - **特效库**：`effects/index.json` + `library/builtin/`（定义在 `effects/catalog.py`，每次加载刷新）+ `library/custom/`（只增不改）。内置特效不带预览，首次使用时在本机生成，所以仓库和 App 包里没有任何人的画面。
   - **特效库页面**（⌘7，`Views/Effects/EffectsView.swift` → `api/effect_routes.py`）：浏览内置和自定义特效，看使用场景、限制和预览，单独开关，在 Finder 中打开文件夹；不能编辑或删除。
+  - **音效库**（⌘8，`Views/Sounds/SoundsView.swift` → `api/sound_routes.py` → `pipeline/sound_service.py`）：用户自己的音效，存在 `~/Library/Application Support/CutFinder/sounds/library/<编号>/`（`sound.json`、`sound.wav`，带画面的还有 `picture.mov`、`poster.jpg`）。仓库和 App 包里没有任何声音。文件是复制进来的，编号固定，用进项目后只能关掉、不能删。
+    - 类型：`sound` 只有声音；`card` 是插在两段之间的字卡；`reaction` 是盖住原画面的反应画面。
+    - 入库（`adapters/sound_cutter.py`）：裁首尾静音，按最响的 0.4 秒量响度并记下 `gain_db`（不改文件本身），裁掉画面自带的黑边，用波形互相关查重。
+    - 合集：画面在一个声音里是静止的，所以每段只认一帧字；字一变就在最近的停顿处切开。画面上没有名字就按停顿切。切出来的先放在 `incoming/`，用户试听、改名、勾选后才入库。
     - 开关存 `effects/disabled.json`，不写进会被刷新的 `effect.json` / `index.json`，所以 App 更新后仍然有效。
     - 关掉的特效不给模型看，也不作兜底（包括「推镜+花字」）或新特效的模板；已有粗剪里的保留记录，但不摆放、不导出，重新打开就恢复。
     - 缺预览时可以按需制作：`EffectsService.make_preview` 从当前素材库均匀挑最多 12 条视频（先 A-roll）依次试，用同一个渲染器出图；都不满足限制就返回原因。
