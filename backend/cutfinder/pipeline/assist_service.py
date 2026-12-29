@@ -23,7 +23,7 @@ from typing import Any
 from ..adapters.ffmpeg_probe import FfmpegProbe
 from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
 from ..cutplan.cut_requests import Unclear, as_model, clip_rows, from_model, resolve
-from ..cutplan.fcp_cut import CannotCut, cut
+from ..cutplan.fcp_cut import CannotCut, Insert, cut
 from ..cutplan.fcp_edit import (
     add_effect,
     as_new_project,
@@ -35,6 +35,7 @@ from ..cutplan.fcp_edit import (
     remove_effect,
     set_effect_sounds,
 )
+from ..cutplan.fcp_footage import footage_clip, places
 from ..cutplan.fcp_timeline import (
     TAKEN,
     Piece,
@@ -108,10 +109,14 @@ class _Reply(Exception):
 class Reply:
     """An answer to a question that is not an instruction by itself."""
 
-    does: str                        # "cut" | "list" | "revise" | "readd" | "nothing"
+    does: str                        # "cut" | "list" | "revise" | "readd" | "nothing" | "footage"
     said: str
     pending: PendingClarification
     edits: list[TimelineEdit] = field(default_factory=list)
+
+
+# Not an answer: list where the clips added back to the rough cut go in the project.
+INSERT_ADDED = Reply("footage", "", PendingClarification(kind="", question=""))
 
 
 @dataclass(frozen=True)
@@ -235,6 +240,8 @@ class AssistService:
 
         work = _Work(timeline, target, on_step)
         modified = next((p.modified for p in projects if p.name == target.project), "")
+        if isinstance(text, Reply) and text.does == "footage":
+            raise self._propose_footage(work, session_id, projects, modified)
         if isinstance(text, str):
             edit = self._change(work, session_id, text, tmp, pictures, modified)
         elif text.does == "resound":
@@ -285,15 +292,11 @@ class AssistService:
 
     def _check_version(self, target: FcpTarget, projects: list[ProjectInfo], text: str) -> None:
         """Ask when the user went on working on another version than the assistant's last one."""
-        now = _family(target.project, projects, target.event)
-        if not target.known or target.project not in now:
-            return
-        newer = [name for name, changed in now.items() if name != target.project
-                 and changed > now[target.project] and target.known.get(name) != changed]
+        newer, now = _newer(target, projects)
         if newer:
             raise _Reply(PendingClarification(
-                kind=ASK_VERSION, question=self._say("assist_ask_version", newer=newer[0]),
-                options=[newer[0], target.project], resume_state={"text": text, "known": now}))
+                kind=ASK_VERSION, question=self._say("assist_ask_version", newer=newer),
+                options=[newer, target.project], resume_state={"text": text, "known": now}))
 
     # ── understanding ────────────────────────────────────────────
 
@@ -308,7 +311,7 @@ class AssistService:
         blank = self._blank(work)
         carried = _PICTURED.search(text)
         text = _PICTURED.sub("", text).strip()
-        card_listed = before is not None and any(e.op == "insert" for e in before.edits)
+        card_listed = before is not None and any(e.op == "insert" and e.sound for e in before.edits)
         if is_another(text) and not pictures and not card_listed:
             try:
                 return self._another(work, session_id, placed, blank, tmp)
@@ -489,7 +492,7 @@ class AssistService:
         return self._propose(work, text, [as_model(e) for e in edits], modified)
 
     def _cut_list(self, timeline: Timeline) -> CutList:
-        return CutList(timeline, self._footage, self._effects.record_of, self._say, self._sounds.card, self._sounds.picture_of)
+        return CutList(timeline, self._footage, self._effects.record_of, self._say, self._inserted, self._sounds.picture_of)
 
     def _propose(self, work: _Work, text: str, edits: list[TimelineEdit], modified: str, note: str = "") -> _Reply:
         """The list of cuts for the user to confirm."""
@@ -504,6 +507,38 @@ class AssistService:
             options=[self._say("cut_apply"), self._say("cut_cancel")],
             resume_state={"text": text, "project": work.target.project, "modified": modified}))
 
+    def _inserted(self, edit: TimelineEdit) -> Insert:
+        """What the *edit* puts into the storyline: a card of the library, or footage."""
+        if not edit.path:
+            return self._sounds.card(edit)
+        path = Path(edit.path)
+        if not path.is_file():
+            raise Unclear("insert_missing", list=path.name)
+        info = parse_probe(FfmpegProbe().probe_json(path))
+        return Insert(Fraction(edit.start_s), lambda timeline: footage_clip(
+            timeline, path, info, edit.from_s, edit.from_s + edit.end_s - edit.start_s))
+
+    def _propose_footage(self, work: _Work, session_id: int, projects: list[ProjectInfo], modified: str) -> _Reply:
+        """The clips added back to the rough cut that the project does not have, each at its place."""
+        project = work.target.project
+        newer, now = _newer(work.target, projects)
+        if newer:                            # the next click means it
+            self._store.set_target(session_id, work.target.model_copy(update={"known": now}))
+            raise _Stop(self._say("insert_version", newer=newer, project=project))
+        plan = self._store.get_latest_plan(session_id)
+        found = places(work.timeline, plan.shots, plan.added) if plan is not None else []
+        if not found:
+            raise _Stop(self._say("insert_none", project=project))
+        edits = [TimelineEdit(
+            op="insert", start_s=float(p.at), end_s=float(p.at) + p.shot.out_s - p.shot.in_s, words=p.shot.content,
+            path=p.shot.clip_path or "", from_s=p.shot.in_s, name=Path(p.shot.clip_path or "").stem,
+        ) for p in found if p.at is not None]
+        lost_ones = "、".join(Path(p.shot.clip_path or "").stem for p in found if p.at is None)
+        note = self._say("insert_no_place", list=lost_ones, project=project) if lost_ones else ""
+        if not edits:
+            raise _Stop(note)
+        return self._propose(work, "", edits, modified, note)
+
     def _cannot(self, timeline: Timeline, why: CannotCut) -> _Stop:
         return _Stop(self._say(f"cut_{why.why}", at=self._clock(timeline, why.at)))
 
@@ -511,7 +546,7 @@ class AssistService:
         tc_start = work.timeline.tc_start
         cuts = self._cut_list(work.timeline)
         try:
-            outcome = cut(work.timeline, [from_model(e, self._sounds.card) for e in edits], self._effects.record_of)
+            outcome = cut(work.timeline, [from_model(e, self._inserted) for e in edits], self._effects.record_of)
         except CannotCut as why:
             raise self._cannot(work.timeline, why) from why
         work.timeline = outcome.timeline
@@ -1021,6 +1056,15 @@ def _audio(items: Iterable[tuple[str, float, float]]) -> dict[str, AudioInfo]:
 def _media(clip: EffectClip) -> dict[str, MediaInfo]:
     probe = FfmpegProbe()
     return {path: parse_probe(probe.probe_json(Path(path))) for path, _ in clip.layers}
+
+
+def _newer(target: FcpTarget, projects: list[ProjectInfo]) -> tuple[str, dict[str, str]]:
+    """The version that was changed after the assistant's last one ("" when none was), and when each was changed."""
+    now = _family(target.project, projects, target.event)
+    if not target.known or target.project not in now:
+        return "", now
+    return next((name for name, changed in now.items() if name != target.project
+                 and changed > now[target.project] and target.known.get(name) != changed), ""), now
 
 
 def _family(name: str, projects: Iterable[ProjectInfo], event: str) -> dict[str, str]:

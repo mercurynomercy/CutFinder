@@ -94,6 +94,8 @@ nonisolated struct APIClient: Sendable {
     }
     /// Has the missing reasons written; the session runs meanwhile.
     func writeReasons(_ id: Int) async throws { try await send("POST", "cut/sessions/\(id)/unused/reasons") }
+    /// Has the places of the clips added back listed for the current Final Cut Pro project.
+    func insertAdded(_ id: Int) async throws { try await send("POST", "cut/sessions/\(id)/added/insert") }
     func setAddedBack(_ id: Int, clip: Int, _ on: Bool) async throws -> CutPlan {
         (try await decode(send(on ? "PUT" : "DELETE", "cut/sessions/\(id)/added/\(clip)")) as PlanResponse).plan
     }

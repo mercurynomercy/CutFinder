@@ -82,17 +82,33 @@ struct DirectorNotes: View {
             HStack {
                 Text("已加回 \(count) 条，其他镜头不变").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text)
                 Spacer()
-                Button(app.cut.sending ? "正在发送…" : "送进 Final Cut Pro") { Task { await app.sendRoughCut() } }
-                    .buttonStyle(.primary)
-                    .disabled(app.cut.sending || app.cut.busy || (app.cut.target?.event ?? "").isEmpty)
+                if project.isEmpty {
+                    sendButton("送进 Final Cut Pro").buttonStyle(.primary)
+                } else {
+                    sendButton("做成新项目").buttonStyle(.ghost)
+                    Button("插进当前项目") { Task { await app.insertAdded() } }
+                        .buttonStyle(.primary)
+                        .disabled(app.cut.sending || app.cut.busy || app.cut.pending != nil)
+                }
             }
-            Text((app.cut.target?.event ?? "").isEmpty
-                 ? "先在右边选好资源库和事件。"
-                 : "会生成新项目，原来的项目不动。新项目不带你在 Final Cut Pro 或剪辑助手里做过的改动。")
+            Text(what)
                 .font(Theme.caption).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: Theme.rSmall).fill(Theme.fieldBG))
+    }
+
+    private var project: String { app.cut.target?.project ?? "" }
+
+    private func sendButton(_ title: LocalizedStringKey) -> some View {
+        Button(app.cut.sending ? "正在发送…" : title) { Task { await app.sendRoughCut() } }
+            .disabled(app.cut.sending || app.cut.busy || (app.cut.target?.event ?? "").isEmpty)
+    }
+
+    private var what: LocalizedStringKey {
+        if (app.cut.target?.event ?? "").isEmpty { return "先在右边选好资源库和事件。" }
+        if project.isEmpty { return "会生成新项目，原来的项目不动。新项目不带你在 Final Cut Pro 或剪辑助手里做过的改动。" }
+        return "插进当前项目：保留你在“\(project)”里做过的改动，先列出位置给你确认，再存成新版本。做成新项目：按初剪重新生成，不带这些改动。"
     }
 
     private var target: String {
