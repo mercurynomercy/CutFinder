@@ -87,7 +87,8 @@ def test_ids_become_names() -> None:
 def test_bare_ids_of_older_notes() -> None:
     refs = _refs()
     assert refs.marked("开场（5）→ 5/59，5–59重复，删掉5等", DAY) == "开场（#5）→ #5/#59，#5–#59重复，删掉#5等"
-    for text in ("59s", "5 条", "约 59", "09:59", "4.5", "5/20", "第 5 段", "5–59s", "#5 和 59", "2026-04-05"):
+    assert refs.marked("照片 5/59 时长未知", DAY) == "照片 #5/#59 时长未知"
+    for text in ("59s", "59 时", "5 条", "约 59", "09:59", "4.5", "5/20", "第 5 段", "5–59s", "#5 和 59", "2026-04-05"):
         assert refs.marked(text, DAY) == text
     may = Refs({4: ClipRef(4, "A-0004", DAY), 25: ClipRef(25, "A-0025", DAY)}.get)
     assert may.marked("4/25 的 4/25/4", DAY) == "4/25 的 #4/#25/#4"
