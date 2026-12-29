@@ -62,6 +62,7 @@ class LibraryContext:
         self.worker_queue: Any = None
         self.cut_store: Any = None  # rough-cut director sessions (§3.15)
         self.effects: Any = None  # comic effects of the rough cuts
+        self.unused: Any = None  # the narration the rough cuts left out
         self.sounds: Any = None  # the user's own sounds
         self.fcp: Any = None  # reads Final Cut Pro libraries
         # What the user asked the assistant to remember; the same for every library.
@@ -267,6 +268,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     from cutfinder.pipeline.cutplan_service import CutPlanService
     from cutfinder.pipeline.effects_service import EffectsService
     from cutfinder.pipeline.sound_service import SoundService
+    from cutfinder.pipeline.unused_service import UnusedService
     from cutfinder.sounds.library import SoundLibrary
 
     cut_store = SqliteCutSessionStore(conn)
@@ -319,10 +321,11 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         sound_library,
         FfmpegSoundCutter(SwiftVisionAnalyzer(cover_cache / "bin")), ui_language=prefs.ui_language)
     fcp = FcpTool(prefs.ui_language)
+    unused = UnusedService(cut_store, cut_retriever, prefs.ui_language)
     cutplan_service = CutPlanService(
         cut_store, cut_director, retriever=cut_retriever, llm=OpenAIAgentClient(config),
         ui_language=prefs.ui_language, effects=effects, exporter=CutExporter(cut_store, effects, fcp),
-        memory=ctx.memory,
+        memory=ctx.memory, unused=unused,
         assist=AssistService(
             cut_store, fcp, effects,
             LLMAssistModel(
@@ -365,6 +368,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
     ctx.worker_queue = worker_queue
     ctx.cut_store = cut_store
     ctx.effects = effects
+    ctx.unused = unused
     ctx.sounds = sounds
     ctx.fcp = fcp
     ctx.prefs = config.prefs  # per-library prefs (incl. ui_language) for route access

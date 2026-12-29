@@ -22,8 +22,10 @@ from fastapi import Request  # module-level: FastAPI resolves annotations via gl
 from fastapi.concurrency import run_in_threadpool
 
 from cutfinder.adapters.cut_preview import render_join
+from cutfinder.adapters.sqlite_footage import CatalogFootageRetriever
 from cutfinder.domain.models import FcpTarget
 from cutfinder.pipeline.cut_export import CutExporter, ExportError
+from cutfinder.pipeline.unused_service import CannotAdd, UnusedService
 
 _T = TypeVar("_T")
 
@@ -55,7 +57,6 @@ def _build_router(ctx: Any) -> Any:
     """Construct the rough-cut ``APIRouter`` reading adapters from *ctx*."""
     from fastapi import APIRouter, HTTPException
 
-    from cutfinder.cutplan.format import to_shotlist_markdown
     from cutfinder.domain.models import ChatMessage, CutPlan, RoughCutRequest
 
     router = APIRouter(prefix="/api/cut", tags=["RoughCut"])
@@ -88,10 +89,12 @@ def _build_router(ctx: Any) -> Any:
             "created_at": s.created_at, "updated_at": s.updated_at,
         }
 
+    def _unused() -> UnusedService:
+        repository: Any = getattr(ctx, "repository", None)
+        return getattr(ctx, "unused", None) or UnusedService(_store(), CatalogFootageRetriever(repository))
+
     def _plan_dict(plan: CutPlan) -> dict[str, Any]:
-        data = plan.model_dump()
-        data["markdown"] = to_shotlist_markdown(plan)
-        return data
+        return _unused().shown_plan(plan)
 
     def _exported(action: Callable[[CutExporter], _T]) -> _T:
         exporter = CutExporter(_store(), getattr(ctx, "effects", None), getattr(ctx, "fcp", None))
@@ -138,13 +141,17 @@ def _build_router(ctx: Any) -> Any:
         ]
         plan = store.get_latest_plan(session_id)
         target = store.get_target(session_id)
+        unused = _unused()
+        refs = unused.refs()
         return {
             "session": _session_dict(session),
             "target": target.model_dump(exclude={"known"}) if target is not None else None,
             "edits": [e.model_dump() for e in store.get_edits(session_id)],
             "messages": messages,
             "plan": _plan_dict(plan) if plan is not None else None,
-            "events": [e.model_dump() for e in store.get_events(session_id, after=events_after)],
+            "events": [
+                unused.shown_event(e.model_dump(), refs) for e in store.get_events(session_id, after=events_after)
+            ],
         }
 
     @router.delete("/sessions/{session_id}")
@@ -209,6 +216,29 @@ def _build_router(ctx: Any) -> Any:
             raise HTTPException(status_code=404, detail="Session not found")
         plan = store.get_latest_plan(session_id)
         return {"plan": _plan_dict(plan) if plan is not None else None}
+
+    # ── narration the rough cut left out ─────────────────
+
+    @router.get("/sessions/{session_id}/unused")
+    def unused_clips(session_id: int) -> dict[str, Any]:
+        if _store().get_session(session_id) is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return {"days": [d.model_dump() for d in _unused().days(session_id)]}
+
+    @router.put("/sessions/{session_id}/added/{clip_id}")
+    def add_back(session_id: int, clip_id: int) -> dict[str, Any]:
+        """Put a left-out clip into the rough cut at its shooting time."""
+        return _set_added(session_id, clip_id, True)
+
+    @router.delete("/sessions/{session_id}/added/{clip_id}")
+    def take_out_again(session_id: int, clip_id: int) -> dict[str, Any]:
+        return _set_added(session_id, clip_id, False)
+
+    def _set_added(session_id: int, clip_id: int, on: bool) -> dict[str, Any]:
+        try:
+            return {"plan": _plan_dict(_unused().set_added(session_id, clip_id, on))}
+        except CannotAdd as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
     # ── Final Cut Pro ─────────────────────────────────────
 

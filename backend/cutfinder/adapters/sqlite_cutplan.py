@@ -385,6 +385,11 @@ class SqliteCutSessionStore:
         data: dict[str, Any] = json.loads(r[0])
         return CutPlan(**data)
 
+    def get_plans(self, session_id: int) -> list[CutPlan]:
+        c = self._conn.cursor()
+        c.execute("SELECT plan_json FROM cut_plans WHERE session_id = ? ORDER BY id", (session_id,))
+        return [CutPlan(**json.loads(r[0])) for r in c.fetchall()]
+
     # ── effects ──────────────────────────────────────────────────
 
     def save_effects(self, session_id: int, effects: SessionEffects) -> None:

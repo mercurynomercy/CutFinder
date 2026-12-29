@@ -23,11 +23,13 @@ from ..cutplan.interpret import fields_mentioned, interpret_request
 from ..cutplan.preflight import check_preflight, shooting_days
 from ..cutplan.prompts import message
 from ..cutplan.request_parse import parse_request_fields
-from ..domain.models import ChatMessage, CutEvent, CutSession, PendingClarification, RoughCutRequest
+from ..cutplan.unused import original
+from ..domain.models import ChatMessage, CutEvent, CutPlan, CutSession, PendingClarification, RoughCutRequest
 from ..ports.cutplan import CutSessionStore, LLMAgentClient
 from .assist_service import AssistService, Reply
 from .cut_export import CutExporter, ExportError
 from .effects_service import EffectsService
+from .unused_service import UnusedService
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,7 @@ class CutPlanService:
         exporter: CutExporter | None = None,
         assist: AssistService | None = None,
         memory: AssistantMemory | None = None,
+        unused: UnusedService | None = None,
     ) -> None:
         self._store = store
         self._director = director
@@ -57,6 +60,7 @@ class CutPlanService:
         self._exporter = exporter
         self._assist = assist
         self._memory = memory
+        self._unused = unused
         # Per session, messages already queued when a turn paused on a question:
         # they were not written as its answer, so they run after the answer.
         self._held: dict[int, list[str]] = {}
@@ -179,9 +183,9 @@ class CutPlanService:
         try:
             result = self._director.generate(
                 req, history, director_text,
-                prior_plan=prior_plan,
+                prior_plan=original(prior_plan) if prior_plan is not None else None,
                 on_progress=lambda text: self._store.set_session_progress(session_id, text),
-                on_partial=lambda plan: self._store.save_plan(session_id, plan),
+                on_partial=lambda plan: self._save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
                 on_event=lambda e: self._store.append_event(session_id, e),
             )
@@ -293,13 +297,20 @@ class CutPlanService:
             session_id, ChatMessage(role="assistant", content=result.assistant_text),
         )
         if result.plan is not None:
-            self._store.save_plan(session_id, result.plan)
+            self._save_plan(session_id, result.plan)
         self._add_effects(session_id)
         if result.plan is not None:
             self._send(session_id)
         self._store.set_session_status(session_id, "running" if self._queued(session_id) else "idle")
         self._store.clear_session_progress(session_id)
         return result
+
+    def _save_plan(self, session_id: int, plan: CutPlan) -> None:
+        """Store a plan the director made; what the user had added back stays in it."""
+        before = self._store.get_latest_plan(session_id)
+        if self._unused is not None and before is not None and before.added:
+            plan = self._unused.keep_added(plan, before.added)
+        self._store.save_plan(session_id, plan)
 
     def _add_effects(self, session_id: int) -> None:
         """Runs on every finished turn: unchanged shots cost no model call."""
@@ -355,9 +366,10 @@ class CutPlanService:
         prior_plan = self._store.get_latest_plan(session_id)
         try:
             result = self._director.resume_day(
-                req, pending.resume_state, user_text, prior_plan=prior_plan,
+                req, pending.resume_state, user_text,
+                prior_plan=original(prior_plan) if prior_plan is not None else None,
                 on_progress=lambda text: self._store.set_session_progress(session_id, text),
-                on_partial=lambda plan: self._store.save_plan(session_id, plan),
+                on_partial=lambda plan: self._save_plan(session_id, plan),
                 on_day=lambda idx, n: self._store.set_session_day_progress(session_id, idx, n),
                 on_event=lambda e: self._store.append_event(session_id, e),
             )

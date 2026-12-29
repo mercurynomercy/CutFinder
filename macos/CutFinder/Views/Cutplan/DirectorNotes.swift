@@ -6,7 +6,13 @@ import SwiftUI
 struct DirectorNotes: View {
     @Environment(AppState.self) private var app
     let plan: CutPlan
-    @State private var opened: Set<String> = []
+    @State private var playing: Playing?
+
+    private struct Playing: Identifiable {
+        let name: String
+        let path: String
+        var id: String { path }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -21,7 +27,8 @@ struct DirectorNotes: View {
             ForEach(Array(plan.todoItems.enumerated()), id: \.offset) { _, item in
                 warning("\(Fmt.day(item.date)) · \(item.text)", Theme.warning)
             }
-            ForEach((plan.day_notes ?? []).filter { !$0.text.isEmpty }, id: \.date) { noteCard($0) }
+            ForEach(days, id: \.self) { dayCard($0) }
+            if let n = plan.added?.count, n > 0 { addedBar(n) }
             if (plan.day_notes ?? []).isEmpty, !plan.note.isEmpty {
                 // Plans made before per-day notes kept one combined note.
                 Text(plan.note).font(.system(size: 12)).foregroundStyle(Theme.text2)
@@ -29,6 +36,50 @@ struct DirectorNotes: View {
             }
         }
         .frame(maxWidth: 560, alignment: .leading)
+        .task(id: app.cut.busy ? nil : plan) { if !app.cut.busy { await app.cut.loadUnused(app.api) } }
+        .sheet(item: $playing) { clip in
+            VStack(spacing: 10) {
+                HStack {
+                    Text(verbatim: clip.name).font(Theme.title).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button("关闭") { playing = nil }.buttonStyle(.ghost).keyboardShortcut(.cancelAction)
+                }
+                CutPlayer(url: URL(fileURLWithPath: clip.path)).frame(width: 720, height: 405)
+            }
+            .padding(16)
+        }
+    }
+
+    /// Days with a note or with narration that was left out.
+    private var days: [String] {
+        let noted = (plan.day_notes ?? []).filter { !$0.text.isEmpty }.map(\.date)
+        return Set(noted + app.cut.unused.filter { !$0.clips.isEmpty }.map(\.date)).sorted()
+    }
+
+    private func play(_ name: String, _ path: String) {
+        guard FileManager.default.fileExists(atPath: path) else {
+            return app.notify(.error, String(localized: "找不到 \(name) 的视频文件"))
+        }
+        playing = Playing(name: name, path: path)
+    }
+
+    /// The rough cut has clips the user put back; Final Cut Pro has not.
+    private func addedBar(_ count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("已加回 \(count) 条，其他镜头不变").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text)
+                Spacer()
+                Button(app.cut.sending ? "正在发送…" : "送进 Final Cut Pro") { Task { await app.sendRoughCut() } }
+                    .buttonStyle(.primary)
+                    .disabled(app.cut.sending || app.cut.busy || (app.cut.target?.event ?? "").isEmpty)
+            }
+            Text((app.cut.target?.event ?? "").isEmpty
+                 ? "先在右边选好资源库和事件。"
+                 : "会生成新项目，原来的项目不动。新项目不带你在 Final Cut Pro 或剪辑助手里做过的改动。")
+                .font(Theme.caption).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: Theme.rSmall).fill(Theme.fieldBG))
     }
 
     private var target: String {
@@ -52,36 +103,65 @@ struct DirectorNotes: View {
         .background(RoundedRectangle(cornerRadius: Theme.rSmall).fill(color.opacity(0.08)))
     }
 
-    private func noteCard(_ n: DayNote) -> some View {
-        let open = opened.contains(n.date)
+    private func dayCard(_ date: String) -> some View {
+        let open = app.cut.openDays.contains(date)
+        let note = plan.day_notes?.first { $0.date == date }
+        let unused = app.cut.unused.first { $0.date == date }.flatMap { $0.clips.isEmpty ? nil : $0 }
         return VStack(alignment: .leading, spacing: 8) {
             Button {
                 withAnimation(Theme.animation) {
-                    if open { opened.remove(n.date) } else { opened.insert(n.date) }
+                    if open { app.cut.openDays.remove(date) } else { app.cut.openDays.insert(date) }
                 }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(open ? 0 : -90)).foregroundStyle(Theme.text3)
-                    Text(Fmt.day(n.date)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-                    if n.revised {
+                    Text(Fmt.day(date)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                    if note?.revised == true {
                         Text("审片后已改").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.text2)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(RoundedRectangle(cornerRadius: 4).fill(Theme.fieldBG))
                     }
                     Spacer()
+                    if let unused {
+                        Text("\(unused.clips.count) 条 A-roll 没用").font(Theme.caption).foregroundStyle(Theme.text3)
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if open {
-                Text(n.text).font(.system(size: 12)).foregroundStyle(Theme.text2).lineSpacing(3)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if let note, !note.text.isEmpty {
+                    Text(linked(note)).font(.system(size: 12)).foregroundStyle(Theme.text2).lineSpacing(3)
+                        .tint(Theme.accent)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .environment(\.openURL, OpenURLAction { url in
+                            if let i = Int(url.lastPathComponent), let clips = note.clips, clips.indices.contains(i) {
+                                play(clips[i].name, clips[i].path)
+                            }
+                            return .handled
+                        })
+                }
+                if let unused { UnusedClips(day: unused, play: play) }
             }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: Theme.rSmall).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.rSmall).strokeBorder(Theme.cardBorder))
+    }
+
+    /// The note with every clip it names as a link that plays it.
+    private func linked(_ note: DayNote) -> AttributedString {
+        var text = AttributedString(note.text)
+        // Longest first: "9/13 A-0001" contains "A-0001".
+        for (i, clip) in (note.clips ?? []).enumerated().sorted(by: { $0.element.name.count > $1.element.name.count }) {
+            var from = text.startIndex
+            while let r = text[from...].range(of: clip.name) {
+                if text[r].link == nil { text[r].link = URL(string: "cutfinder-clip:/\(i)") }
+                from = r.upperBound
+            }
+        }
+        return text
     }
 }
 

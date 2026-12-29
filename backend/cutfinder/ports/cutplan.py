@@ -161,6 +161,9 @@ class CutSessionStore(Protocol):
     def get_latest_plan(self, session_id: int) -> CutPlan | None:
         """Return the most recent plan for a session, if any."""
 
+    def get_plans(self, session_id: int) -> list[CutPlan]:
+        """Every plan stored for a session, oldest first."""
+
     def append_event(self, session_id: int, event: CutEvent) -> CutEvent:
         """Persist one step of the running turn's generation trace."""
 

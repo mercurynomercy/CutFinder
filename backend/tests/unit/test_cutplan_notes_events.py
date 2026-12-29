@@ -116,7 +116,7 @@ def test_critic_redo_replaces_the_days_note_instead_of_appending() -> None:
     ]
     issue = next(e for e in events if e.kind == "critic_issue")
     assert issue.day == "2026-04-25"
-    assert issue.data == {"issue": "节奏拖沓", "action": "剪短"}
+    assert issue.data == {"issue": "节奏拖沓", "action": "剪短", "rows": [1]}
 
 
 def test_redone_day_with_empty_note_drops_the_stale_note() -> None:

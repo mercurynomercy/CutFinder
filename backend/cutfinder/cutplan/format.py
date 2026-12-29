@@ -13,7 +13,7 @@ from ..domain.models import CutPlan, FailedDay, Shot
 
 # Output language is Chinese by default (matches the project), but the static
 # labels are kept terse so the table stays readable in any editor.
-_HEADER = "| # | 日期 | 入–出 | 时长 | 类型 | 文件 | 缩略图 | 内容/台词 | 用途·理由 |"
+_HEADER = "| 序号 | 日期 | 入–出 | 时长 | 类型 | 文件 | 缩略图 | 内容/台词 | 用途·理由 |"
 _DIVIDER = "|---|---|---|---|---|---|---|---|---|"
 
 _ROLL_LABEL = {"a": "A-roll", "b": "B-roll"}
@@ -49,7 +49,7 @@ def _shot_row(index: int, shot: Shot, host: int = 0) -> str:
     tc = f"{format_timecode(shot.in_s)} – {format_timecode(shot.out_s)}"
     roll = _ROLL_LABEL.get(shot.roll, shot.roll or "")
     if shot.placement == "cover" and shot.cover_at_s is not None:
-        roll += f"（盖在 #{host} 上，自 {format_timecode(shot.cover_at_s)}）"
+        roll += f"（盖在第 {host} 行上，自 {format_timecode(shot.cover_at_s)}）"
     thumb = f"![]({shot.thumb_ref})" if shot.thumb_ref else ""
     return (
         f"| {index} | {_escape(shot.clip_date)} | {tc} | {format_duration(span)} | {roll} "

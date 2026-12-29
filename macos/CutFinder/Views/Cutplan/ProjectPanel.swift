@@ -6,7 +6,6 @@ struct ProjectPanel: View {
     @Environment(AppState.self) private var app
     @State private var newEvent = ""
     @State private var namingEvent = false
-    @State private var sending = false
 
     private var m: CutplanModel { app.cut }
 
@@ -90,7 +89,7 @@ struct ProjectPanel: View {
                 }
             }
         }
-        .disabled(m.busy || sending)
+        .disabled(m.busy || m.sending)
     }
 
     private var events: [String] {
@@ -140,25 +139,11 @@ struct ProjectPanel: View {
     // MARK: Rough cut
 
     private var sendButton: some View {
-        Button { send() } label: {
-            Label(sending ? "正在发送…" : "把粗剪发送到 Final Cut Pro", systemImage: "film.stack").frame(maxWidth: .infinity)
+        Button { Task { await app.sendRoughCut() } } label: {
+            Label(m.sending ? "正在发送…" : "把粗剪发送到 Final Cut Pro", systemImage: "film.stack").frame(maxWidth: .infinity)
         }
         .buttonStyle(.primary)
-        .disabled(sending || m.busy || (m.target?.event ?? "").isEmpty)
-    }
-
-    private func send() {
-        sending = true
-        Task {
-            defer { sending = false }
-            do {
-                guard let sent = try await m.sendCut(app.api) else { return }
-                let missing = sent.lost.isEmpty ? [] : [String(localized: "Final Cut Pro 没有接收：\(sent.lost.joined(separator: "、"))")]
-                let notes = sent.notes + missing
-                app.notify(notes.isEmpty ? .success : .warning, String(localized: "已发送到 Final Cut Pro：\(sent.project)"),
-                           notes.joined(separator: "\n"))
-            } catch { app.report(error, String(localized: "发送到 Final Cut Pro 失败")) }
-        }
+        .disabled(m.sending || m.busy || (m.target?.event ?? "").isEmpty)
     }
 
     // MARK: History
@@ -212,5 +197,25 @@ struct ProjectPanel: View {
             Text(Fmt.clock(e.start_s.rounded(.down))).font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(Theme.text2)
             Text(e.label).font(.system(size: 12)).foregroundStyle(Theme.text)
         }
+    }
+}
+
+extension AppState {
+    /// Adds the rough cut to the chosen event as a new project.
+    func sendRoughCut() async {
+        guard !cut.sending else { return }
+        cut.sending = true
+        defer { cut.sending = false }
+        do {
+            guard let sent = try await cut.sendCut(api) else { return }
+            let missing = sent.lost.isEmpty ? [] : [String(localized: "Final Cut Pro 没有接收：\(sent.lost.joined(separator: "、"))")]
+            let notes = sent.notes + missing
+            notify(notes.isEmpty ? .success : .warning, String(localized: "已发送到 Final Cut Pro：\(sent.project)"),
+                   notes.joined(separator: "\n"))
+        } catch { report(error, String(localized: "发送到 Final Cut Pro 失败")) }
+    }
+
+    func setAddedBack(_ clip: UnusedClip, _ on: Bool) async {
+        do { try await cut.setAddedBack(clip.clip_id, on, api) } catch { report(error, String(localized: "没有改成初剪")) }
     }
 }

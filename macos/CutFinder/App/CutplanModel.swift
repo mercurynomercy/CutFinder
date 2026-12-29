@@ -9,12 +9,18 @@ final class CutplanModel {
     var activeID: Int?
     var messages: [CutMessage] = []
     var plan: CutPlan?
+    /// The narration *plan* left out, by day.
+    var unused: [UnusedDay] = []
     var busy = false
+    /// The rough cut is on its way to Final Cut Pro.
+    var sending = false
     /// The session's persisted generation trace, every turn, oldest first.
     var events: [CutEvent] = []
     /// Turns whose trace card is expanded. The running turn opens itself and
     /// closes when it finishes; the user can toggle any turn.
     var openTraces: Set<Int> = []
+    /// Days of the rough cut whose card is expanded.
+    var openDays: Set<String> = []
     /// Phases (`"<turn>/<phase id>"`) the user expanded or collapsed by hand;
     /// absent → the phase's default.
     var phaseToggles: [String: Bool] = [:]
@@ -70,8 +76,8 @@ final class CutplanModel {
         let token = pollToken
         activeID = id
         UserDefaults.standard.set(id, forKey: Self.activeKey)
-        messages = []; plan = nil; busy = false; events = []; pending = nil; target = nil; edits = []
-        openTraces = []; phaseToggles = [:]
+        messages = []; plan = nil; unused = []; busy = false; events = []; pending = nil; target = nil; edits = []
+        openTraces = []; openDays = []; phaseToggles = [:]
         dayIndex = nil; dayTotal = nil
         guard let d = try? await api.cutSession(id), token == pollToken else { return }
         messages = d.messages
@@ -97,7 +103,7 @@ final class CutplanModel {
         await refreshSessions(api)
         if activeID == id {
             pollToken += 1
-            activeID = nil; messages = []; plan = nil; busy = false; events = []; pending = nil; target = nil; edits = []
+            activeID = nil; messages = []; plan = nil; unused = []; busy = false; events = []; pending = nil; target = nil; edits = []
             UserDefaults.standard.removeObject(forKey: Self.activeKey)
             if let first = sessions.first { await open(first.id, api) }
         }
@@ -136,6 +142,21 @@ final class CutplanModel {
         let sent = try await api.sendCut(id)
         if activeID == id { target?.project = sent.project }
         return sent
+    }
+
+    // MARK: Unused narration
+
+    func loadUnused(_ api: APIClient) async {
+        guard let id = activeID, plan != nil, let days = try? await api.unusedClips(id), activeID == id else { return }
+        unused = days
+    }
+
+    func setAddedBack(_ clip: Int, _ on: Bool, _ api: APIClient) async throws {
+        guard let id = activeID else { return }
+        let new = try await api.setAddedBack(id, clip: clip, on)
+        guard activeID == id else { return }
+        plan = new
+        await loadUnused(api)
     }
 
     // MARK: Turns

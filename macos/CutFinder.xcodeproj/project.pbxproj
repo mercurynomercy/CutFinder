@@ -22,6 +22,7 @@
 		598C40BD0CC64E870BCAF417 /* QuestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 230D737B54AA8375E33DC109 /* QuestionCard.swift */; };
 		65F9E16AD7AF3E1BF21CB732 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */; };
 		706496AF537EAC7C56E0365E /* CutplanModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6F59F3596477A0E7F9D4AA /* CutplanModel.swift */; };
+		70A72511F37561EE82A4ED7B /* UnusedClips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 783485CF4207E677746A5BE3 /* UnusedClips.swift */; };
 		769B54DE4E377414C69135FD /* DirectorNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB0F803EE61239F737B8885 /* DirectorNotes.swift */; };
 		9A19D97FA2A07999D5C01A86 /* GenerationTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = E038921B74A98AC7EF010969 /* GenerationTrace.swift */; };
 		9C91AEB3EE5F3C923EA5BD59 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D85F3D61FDFB70AC162671 /* Runtime.swift */; };
@@ -78,6 +79,7 @@
 		68C77245E00B4D4B43469118 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		6ECFA7B2FD8279E4D8EF06B4 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		76B1B3B7AC8C5CF0E42F0878 /* SubtitlesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitlesView.swift; sourceTree = "<group>"; };
+		783485CF4207E677746A5BE3 /* UnusedClips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnusedClips.swift; sourceTree = "<group>"; };
 		7DCD31205F87E786BB4FF608 /* ClipInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipInspector.swift; sourceTree = "<group>"; };
 		7E5E6AB82BC669949364DE2C /* ProjectPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectPanel.swift; sourceTree = "<group>"; };
 		83BEE6D8EEC0C3AD315C66C5 /* EditListCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditListCard.swift; sourceTree = "<group>"; };
@@ -258,6 +260,7 @@
 				5C2B13F5A73A0BCCA9A6D341 /* MemorySheet.swift */,
 				7E5E6AB82BC669949364DE2C /* ProjectPanel.swift */,
 				230D737B54AA8375E33DC109 /* QuestionCard.swift */,
+				783485CF4207E677746A5BE3 /* UnusedClips.swift */,
 			);
 			path = Cutplan;
 			sourceTree = "<group>";
@@ -451,6 +454,7 @@
 				D14A7DCE88D4C19B6A7EDA50 /* SoundsView.swift in Sources */,
 				1D129DDFD315237B20E651A7 /* SubtitlesView.swift in Sources */,
 				B2ABF83A82193ED64D88E43E /* Theme.swift in Sources */,
+				70A72511F37561EE82A4ED7B /* UnusedClips.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

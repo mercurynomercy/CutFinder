@@ -48,7 +48,7 @@ def test_single_chapter_table_and_columns() -> None:
     )
     md = to_shotlist_markdown(plan)
     assert "## 开场" in md
-    assert "| # | 日期 | 入–出 | 时长 | 类型 | 文件 | 缩略图 | 内容/台词 | 用途·理由 |" in md
+    assert "| 序号 | 日期 | 入–出 | 时长 | 类型 | 文件 | 缩略图 | 内容/台词 | 用途·理由 |" in md
     assert "00:00:12.000 – 00:00:25.000" in md
     assert "2026-04-25" in md
     assert "A-roll" in md

@@ -278,7 +278,7 @@ def test_sending_names_every_missing_file(tmp_path: Any) -> None:
     app.include_router(_build_router(SimpleNamespace(cut_store=store, worker_queue=None, fcp=object())))
     resp = TestClient(app).post(f"/api/cut/sessions/{s.id}/send")
     assert resp.status_code == 409
-    assert "gone.mov" in resp.json()["detail"] and "clip #2" in resp.json()["detail"]
+    assert "gone.mov" in resp.json()["detail"] and "clip 2" in resp.json()["detail"]
 
 
 def test_get_session_returns_events_and_only_newer_ones_after() -> None:
@@ -313,7 +313,7 @@ def test_plan_payload_carries_day_notes() -> None:
     client = _client(store)
 
     plan = client.get(f"/api/cut/sessions/{s.id}").json()["plan"]
-    assert plan["day_notes"] == [{"date": "2026-04-25", "text": "结构", "todo": ["补拍"], "revised": True}]
+    assert plan["day_notes"] == [{"date": "2026-04-25", "text": "结构", "todo": ["补拍"], "revised": True, "clips": []}]
 
 
 def test_pictures_are_kept_with_the_conversation(tmp_path: Any) -> None:
