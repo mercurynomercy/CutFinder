@@ -24,7 +24,17 @@ from ..adapters.ffmpeg_probe import FfmpegProbe
 from ..cutplan.assist_parse import clock, is_another, parse_choice, parse_range
 from ..cutplan.cut_requests import Unclear, as_model, clip_rows, from_model, resolve
 from ..cutplan.fcp_cut import CannotCut, cut
-from ..cutplan.fcp_edit import add_effect, as_new_project, base_name, drop_layers, lost, next_version, redraw_effect, remove_effect
+from ..cutplan.fcp_edit import (
+    add_effect,
+    as_new_project,
+    base_name,
+    drop_layers,
+    lost,
+    next_version,
+    redraw_effect,
+    remove_effect,
+    set_effect_sounds,
+)
 from ..cutplan.fcp_timeline import (
     TAKEN,
     Piece,
@@ -34,7 +44,7 @@ from ..cutplan.fcp_timeline import (
     list_projects,
     open_project,
 )
-from ..cutplan.fcpxml import EffectClip, MediaInfo, parse_audio_probe, parse_probe
+from ..cutplan.fcpxml import AudioInfo, EffectClip, MediaInfo, parse_audio_probe, parse_probe
 from ..cutplan.prompts import message
 from ..domain.models import (
     AssistEdit,
@@ -44,6 +54,7 @@ from ..domain.models import (
     EffectTweak,
     FcpTarget,
     PendingClarification,
+    SoundDef,
     TimelineEdit,
 )
 from ..effects.catalog import TEMPLATES, WORDS, Template, clean_text
@@ -54,6 +65,7 @@ from ..ports.fcp import FcpError, FinalCut
 from ..sounds.library import SoundLibrary
 from .assist_cuts import CutList
 from .assist_sounds import MARK, Cards, Question, SoundHand
+from .effect_sounds import EffectSounds, Wish
 from .effects_service import EffectsService, effect_label
 
 logger = logging.getLogger(__name__)
@@ -74,6 +86,7 @@ _PUT_BACK = re.compile(r"(?:好的?|嗯|行|都|请|帮我|把?[它他她]们?|[
                        r"|(?:yes|please|[, ])*(?:add|put) (?:it|them|that|those) (?:again|back)(?: in)?[.! ]*", re.I)
 
 ASK, ASK_VERSION, ASK_CUTS, ASK_READD, ASK_CHANGE = "assist_ask", "assist_version", "assist_cuts", "assist_readd", "assist_change"
+ASK_RESOUND = "assist_resound"
 
 
 class _Stop(Exception):
@@ -138,6 +151,8 @@ class AssistService:
         self._footage = footage
         self._lang = ui_language
         self._sounds = SoundHand(sounds, model, footage, self._say)
+        self._sound_library = sounds
+        self._effect_sounds = EffectSounds(effects, sounds, self._say)
 
     def _say(self, key: str, **kw: object) -> str:
         return message(key, self._lang, **kw)
@@ -154,6 +169,11 @@ class AssistService:
                 return Reply("cut", answer, pending, [pending.edits[n] for n in which])
             left = [e for n, e in enumerate(pending.edits) if n not in which] if does == "drop" else []
             return Reply("list" if left else "nothing", answer, pending, left)
+        if pending.kind == ASK_RESOUND:
+            choice = parse_choice(answer, 0)
+            if parse_range(answer) or self._say("effect_sound_all") in answer or (choice and choice[0] == "apply"):
+                return Reply("resound", answer, pending)
+            return Reply("nothing", answer, pending) if choice else answer
         if pending.kind == ASK_READD:
             choice = parse_choice(answer, 0)
             if _PUT_BACK.fullmatch(answer.strip()) or (choice and choice[0] == "apply"):
@@ -188,7 +208,7 @@ class AssistService:
         target = self._store.get_target(session_id)
         assert target is not None and target.project
         if isinstance(text, Reply) and text.does == "nothing":
-            return self._say("cut_left" if text.pending.kind == ASK_READD else "cut_cancelled")
+            return self._say({ASK_READD: "cut_left", ASK_RESOUND: "effect_sound_left"}.get(text.pending.kind, "cut_cancelled"))
         with tempfile.TemporaryDirectory(prefix="cutfinder-assist-") as tmp:
             try:
                 return self._handle(session_id, target, text, on_step, Path(tmp), pictures or [])
@@ -215,6 +235,8 @@ class AssistService:
         modified = next((p.modified for p in projects if p.name == target.project), "")
         if isinstance(text, str):
             edit = self._change(work, session_id, text, tmp, pictures, modified)
+        elif text.does == "resound":
+            edit = self._resound_listed(work, text)
         elif text.does == "readd":
             edit = self._add_again(work, text.pending, tmp)
         elif text.does == "revise":
@@ -291,6 +313,9 @@ class AssistService:
             except Cards as cards:
                 raise self._propose(work, text, cards.edits, modified, cards.note) from cards
 
+        wish = self._effect_sounds.read(text) if before is None and not pictures else None
+        if wish is not None and (wish.always or any(self._is_there(e, wish, text, timeline) for e in placed)):
+            return self._effect_sound(work, wish, text, placed, blank)
         library = self._effects.library.load()
         rows = [f"{self._clock(timeline, e.start)} {self._label(e)}" for e in placed]
         told = f"{text}\n{self._say('assist_with_picture')}" if pictures or carried else text
@@ -379,6 +404,72 @@ class AssistService:
     @staticmethod
     def _blank(work: _Work) -> AssistEdit:
         return AssistEdit(event=work.target.event, from_project=work.target.project, to_project="")
+
+    # ── sounds of the effects ────────────────────────────────────
+
+    def set_effect_sound(self, text: str) -> str | None:
+        """Another sound for an effect from now on → the reply; ``None`` when *text* does not ask for that."""
+        try:
+            wish = self._effect_sounds.read(text)
+            return self._effect_sounds.keep(wish) if wish is not None and wish.always else None
+        except Unclear as why:
+            return self._say(why.key, **why.values)
+
+    def is_effect_sound(self, text: str) -> bool:
+        """Whether *text* is about the sound of an effect, and not a habit to remember."""
+        try:
+            return self._effect_sounds.read(text) is not None
+        except Unclear:
+            return True
+
+    def _is_there(self, effect: PlacedEffect, wish: Wish, text: str, timeline: Timeline) -> bool:
+        """Whether *effect* is one of those *wish* means at the time that *text* names."""
+        said = parse_range(text)
+        if said is None or not effect.record.effect:
+            return False
+        start, end = (Fraction(s) - (timeline.tc_start if s >= timeline.tc_start else 0) for s in said)
+        kinds = {effect.record.effect, TEMPLATES[effect.record.effect].of if effect.record.effect in TEMPLATES else ""}
+        return (wish.effect is None or wish.effect.id in kinds) and effect.start < end + 1 and effect.end > start - 1
+
+    def _effect_sound(self, work: _Work, wish: Wish, text: str, placed: list[PlacedEffect], blank: AssistEdit) -> AssistEdit:
+        if not wish.always:
+            self._resound(work, [e for e in placed if self._is_there(e, wish, text, work.timeline)], wish.sound)
+            return blank
+        said = self._effect_sounds.keep(wish)
+        assert wish.effect is not None
+        there = [e for e in placed if e.record.effect == wish.effect.id]
+        if not there:
+            raise _Stop(said)
+        listed = "、".join(self._clock(work.timeline, e.start) for e in there)
+        raise _Reply(PendingClarification(
+            kind=ASK_RESOUND, question=f"{said}\n\n" + self._say(
+                "effect_sound_there", n=len(there), effect=effect_label(wish.effect.name, ""), list=listed),
+            options=[self._say("effect_sound_all"), self._say("effect_sound_leave")],
+            resume_state={"effect": wish.effect.id, "sound": wish.sound.id if wish.sound else ""}))
+
+    def _resound_listed(self, work: _Work, answer: Reply) -> AssistEdit:
+        state = answer.pending.resume_state
+        effect = next(e for e in self._effects.library.load() if e.id == state["effect"])
+        sound = self._sound_library.get(state["sound"]) if state["sound"] else None
+        there = [e for e in work.timeline.effects(self._effects.record_of) if e.record.effect == effect.id]
+        if parse_range(answer.said):
+            there = [e for e in there if self._is_there(e, Wish(effect, sound, False), answer.said, work.timeline)]
+        if not there:
+            raise _Stop(self._say("effect_sound_left"))
+        self._resound(work, there, sound)
+        return self._blank(work)
+
+    def _resound(self, work: _Work, effects: list[PlacedEffect], sound: SoundDef | None) -> None:
+        """Only the sounds of *effects* change."""
+        for effect in effects:
+            items, silent = self._effects.sounds_of(effect.record.effect, sound)
+            if silent:
+                work.warnings.append(self._say("effects_no_sound", names=", ".join(sorted(silent))))
+            set_effect_sounds(work.timeline, effect, items, _audio(items), own=sound.name if sound else "")
+            now = self._say("effect_sound_now", name=sound.name) if sound else self._say("effect_sound_own")
+            work.changed.append(EditedEffect(
+                key=effect.key, effect=effect.record.effect, label=f"{self._label(effect)}：{now}",
+                start_s=float(effect.start + work.timeline.tc_start), dur_s=float(effect.dur)))
 
     # ── cutting ──────────────────────────────────────────────────
 
@@ -903,15 +994,18 @@ class AssistService:
             clip = replace(clip, keys=())
         if silent:
             work.warnings.append(self._say("effects_no_sound", names=", ".join(sorted(silent))))
-        probe = FfmpegProbe()
         at = piece.start + Fraction(cue.at_s) - Fraction(piece.source_s)
         add_effect(
-            timeline, piece, at, clip, _media(clip),
-            {path: parse_audio_probe(probe.probe_json(Path(path))) for path, _, _ in clip.sounds})
+            timeline, piece, at, clip, _media(clip), _audio(clip.sounds))
         work.clips.append(clip)
         work.added.append(EditedEffect(key=cue.key, effect=effect.id,
                                        label=effect_label(effect.name, cue.text if TEMPLATES[effect.template].captioned else ""),
                                        start_s=float(at + timeline.tc_start), dur_s=cue.dur_s))
+
+
+def _audio(items: Iterable[tuple[str, float, float]]) -> dict[str, AudioInfo]:
+    probe = FfmpegProbe()
+    return {path: parse_audio_probe(probe.probe_json(Path(path))) for path, _, _ in items}
 
 
 def _media(clip: EffectClip) -> dict[str, MediaInfo]:

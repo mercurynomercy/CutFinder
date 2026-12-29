@@ -297,6 +297,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         habits=ctx.memory.lines,
     )
     # Comic effects: definitions live with the app, renders next to the footage.
+    sound_library = SoundLibrary(Path.home() / "Library" / "Application Support" / "CutFinder" / "sounds")
     effects = EffectsService(
         cut_store,
         cut_retriever,
@@ -312,9 +313,10 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
         enabled=prefs.cut_effects_enabled,
         ui_language=prefs.ui_language,
         habits=ctx.memory.lines,
+        own_sounds=sound_library,
     )
     sounds = SoundService(
-        SoundLibrary(Path.home() / "Library" / "Application Support" / "CutFinder" / "sounds"),
+        sound_library,
         FfmpegSoundCutter(SwiftVisionAnalyzer(cover_cache / "bin")), ui_language=prefs.ui_language)
     fcp = FcpTool(prefs.ui_language)
     cutplan_service = CutPlanService(
@@ -331,7 +333,7 @@ def _build_into(ctx: LibraryContext, library_path: Union[str, Path]) -> None:
             ),
             CatalogFootageLines(repository, _make_transcriber(None, segment=False),
                                 SileroSpeechDetector(threshold=prefs.vad_threshold)),
-            sounds.library,
+            sound_library,
             ui_language=prefs.ui_language,
         ),
     )

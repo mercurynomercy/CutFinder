@@ -109,6 +109,13 @@ class CutPlanService:
         if not (session.title or "").strip():
             self._store.set_session_title(session_id, _derive_title(user_text, lang=self._ui_language))
 
+        if self._assist is not None and answered is None and self._assist.is_effect_sound(user_text):
+            # "From now on, X for the storm cloud" is kept with the effects, not as a habit.
+            target = self._store.get_target(session_id)
+            if target is not None and target.project:
+                return self._assist_turn(self._assist, session_id, user_text)
+            if said := self._assist.set_effect_sound(user_text):
+                return self._reply(session_id, said)
         if self._memory is not None and answered is None:
             memory, rest = to_remember(user_text)
             if memory is not None:

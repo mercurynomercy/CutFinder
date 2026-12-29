@@ -626,7 +626,8 @@ def test_a_conversation_with_a_project_talks_to_the_assistant() -> None:
         on_step("正在读取…")
         return question if text == "加个特效" else "加好了"
 
-    assist = SimpleNamespace(handle=handle, answered=lambda sid, pending, text: f"{pending.resume_state['text']} {text}")
+    assist = SimpleNamespace(handle=handle, answered=lambda sid, pending, text: f"{pending.resume_state['text']} {text}",
+                             is_effect_sound=lambda text: "乌云" in text, set_effect_sound=lambda text: "好，以后都用它")
     director = FakeDirector(CutDirectorResult("好", _plan()))
     service = CutPlanService(store, director, assist=assist)  # type: ignore[arg-type]
     sid = store.create_session().id
@@ -634,6 +635,8 @@ def test_a_conversation_with_a_project_talks_to_the_assistant() -> None:
     store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件"))
     service.handle(sid, "剪一条")
     assert asked == [] and len(director.calls) == 1        # no project yet: the director makes the cut
+    service.handle(sid, "以后乌云都用偷袭的声音")              # needs neither a project nor the director
+    assert asked == [] and len(director.calls) == 1 and store.get_messages(sid)[-1].content == "好，以后都用它"
     store.set_target(sid, FcpTarget(library="/x/a.fcpbundle", event="事件", project="项目"))
 
     service.handle(sid, "加个特效")

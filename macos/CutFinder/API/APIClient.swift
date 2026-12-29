@@ -110,6 +110,8 @@ nonisolated struct APIClient: Sendable {
 
     func effects() async throws -> EffectsResponse { try await get("effects") }
     func setEffect(_ id: String, enabled: Bool) async throws { try await send("PUT", "effects/\(id)", body: ["enabled": enabled]) }
+    /// `""` for the effect's own sounds.
+    func setEffectSound(_ id: String, _ sound: String) async throws { try await send("PUT", "effects/\(id)/sound", body: ["sound": sound]) }
     /// Tries several clips, so it may take minutes.
     func makeEffectPreview(_ id: String) async throws -> EffectItem {
         try await decode(send("POST", "effects/\(id)/preview", timeout: 600))

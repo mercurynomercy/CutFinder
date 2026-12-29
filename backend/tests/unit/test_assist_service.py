@@ -13,11 +13,11 @@ import pytest
 
 from cutfinder.adapters.ffmpeg_probe import FfmpegProbe
 from cutfinder.adapters.sqlite_cutplan import MemoryCutSessionStore
-from cutfinder.cutplan.fcp_timeline import NOTE, open_project
+from cutfinder.cutplan.fcp_timeline import NOTE, media_path, open_project, seconds
 from cutfinder.domain.models import EffectTweak, FcpTarget, PendingClarification, Segment, SoundDef
 from cutfinder.effects.catalog import TEMPLATES
 from cutfinder.effects.library import EffectLibrary, write_json
-from cutfinder.pipeline.assist_service import ASK_CHANGE, ASK_CUTS, ASK_READD, ASK_VERSION, AssistService
+from cutfinder.pipeline.assist_service import ASK_CHANGE, ASK_CUTS, ASK_READD, ASK_RESOUND, ASK_VERSION, AssistService
 from cutfinder.pipeline.effects_service import EffectsService
 from cutfinder.ports.assist import CutRequest, Instruction, Look, PictureMatch, SoundIdea, SoundRequest, Suggestion
 from cutfinder.ports.effects import EffectUnavailable, Rendered, RenderJob
@@ -130,13 +130,13 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         "text": RECORD.text, "keys": RECORD.keys}]})
     video = {"codec_type": "video", "width": 1920, "height": 1080, "duration": "3", "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}
     audio = {"codec_type": "audio", "sample_rate": "48000", "channels": 2, "duration": "1.5"}
-    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {"streams": [audio if path.suffix == ".wav" else video]})
+    monkeypatch.setattr(FfmpegProbe, "probe_json", lambda self, path: {"streams": [audio if path.suffix in (".wav", ".caf") else video]})
     monkeypatch.setattr(FfmpegProbe, "probe", lambda self, path: SimpleNamespace(capture_time=None))
     store, fcp, model, renderer = MemoryCutSessionStore(), FakeFcp(xml), FakeModel(), FakeRenderer()
-    effects = EffectsService(store, None, EffectLibrary(tmp_path / "fx"), None, renderer,  # type: ignore[arg-type]
-                             tmp_path / "lib", sounds_dir=tmp_path)
-    footage = SimpleNamespace(lines=lambda path, a, b: (7, [Segment(start_s=a, end_s=b, text="这个太硬了吧")], True))
     sounds = SoundLibrary(tmp_path / "sounds")
+    effects = EffectsService(store, None, EffectLibrary(tmp_path / "fx"), None, renderer,  # type: ignore[arg-type]
+                             tmp_path / "lib", sounds_dir=tmp_path, own_sounds=sounds)
+    footage = SimpleNamespace(lines=lambda path, a, b: (7, [Segment(start_s=a, end_s=b, text="这个太硬了吧")], True))
     service = AssistService(store, fcp, effects, model, footage, sounds)
     sid = store.create_session("x").id
     assert sid is not None
@@ -946,3 +946,57 @@ def test_a_card_is_swapped_and_removed(pictured: SimpleNamespace) -> None:
     _answer(pictured, pictured.ask("去掉字卡"), "应用")            # clear enough without the model
     timeline = open_project(pictured.fcp.root, "事件", "项目 · 助手 v4")
     assert timeline is not None and not timeline.sounds() and round(timeline.end / F) == 1000
+
+
+def _effect_sounds(world: SimpleNamespace, project: str) -> list[list[tuple[str, int, int]]]:
+    """(file, start and length in frames) of the sounds of every effect."""
+    timeline = open_project(world.fcp.root, "事件", project)
+    assert timeline is not None
+    return [sorted((str(media_path(timeline.asset(e))).split("/sounds/library/")[-1][13:] or "", round((
+        effect.clip.start + seconds(e.get("offset")) - effect.clip.local) / F), round(timeline.length(e) / F)) for e in effect.sounds)
+        for effect in timeline.effects(world.effects.record_of)]
+
+
+@pytest.mark.parametrize(("text", "effect", "sound", "always"), [
+    ("以后乌云都用偷袭这个声音", "gloom-cloud", "偷袭", True), ("把头顶乌云的音效换成鸭子叫", "gloom-cloud", "鸭子叫", True),
+    ("乌云恢复原来的声音", "gloom-cloud", None, True), ("1:42 乌云的声音换成偷袭", "gloom-cloud", "偷袭", False),
+    ("1:42 特效的声音换成偷袭", None, "偷袭", False), ("以后爆炸头用偷袭的声音", "thunder-hair-hair", "偷袭", True),
+    ("From now on use 偷袭 as the sound for the gloom cloud", "gloom-cloud", "偷袭", True)])
+def test_asks_for_the_sound_of_an_effect(noisy: SimpleNamespace, text: str, effect: str | None, sound: str | None, always: bool) -> None:
+    wish = noisy.service._effect_sounds.read(text)
+    assert (wish.effect and wish.effect.id, wish.sound and wish.sound.name, wish.always) == (effect, sound, always)
+
+
+@pytest.mark.parametrize("text", [
+    "1:30 加个乌云和偷袭的声音", "1:32 的音效换成偷袭", "把偷袭换成鸭子叫", "以后不要用震屏", "以后 vlog 都用轻松的音效", "1:42 乌云的声音小一点", "换一个"])
+def test_other_requests_are_not_about_the_sound_of_an_effect(noisy: SimpleNamespace, text: str) -> None:
+    assert noisy.service._effect_sounds.read(text) is None
+
+
+def test_an_effect_gets_another_sound_from_now_on(noisy: SimpleNamespace) -> None:
+    old = _effect_sounds(noisy, "项目")
+    question = noisy.say("以后突然推镜都用偷袭的声音")
+    assert question.kind == ASK_RESOUND and "已有的项目没有动" in question.question and "1 个“突然推镜+花字”：0:03" in question.question
+    assert noisy.effects.library.sounds() == {"punch-in": noisy.ids["偷袭"]} and not noisy.fcp.sent
+    assert _answer(noisy, question, "不用") == "好，项目里的不动。" and not noisy.fcp.sent
+    assert "声音换成“偷袭”" in _answer(noisy, question, "都换")
+    # At the moment of the loudest of its own, one and a half seconds long, and never longer than the effect.
+    assert _effect_sounds(noisy, "项目 · 助手 v2") == [[("sound.wav", 90, 44)]] and _effect_sounds(noisy, "项目") == old
+    assert _ours(noisy, "项目 · 助手 v2") == _ours(noisy, "项目") and noisy.sounds.get(noisy.ids["偷袭"]).used
+
+    noisy.model.asked = Instruction("add")                # one that is added now plays it as well
+    noisy.model.ideas = [Suggestion(0, "punch-in", "", "气")]
+    noisy.say("0:12–0:18 加个特效")
+    assert [[s[0] for s in e] for e in _effect_sounds(noisy, "项目 · 助手 v3")] == [["sound.wav"], ["sound.wav"]]
+    noisy.sounds.change(noisy.ids["偷袭"], enabled=False)
+    assert noisy.effects.own_sound("punch-in") is None      # switched off: its own again
+
+
+def test_one_place_can_sound_different(noisy: SimpleNamespace) -> None:
+    assert "声音换成“偷袭”" in noisy.say("0:04 推镜的声音换成偷袭")
+    assert noisy.effects.library.sounds() == {} and _effect_sounds(noisy, "项目 · 助手 v2") == [[("sound.wav", 90, 44)]]
+    for name in ("Impact Knock.caf", "Impact Hit.caf"):
+        (noisy.tmp / "Impacts & Crashes").mkdir(exist_ok=True)
+        (noisy.tmp / "Impacts & Crashes" / name).write_bytes(b"c")
+    assert "用回自带的音效" in noisy.say("0:04 推镜恢复原来的声音")
+    assert [s[1] for s in _effect_sounds(noisy, "项目 · 助手 v3")[0]] == [105, 90]
